@@ -14,10 +14,12 @@ that version must have its exact width and occur once. Preference is 20, 19,
 The parser matches `crates/prisena-hdfs-auth/src/keytab.rs` at `71f2d41a1`.
 [`keytab-source.json`](keytab-source.json) records its derivation from the
 earlier prototype. The inventoried `krb5 =1.0.0` source is selected for the
-Host adapter. `acquire` checks the original Credential Binding against the
-borrowed Vault record before using its keys. It borrows every admitted AES key
-at the current version and acquires one exact same-realm NameNode service
-ticket. The opaque Host ticket owner carries the TGT and original Binding ID.
+Host adapter. `acquire_nameservice` checks the original Credential Binding
+against the borrowed Vault record. It borrows every admitted AES key at the
+current version and acquires one TGT. It uses that TGT for an exact, same-realm
+ticket for each distinct configured NameNode service. Endpoints with the same
+service share the opaque tickets. The earliest expiry bounds the ordered group.
+`acquire` selects the same checked path for a single configured NameNode.
 Native Vault input is verified in [#1150](https://github.com/prisena/prisena/issues/1150).
 The remote development selection reuses the ticket owner per Storage Session
 for Check and browsing. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md)
@@ -33,7 +35,7 @@ The adapter uses the original HDFS operation for its deadline, cancellation and
 request, attempt and wire-byte limits. It tries the configured KDCs in order.
 A failed connection can advance to the next frozen address. An EOF before the
 first reply byte can advance to the next KDC. Any partial reply failure ends the
-login. The first complete reply pins the numeric peer through AS and TGS. The
+login. The first complete reply pins the numeric peer through AS and all TGS requests. The
 ticket owner records that peer and its configured ordinal. The four-byte prefix,
 reply cap and remaining wire allowance are checked before allocating the reply
 body. Terminal failures retain the fixed provider category or the original HDFS
@@ -47,6 +49,25 @@ python3 -I -B third_party/krb5/verify-source.py --archive /path/to/krb5-1.0.0.cr
 cargo test --locked -p prisena-hdfs-auth
 cargo clippy --locked -p prisena-hdfs-auth --all-targets -- -D warnings
 ```
+
+Use the [owned Kerberos fixture and NameNode test environment](../prisena-hdfs-nn/README.md)
+for the Host ticket-group proof. Provision these test services in the fixture's
+disposable KDC.
+
+```sh
+for peer in unavailable peer-3 peer-4 peer-5 peer-6 peer-7 peer-8; do
+  docker exec --env KRB5_CONFIG=/state/conf/krb5.conf \
+    --env KRB5_KDC_PROFILE=/state/conf/kdc.conf prisena-hdfs-kerberos-acceptance \
+    kadmin.local -q "addprinc -randkey hdfs/$peer.prisena.test@PRISENA.TEST"
+done
+cargo test --locked -p prisena-storage-access --features hdfs-kerberos,loopback \
+  stock_kerberos_nameservice_shares_the_bound_ticket_group -- --ignored
+```
+
+Run with integrity and privacy. Each fixture run adds two AS logins and ten
+service tickets across the two groups. One group has two distinct services
+and a repeated endpoint service. The other has eight distinct services.
+Both reuse the successful NameNode connection for later listings.
 
 The ignored `isolated_mit_kdc_issues_tickets_for_each_aes_profile` test uses
 `PRISENA_TEST_KDC_ADDRESS` for a disposable loopback MIT KDC and

@@ -22,6 +22,7 @@ fn a_minimum_refusal_without_rpc_facts_retains_only_the_verified_level() {
         failure,
         StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
             authentication: AuthenticationMethod::Kerberos,
+            responding_name_node: None,
             service_principal: None,
             ticket_encryption_type: None,
             name_node: Protection::Integrity,
@@ -457,6 +458,97 @@ async fn serve_namenode(listener: TcpListener, a: u16, b: u16) {
     .await;
 }
 
+#[tokio::test]
+async fn the_file_witness_keeps_its_issuer_across_a_defaults_failover() {
+    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = first.local_addr().unwrap();
+    let peers = [issuer, second.local_addr().unwrap()];
+    let configuration = HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple {
+            user_name: "reader",
+        },
+        &peers.map(|peer| NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: peer.port(),
+            },
+            service_principal: None,
+        }),
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Ip,
+        None,
+        &[],
+    )
+    .unwrap();
+    let first = tokio::spawn(async move {
+        let (mut stream, _) = first.accept().await.unwrap();
+        let client = setup(&mut stream).await;
+        exchange(
+            &mut stream,
+            &client,
+            1,
+            "getLocatedFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            &file(&[19966, 19967], 12),
+        )
+        .await;
+        let request = rpc_frame(&mut stream).await;
+        let mut fields = request.as_slice();
+        take_blob(&mut fields);
+        assert_eq!(field_bytes(take_blob(&mut fields), 1), b"getServerDefaults");
+        let header = message(|out| {
+            number(out, 1, 2);
+            number(out, 2, 1);
+            blob(out, 4, b"org.apache.hadoop.ipc.StandbyException");
+            number(out, 6, 1);
+            blob(out, 7, &client);
+        });
+        let frame = message(|out| delimited(out, &header));
+        stream.write_u32(frame.len() as u32).await.unwrap();
+        stream.write_all(&frame).await.unwrap();
+    });
+    let second = tokio::spawn(async move {
+        let (mut stream, _) = second.accept().await.unwrap();
+        let client = setup(&mut stream).await;
+        exchange(
+            &mut stream,
+            &client,
+            1,
+            "getServerDefaults",
+            None,
+            None,
+            &server_defaults(false),
+        )
+        .await;
+    });
+    let storage = StorageAccess::new().unwrap();
+    let handle = session(&storage, &configuration);
+    let scope = scope(&storage, handle, OPEN_ENVELOPE);
+    let reply = storage
+        .stat(StatRequest {
+            scope,
+            locator: locator("warehouse/events.parquet"),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        reply.value.witness,
+        Some(RevisionWitness::Hdfs(_))
+    ));
+    assert_eq!(
+        reply.negotiated_protection.unwrap().responding_name_node,
+        Some(issuer.to_string())
+    );
+    assert_eq!(reply.usage.logical_requests, 2);
+    assert_eq!(reply.usage.physical_attempts, 3);
+    storage.finish_operation(scope.operation);
+    first.await.unwrap();
+    second.await.unwrap();
+}
+
 fn packet(offset: u64, ordinal: u64, data: &[u8], checksum: u32, terminal: bool) -> Vec<u8> {
     let header = message(|out| {
         out.push(9);
@@ -581,7 +673,11 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
     assert_eq!(listed.value.entries[0].name, "a.parquet");
     assert_eq!(listed.usage.logical_requests, 1);
     assert_eq!(listed.usage.physical_attempts, 1);
-    assert_eq!(listed.negotiated_protection, Some(simple_protection(false)));
+    let expected = NegotiatedProtection {
+        responding_name_node: Some(configuration.name_nodes()[0].endpoint().to_string()),
+        ..simple_protection()
+    };
+    assert_eq!(listed.negotiated_protection, Some(expected.clone()));
     let next = storage
         .list(ListRequest {
             continuation: listed.value.continuation,
@@ -640,7 +736,13 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
     assert_eq!(range.usage.logical_requests, 2);
     assert_eq!(range.usage.physical_attempts, 2);
     assert_eq!(range.usage.source_bytes, 1024);
-    assert_eq!(range.negotiated_protection, Some(simple_protection(true)));
+    assert_eq!(
+        range.negotiated_protection,
+        Some(NegotiatedProtection {
+            data_node: Some(Protection::None),
+            ..expected
+        })
+    );
     let small = ReadRangeRequest {
         offset: 0,
         length: 4,
@@ -1290,9 +1392,13 @@ async fn only_a_successful_check_replaces_the_active_session() {
         .await
         .err()
         .expect("privacy requirement cannot pass a SIMPLE Check");
+    let expected = NegotiatedProtection {
+        responding_name_node: Some(normal.name_nodes()[0].endpoint().to_string()),
+        ..simple_protection()
+    };
     assert_eq!(
         refused.reason,
-        StorageFailure::ProtectionInsufficient(Some(simple_protection(false)))
+        StorageFailure::ProtectionInsufficient(Some(expected.clone()))
     );
     assert_eq!(refused.usage.sign_ins, 1);
     observe_once(&storage, handle, stat).await;
@@ -1301,7 +1407,7 @@ async fn only_a_successful_check_replaces_the_active_session() {
         .check_candidate(key.clone(), HdfsBackend::for_check(&normal).unwrap())
         .await
         .unwrap();
-    assert_eq!(checked.reply().value, simple_protection(false));
+    assert_eq!(checked.reply().value, expected);
     assert_eq!(checked.reply().usage.sign_ins, 1);
     assert_eq!(checked.reply().usage.logical_requests, 1);
     let active = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);

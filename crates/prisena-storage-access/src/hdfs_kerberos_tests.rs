@@ -234,6 +234,7 @@ fn expected_protection() -> NegotiatedProtection {
         .unwrap();
     NegotiatedProtection {
         authentication: AuthenticationMethod::Kerberos,
+        responding_name_node: Some(std::env::var("PRISENA_TEST_NAMENODE_ADDRESS").unwrap()),
         service_principal: Some(SERVICE.to_owned()),
         ticket_encryption_type: Some(ticket_encryption_type),
         name_node,
@@ -277,6 +278,103 @@ fn wrong_client_key(source: &FixtureCredentials) -> Arc<FixtureCredentials> {
         payload,
         reads: AtomicUsize::new(0),
     })
+}
+
+#[tokio::test]
+#[ignore = "uses the owned stock Kerberos fixture with the alternate test services provisioned"]
+async fn stock_kerberos_nameservice_shares_the_bound_ticket_group() {
+    let unavailable = "hdfs/unavailable.prisena.test@PRISENA.TEST";
+    check_stock_ticket_group(&[unavailable, SERVICE, SERVICE], 2).await;
+    let extra: Vec<_> = (3..=8)
+        .map(|index| format!("hdfs/peer-{index}.prisena.test@PRISENA.TEST"))
+        .collect();
+    let services: Vec<_> = [unavailable, SERVICE]
+        .into_iter()
+        .chain(extra.iter().map(String::as_str))
+        .collect();
+    check_stock_ticket_group(&services, 8).await;
+}
+
+async fn check_stock_ticket_group(services: &[&str], distinct_services: u64) {
+    let (key, singleton, mut source) = fixture(
+        "connection.ha",
+        MinimumProtectionV2::FollowCluster,
+        "binding.fixture",
+    );
+    let HdfsAuthenticationV2::Kerberos {
+        client_principal,
+        kdc_endpoints,
+    } = singleton.authentication()
+    else {
+        unreachable!();
+    };
+    let kdc = &kdc_endpoints[0];
+    let live = singleton.name_nodes()[0].endpoint();
+    let mut listeners = Vec::new();
+    let mut nodes = Vec::new();
+    for (index, service) in services.iter().enumerate() {
+        let port = if index == 1 {
+            live.port()
+        } else {
+            let reserved = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = reserved.local_addr().unwrap().port();
+            listeners.push(reserved);
+            port
+        };
+        nodes.push(NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: live.host(),
+                port,
+            },
+            service_principal: Some(service),
+        });
+    }
+    let configuration = HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Kerberos {
+            realm: REALM,
+            client_principal: client_principal.as_str(),
+            kdc_endpoints: &[EndpointInput {
+                host: kdc.host(),
+                port: kdc.port(),
+            }],
+        },
+        &nodes,
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Ip,
+        None,
+        &[],
+    )
+    .unwrap();
+    drop(listeners);
+    Arc::get_mut(&mut source).unwrap().configuration = configuration.clone();
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    storage.install_hdfs_keytab_source(source.clone()).unwrap();
+    let candidate = storage
+        .check_hdfs_connection(key, &configuration)
+        .await
+        .unwrap();
+    assert_eq!(candidate.reply().value, expected_protection());
+    assert_eq!(candidate.reply().usage.sign_ins, 1);
+    // One AS sequence with preauthentication, one TGS per service, one NameNode request.
+    assert_eq!(
+        candidate.reply().usage.logical_requests,
+        3 + distinct_services
+    );
+    assert_eq!(
+        candidate.reply().usage.physical_attempts,
+        4 + distinct_services
+    );
+    let session = candidate.promote().unwrap();
+
+    for _ in 0..3 {
+        let browse = scope(&storage, session);
+        let listed = storage.list(list(browse)).await.unwrap();
+        assert_eq!(listed.negotiated_protection, Some(expected_protection()));
+        assert_eq!(listed.usage.physical_attempts, 1);
+        assert_eq!(listed.usage.sign_ins, 0);
+        storage.finish_operation(browse.operation);
+    }
+    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test]

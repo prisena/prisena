@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "../../api/realm";
 import type { ConnectionMutation, ConnectionProjection, ConnectionRegistryRuntime, ConnectionRegistrySnapshot, MountedRootProjection, PortableSettingsTransferResponse } from "../../generated/wire/types";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -247,10 +247,10 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
   const supported = availability === "unchecked";
   const upgrade = availability === "updateRequired";
   const config = access.protocol === "hdfs" ? access.config : undefined;
-  const node = config && ("nameNodes" in config ? config.nameNodes[0]?.endpoint : config.nameNode.endpoint);
+  const nodes = config ? ("nameNodes" in config ? config.nameNodes : [config.nameNode]) : [];
   const user = config && "authentication" in config && config.authentication.kind === "simple" ? config.authentication.userName : undefined;
-  const kerberos = config && "nameNodes" in config && config.nameNodes.length === 1 && config.authentication.kind === "kerberos"
-    ? { client: config.authentication.clientPrincipal, service: config.nameNodes[0].servicePrincipal }
+  const client = config && "authentication" in config && config.authentication.kind === "kerberos"
+    ? config.authentication.clientPrincipal
     : undefined;
   const checked = checks.connection?.connectionId === connectionId && checks.connection.connectionRevision === connectionRevision
     ? checks.connection : undefined;
@@ -260,10 +260,15 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
     <div className="connections-sidebar__route">
       <dl className="connections-sidebar__definition">
         <div><dt>{t("connections.protocol")}</dt><dd>{t(PROTOCOL_LABELS[access.protocol])}</dd></div>
-        {node && <div><dt>{t("connections.hdfsNameNode")}</dt><dd className="connections-sidebar__long-value">{t("connections.hdfsEndpointValue", { host: node.host.includes(":") ? "[" + node.host + "]" : node.host, port: node.port })}</dd></div>}
         {user && <div><dt>{t("connections.hdfsUserName")}</dt><dd className="connections-sidebar__long-value">{user}</dd></div>}
-        {kerberos && <div><dt>{t("connections.hdfsClientPrincipal")}</dt><dd className="connections-sidebar__long-value">{kerberos.client}</dd></div>}
-        {kerberos?.service && <div><dt>{t("connections.hdfsServicePrincipal")}</dt><dd className="connections-sidebar__long-value">{kerberos.service}</dd></div>}
+        {client && <div><dt>{t("connections.hdfsClientPrincipal")}</dt><dd className="connections-sidebar__long-value">{client}</dd></div>}
+        {nodes.map(({ endpoint, servicePrincipal }, index) => <Fragment key={`${endpoint.host}:${endpoint.port}`}>
+          <div>
+            <dt>{nodes.length === 1 ? t("connections.hdfsNameNode") : t("connections.hdfsNameNodeRow", { index: formats.number(index + 1) })}</dt>
+            <dd className="connections-sidebar__long-value">{t("connections.hdfsEndpointValue", { host: endpoint.host.includes(":") ? "[" + endpoint.host + "]" : endpoint.host, port: endpoint.port })}</dd>
+          </div>
+          {client && servicePrincipal && <div><dt>{t("connections.hdfsServicePrincipal")}</dt><dd className="connections-sidebar__long-value">{servicePrincipal}</dd></div>}
+        </Fragment>)}
       </dl>
       {!supported && <div className={upgrade ? "connections-sidebar__notice is-warning" : "connections-sidebar__notice"}>
         <span>{t(upgrade ? "connections.hdfsUpdateRequired" : "connections.unsupportedProtocol")}</span>
@@ -271,7 +276,7 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
       <div className="connections-sidebar__actions">
         {supported && <button type="button" className="is-primary" disabled={busy}
           onClick={() => void checks.run({ kind: "connection", connectionId, connectionRevision })}>{t("connections.check")}</button>}
-        {(supported || upgrade || kerberos) && <button type="button" className={upgrade ? "is-primary" : undefined} disabled={busy}
+        {(supported || upgrade || client) && <button type="button" className={upgrade ? "is-primary" : undefined} disabled={busy}
           onClick={() => go({ kind: "access", connectionId })}>{t(upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
         <button type="button" disabled={busy} onClick={() => go({ kind: "delete", connectionId })}>{t("connections.delete")}</button>
       </div>

@@ -376,6 +376,57 @@ reported the observed NameNode privacy and DataNode privacy with AES/CTR.
 The isolated app exited and its profile, caches, keytab and fixture were
 removed after the run.
 
+## Native HDFS nameservice smoke
+
+Run the [stock HA fixture](../spikes/hdfs-app-acceptance/README.md#stock-ha-and-replica-fixture)
+with the paired remote development selection and a dedicated app identifier.
+Save both configured NameNodes in order with SIMPLE user `reader` and
+**Hostname** for the DataNodes. Mount `/browse`, run both Checks, and open
+`oracle.parquet` in Explorer. Record its file witness and NameNode in Revision.
+Switch Active in the fixture while the Root is open. Refresh the Root, use
+**Open Latest**, and compare the file witness, responding NameNode and SQL.
+Run both Checks with the new Active. Close the test app and remove its
+isolated profile and fixture.
+
+Computer Use verified the SIMPLE HA flow on 2026-11-22 at
+`f996420c8a2b234ef8efd46a27642e3ed99b172b` on macOS 27.0.1 arm64. The stock
+Hadoop 3.5.0 fixture used NameNode ports 18120 and 18121 and DataNode ports
+19966 through 19968. The pair used `loopback-development.json` and Worker
+identity `3f3b87f09d2bb980`, protocol v4. The app executable SHA-256 was
+`7f5f4a805886f6bc899d5eda8ed40ba940e042af09a3357041f30aee1ba298ef`
+and the paired Worker's was
+`0ce7d9688a2f059e6c265f4578f1401da5479449a5df4377b56d0247d421b689`.
+
+The native form stored both endpoints in order. Both Checks showed
+`127.0.0.1:18120` while `nn1` was Active. Open showed 6,000 rows, 12 Row
+Groups and the same endpoint as **File witness NameNode**. After switching
+Active to `nn2`, the existing Root refreshed and **Open Latest** retained the
+original Revision with `127.0.0.1:18121` as its witness NameNode. SQL returned
+6,000, 10,000,000, 10,005,999 and 60,017,997,000. Both subsequent Checks showed
+the second NameNode and DataNode Unobserved. The isolated app exited and its
+profile and the fixture were removed.
+
+### Native Kerberos Connection result on 2026-11-23
+
+The paired debug app from `c5960522f2ad535719fd00b4f18eeec097423224` ran on
+macOS 27.0.1 arm64 with `loopback-development.json`, Worker identity
+`3f3b87f09d2bb980` and protocol v4. The app executable SHA-256 was
+`59f8e1aea28c65f81483ed4ceba6048b6b09df0730e3787c2410da8a70ba5057` and the
+bundled Worker's was
+`a0b972bbf01c2b00d94ac9ff78cb865e640afd7b8b2a82ff2ee9f9853e776d98`.
+
+Computer Use imported the disposable test keytab and saved two explicit
+NameNode endpoints with distinct service principals. The corrected save
+receipt opened the Connection details with both original entries in order.
+The first loopback port was closed. Connection and Path Check used the stock
+NameNode at `127.0.0.1:18320` and reported Privacy, enctype 20 and DataNode
+Unobserved. The Explorer opened the 6,000-row Parquet oracle through the same
+checked Session. Revision showed the second NameNode as witness issuer and
+DataNode Privacy with AES-CTR. SQL returned the four oracle aggregates above.
+Across the complete workflow, the fixture KDC recorded one AS issuance and
+two TGS issuances. The app, isolated profile, keytab copy and fixture were
+cleaned up.
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app

@@ -71,7 +71,7 @@ impl fmt::Display for AcquisitionFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Configuration => {
-                formatter.write_str("HDFS login requires one configured Kerberos NameNode")
+                formatter.write_str("HDFS login requires configured Kerberos NameNodes")
             }
             Self::CredentialBinding => {
                 formatter.write_str("HDFS keytab does not match the original Credential Binding")
@@ -95,25 +95,37 @@ pub async fn acquire(
     operation: &mut Operation,
     lifetime: Duration,
 ) -> Result<AcquiredTickets, AcquisitionFailure> {
+    if config.name_nodes().len() != 1 {
+        return Err(AcquisitionFailure::Configuration);
+    }
+    acquire_nameservice(config, binding_id, keytab, operation, lifetime)
+        .await?
+        .pop()
+        .ok_or(AcquisitionFailure::Configuration)
+}
+
+/// Resolve a single original Binding into one ticket group in configured
+/// NameNode order. Peers with the same exact service share the opaque tickets.
+pub async fn acquire_nameservice(
+    config: &HdfsConnectionConfigV2,
+    binding_id: &str,
+    keytab: BoundKeytab<'_>,
+    operation: &mut Operation,
+    lifetime: Duration,
+) -> Result<Vec<AcquiredTickets>, AcquisitionFailure> {
     if binding_id.is_empty()
         || binding_id.len() > MAX_BINDING_BYTES
         || binding_id != keytab.binding_id
     {
         return Err(AcquisitionFailure::CredentialBinding);
     }
-    let (
-        HdfsAuthenticationV2::Kerberos {
-            client_principal,
-            kdc_endpoints,
-        },
-        [node],
-    ) = (config.authentication(), config.name_nodes())
+    let HdfsAuthenticationV2::Kerberos {
+        client_principal,
+        kdc_endpoints,
+    } = config.authentication()
     else {
         return Err(AcquisitionFailure::Configuration);
     };
-    let service_principal = node
-        .service_principal()
-        .ok_or(AcquisitionFailure::Configuration)?;
     operation
         .checkpoint()
         .map_err(AcquisitionFailure::Operation)?;
@@ -129,7 +141,6 @@ pub async fn acquire(
         })
         .collect();
     let provider_client = provider_principal(1, client_principal);
-    let provider_service = provider_principal(2, service_principal);
     let io = TcpKdc {
         endpoints: kdc_endpoints,
         state: Mutex::new(KdcOperation {
@@ -138,30 +149,54 @@ pub async fn acquire(
             answering_kdc: None,
         }),
     };
-    let result = stock::acquire(
+    let mut services = Vec::with_capacity(config.name_nodes().len());
+    let mut service_by_node = Vec::with_capacity(config.name_nodes().len());
+    for node in config.name_nodes() {
+        let service = node
+            .service_principal()
+            .ok_or(AcquisitionFailure::Configuration)?;
+        let principal = provider_principal(2, service);
+        let index = services
+            .iter()
+            .position(|previous| previous == &principal)
+            .unwrap_or_else(|| {
+                let index = services.len();
+                services.push(principal);
+                index
+            });
+        service_by_node.push(index);
+    }
+    let result = stock::acquire_services(
         &io,
         &provider_client,
-        &provider_service,
+        &services,
         admitted.confirmation.current_kvno,
         &keys,
         lifetime,
     )
     .await;
     let state = io.state.into_inner();
-    let tickets = result.map_err(|failure| {
-        state.failure.map_or(
-            AcquisitionFailure::Kdc(failure),
-            AcquisitionFailure::Operation,
-        )
-    })?;
+    let tickets: Vec<_> = result
+        .map_err(|failure| {
+            state.failure.map_or(
+                AcquisitionFailure::Kdc(failure),
+                AcquisitionFailure::Operation,
+            )
+        })?
+        .into_iter()
+        .map(Arc::new)
+        .collect();
     let kdc = state
         .answering_kdc
         .ok_or(AcquisitionFailure::Kdc(KdcFailure::Protocol))?;
-    Ok(AcquiredTickets {
-        binding_id: binding_id.to_owned(),
-        tickets: Arc::new(tickets),
-        kdc,
-    })
+    Ok(service_by_node
+        .into_iter()
+        .map(|index| AcquiredTickets {
+            binding_id: binding_id.to_owned(),
+            tickets: Arc::clone(&tickets[index]),
+            kdc,
+        })
+        .collect())
 }
 
 fn provider_principal(name_type: i32, principal: &Principal) -> krb5::Principal {

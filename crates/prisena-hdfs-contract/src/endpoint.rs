@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::{fmt, net::IpAddr};
 
 use crate::ValidationError;
 
@@ -73,6 +73,16 @@ impl PartialEq for Endpoint {
 }
 
 impl Eq for Endpoint {}
+
+impl fmt::Display for Endpoint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.host_kind() == HostKind::Ipv6 {
+            write!(formatter, "[{}]:{}", self.host(), self.port())
+        } else {
+            write!(formatter, "{}:{}", self.host(), self.port())
+        }
+    }
+}
 
 fn valid_dns(host: &str) -> bool {
     let name = host.strip_suffix('.').unwrap_or(host);

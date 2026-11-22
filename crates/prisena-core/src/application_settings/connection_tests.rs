@@ -152,17 +152,35 @@ fn kerberos_mount_advertises_protected_file_open() {
 
     let directory = tempfile::tempdir().unwrap();
     let mut settings = open(directory.path());
+    let mut configuration = kerberos();
+    configuration["nameNodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "endpoint":{"host":"standby.example.test","port":8020},
+            "servicePrincipal":"hdfs/standby.example.test@EXAMPLE.TEST",
+        }));
     let plan = prepare_hdfs_keytab_mutation(
         &settings,
         keytab_request(
             0,
             json!({
-                "kind":"createHdfsConnection", "displayName":"Kerberos", "config":kerberos(),
+                "kind":"createHdfsConnection", "displayName":"Kerberos", "config":configuration,
             }),
         ),
     )
     .unwrap();
     let created = plan.commit(&mut settings).unwrap();
+    let saved = settings.snapshot().connections()[0]
+        .access
+        .hdfs_v2()
+        .unwrap()
+        .config();
+    assert_eq!(saved.name_nodes().len(), 2);
+    assert_eq!(
+        saved.name_nodes()[1].service_principal().unwrap().as_str(),
+        "hdfs/standby.example.test@EXAMPLE.TEST"
+    );
     let mounted = change(&mut settings, created.registry.document_revision, json!({
         "kind":"createHdfsMountedRoot", "connectionId":created.connection_id, "displayName":"Browse", "root":{"absolutePath":"/browse"},
     })).unwrap();
@@ -608,16 +626,29 @@ fn older_schemas_and_wrong_bindings_cannot_carry_v2() {
         .unwrap()
         .push(json!({"endpoint":{"host":"standby.example.test","port":8020}}));
     let mut settings = open(path);
-    for config in [multiple, kerberos()] {
-        assert!(matches!(
-            change(
-                &mut settings,
-                20,
-                json!({"kind":"createHdfsConnection","displayName":"Later stage","config":config})
-            ),
-            Err(ConnectionMutationError::UnsupportedProtocol)
-        ));
-    }
+    assert!(matches!(
+        change(
+            &mut settings,
+            20,
+            json!({"kind":"createHdfsConnection","displayName":"Needs keytab","config":kerberos()})
+        ),
+        Err(ConnectionMutationError::UnsupportedProtocol)
+    ));
+    change(
+        &mut settings,
+        20,
+        json!({"kind":"createHdfsConnection","displayName":"HA fixture","config":multiple}),
+    )
+    .unwrap();
+    let connection = settings
+        .snapshot()
+        .connections()
+        .iter()
+        .find(|connection| connection.display_name == "HA fixture")
+        .unwrap();
+    let names = connection.access.hdfs_v2().unwrap().config().name_nodes();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[1].endpoint().host(), "standby.example.test");
 }
 
 #[test]

@@ -256,6 +256,7 @@ async fn host_fences_fail_every_read_then_join_and_close() {
         StorageFailure::UnsupportedSource(UnsupportedSource::EncryptionZone),
         StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
             authentication: AuthenticationMethod::Simple,
+            responding_name_node: None,
             service_principal: None,
             ticket_encryption_type: None,
             name_node: Protection::None,
@@ -287,6 +288,7 @@ async fn host_fences_fail_every_read_then_join_and_close() {
 fn protection_refusal_diagnostic_reports_only_observed_links() {
     let reason = StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
         authentication: AuthenticationMethod::Kerberos,
+        responding_name_node: Some("namenode.internal.example:8020".into()),
         service_principal: Some("hdfs/internal.example@EXAMPLE".into()),
         ticket_encryption_type: Some(20),
         name_node: Protection::Privacy,

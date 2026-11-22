@@ -99,11 +99,13 @@ export function revisionInputRows(
     const rows: EvidenceRow[] = [
       { term: t("connections.hdfs.check.authenticationLabel"), value: { kind: "text", value: t(facts.authentication === "simple"
         ? "connections.hdfs.check.simple" : "connections.hdfs.check.kerberos") } },
-      { term: t("connections.hdfsNameNode"), value: { kind: "text", value: t(HDFS_PROTECTION_LABELS[facts.nameNode]) } },
+      { term: t("connections.hdfs.check.nameNodeProtection"), value: { kind: "text", value: t(HDFS_PROTECTION_LABELS[facts.nameNode]) } },
       { term: t("connections.hdfs.check.dataNode"), value: facts.dataNode === undefined
         ? { kind: "missing", label: t("connections.hdfs.check.unobserved") }
         : { kind: "text", value: t(HDFS_PROTECTION_LABELS[facts.dataNode]) } },
     ];
+    if (facts.respondingNameNode !== undefined) rows.unshift({ term: t("connections.hdfs.fileWitnessNameNode"),
+      value: { kind: "code", value: facts.respondingNameNode } });
     if (hasUnencryptedHdfsLink(facts)) rows.push({ term: t("revision.transport"),
       value: { kind: "status", label: t("connections.hdfs.check.unencrypted"), tone: "warning" } });
     if (facts.servicePrincipal !== undefined) rows.push({ term: t("connections.hdfsServicePrincipal"),

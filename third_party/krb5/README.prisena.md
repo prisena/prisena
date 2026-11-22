@@ -4,9 +4,10 @@
 
 The `prisena-stock-hdfs` feature extends the original checked KDC schemas to
 AES enctypes 17–20 using the existing cryptographic profiles. It checks one
-explicit client and same-realm NameNode service, validates reply structures
-within 64 KiB before materialization and keeps both tickets behind an opaque
-Host owner. The Host supplies the checked clock, TCP exchanges and the original
+explicit client and one to eight distinct, same-realm NameNode services,
+validates reply structures within 64 KiB before materialization and keeps the
+exact service tickets and their shared TGT behind opaque Host owners. The
+Host supplies the checked clock, TCP exchanges and the original
 operation limits. The stock entry point uses no profile, cache, DNS or referral
 lookup. The historical checked acquisition feature retains its enctype 20
 policy. The two entry points share structural validation and have separate
@@ -32,6 +33,11 @@ implementations retain their identities. `source-inventory.json` and
 `checked-client.patch` cover this maintained source. The restored v8 tree and
 its exact inventory and patch are available at the
 [restoration merge](https://github.com/prisena/prisena/tree/9538978a8b097db91ebe0cda03b9b2715a7b9435/third_party/krb5).
+
+The approved group entry point uses one AS exchange sequence, then requests
+each exact service through the same caller-owned KDC I/O. It checks every
+ticket again before publishing the ordered group. The single-service entry
+point uses that same path. [Owner approval](https://github.com/prisena/prisena/issues/1217#issuecomment-7080728754)
 
 ## Archived controlled provider v8
 

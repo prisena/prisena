@@ -11,6 +11,7 @@ mod keytab;
 
 pub use acquisition::{
     AcquiredTickets, AcquisitionFailure, BoundKeytab, KdcFailure, KdcPeer, acquire,
+    acquire_nameservice,
 };
 pub use credential::{
     HdfsCredentialError, HdfsKeytabView, NativeHdfsCredential, borrow_vault_keytab,

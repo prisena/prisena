@@ -3748,6 +3748,7 @@ export interface HdfsProtectionFacts {
     readonly dataNode?: HdfsLinkProtection;
     readonly dataNodeCipher?: HdfsDataCipher;
     readonly nameNode: HdfsLinkProtection;
+    readonly respondingNameNode?: string;
     readonly servicePrincipal?: string;
     readonly ticketEncryptionType?: number;
 }

@@ -107,6 +107,43 @@ fn each_aes_key_can_dispatch_and_fixed_transport_failures_survive() {
 }
 
 #[test]
+fn invalid_stock_service_groups_do_not_reach_the_kdc() {
+    let client = Principal::new(1, ["client"], "EXAMPLE.TEST");
+    let service = Principal::new(2, ["hdfs", "node"], "EXAMPLE.TEST");
+    let oversized: Vec<_> = (0..9)
+        .map(|index| {
+            Principal::new(
+                2,
+                ["hdfs".to_owned(), format!("node{index}")],
+                "EXAMPLE.TEST",
+            )
+        })
+        .collect();
+    let keys = [KeytabKey {
+        enctype: 20,
+        bytes: &[0x42; 32],
+    }];
+    for services in [
+        Vec::new(),
+        vec![service.clone(), service],
+        oversized,
+        vec![Principal::new(2, ["hdfs", "foreign"], "FOREIGN.TEST")],
+    ] {
+        let io = ScriptedKdc::new(Reply::TransportFailure);
+        let result = run(stock::acquire_services(
+            &io,
+            &client,
+            &services,
+            1,
+            &keys,
+            Duration::from_secs(60),
+        ));
+        assert_eq!(result.err(), Some(Failure::Policy));
+        assert_eq!(io.exchanges.load(Ordering::Relaxed), 0);
+    }
+}
+
+#[test]
 fn classifies_exact_kdc_errors_and_refuses_foreign_or_oversized_replies() {
     let client = Principal::new(1, ["client"], "EXAMPLE.TEST");
     let service = Principal::new(2, ["nn", "host"], "EXAMPLE.TEST");

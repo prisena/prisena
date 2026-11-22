@@ -324,7 +324,7 @@ impl PreparedHdfsKeytabMutation {
     }
 }
 
-/// Prepare one explicit native keytab action for a single Kerberos NameNode.
+/// Prepare one explicit native keytab action for a configured nameservice.
 /// The client identity comes from the checked Connection configuration.
 pub fn prepare_hdfs_keytab_mutation(
     settings: &NativeSettings,
@@ -359,15 +359,9 @@ pub fn prepare_hdfs_keytab_mutation(
         }
         _ => return Err(Error::UnsupportedProtocol),
     };
-    let (
-        HdfsAuthenticationV2::Kerberos {
-            client_principal, ..
-        },
-        [_],
-    ) = (
-        config.config().authentication(),
-        config.config().name_nodes(),
-    )
+    let HdfsAuthenticationV2::Kerberos {
+        client_principal, ..
+    } = config.config().authentication()
     else {
         return Err(Error::UnsupportedProtocol);
     };
@@ -496,7 +490,7 @@ pub fn apply_connection_mutation(
             display_name,
             config,
         } => {
-            require_simple_single_namenode(&config)?;
+            require_simple_hdfs(&config)?;
             create_hdfs_mutation(snapshot, display_name, config, anonymous_binding()?)?
         }
         ConnectionMutation::UpdateHdfsConnection {
@@ -507,14 +501,14 @@ pub fn apply_connection_mutation(
         } => {
             let current = connection(&connection_id)?;
             ensure_connection_revision(current, &expected_connection_revision)?;
-            require_simple_single_namenode(&config)?;
+            require_simple_hdfs(&config)?;
             let ConnectionAccess::Hdfs(previous) = &current.access else {
                 return Err(Error::UnsupportedProtocol);
             };
             let credential_binding = match previous {
                 HdfsConnectionSettings::V1(_) => anonymous_binding()?,
                 HdfsConnectionSettings::V2(previous) => {
-                    require_simple_single_namenode(previous)?;
+                    require_simple_hdfs(previous)?;
                     current.credential_binding.clone()
                 }
             };
@@ -636,12 +630,6 @@ fn commit_connection_mutation(
     })
 }
 
-fn is_simple_single_namenode(settings: &HdfsConnectionSettingsV2) -> bool {
-    let config = settings.config();
-    matches!(config.authentication(), HdfsAuthenticationV2::Simple { .. })
-        && config.name_nodes().len() == 1
-}
-
 fn ensure_document_revision(
     snapshot: &SettingsSnapshot,
     expected: u64,
@@ -656,10 +644,11 @@ fn ensure_document_revision(
     }
 }
 
-fn require_simple_single_namenode(
-    settings: &HdfsConnectionSettingsV2,
-) -> Result<(), ConnectionMutationError> {
-    if is_simple_single_namenode(settings) {
+fn require_simple_hdfs(settings: &HdfsConnectionSettingsV2) -> Result<(), ConnectionMutationError> {
+    if matches!(
+        settings.config().authentication(),
+        HdfsAuthenticationV2::Simple { .. }
+    ) {
         Ok(())
     } else {
         Err(ConnectionMutationError::UnsupportedProtocol)
@@ -682,23 +671,22 @@ pub(crate) fn supports_hdfs_metadata(
     configuration: &HdfsConnectionConfigV2,
     credential: &CredentialSource,
 ) -> bool {
-    configuration.name_nodes().len() == 1
-        && matches!(
-            (
-                configuration.authentication(),
-                credential,
-                cfg!(feature = "hdfs-kerberos")
-            ),
-            (
-                HdfsAuthenticationV2::Simple { .. },
-                CredentialSource::Anonymous {},
-                _
-            ) | (
-                HdfsAuthenticationV2::Kerberos { .. },
-                CredentialSource::VaultStatic {},
-                true
-            )
+    matches!(
+        (
+            configuration.authentication(),
+            credential,
+            cfg!(feature = "hdfs-kerberos")
+        ),
+        (
+            HdfsAuthenticationV2::Simple { .. },
+            CredentialSource::Anonymous {},
+            _
+        ) | (
+            HdfsAuthenticationV2::Kerberos { .. },
+            CredentialSource::VaultStatic {},
+            true
         )
+    )
 }
 
 fn ensure_connection_revision(

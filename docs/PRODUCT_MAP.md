@@ -28,8 +28,8 @@ the complete `parquet` plugin, the only Parquet plugin; explicit
 [build configurations](../build-configs) add development selections. The [format catalog](FORMAT_CATALOG.md) links the development profiles.
 
 The product assumes one trusted local user. In the opt-in
-`loopback-development.json` build, a single-NameNode SIMPLE or Kerberos
-Connection has Connection and Path Checks and mounted-directory browsing.
+`loopback-development.json` build, a SIMPLE or Kerberos Connection with
+ordered NameNodes has Connection and Path Checks and mounted-directory browsing.
 Regular closed replicated Parquet files support Open, Open As,
 Preview, Page detail, Page bytes and single-file read-only SQL. The app shows
 the authentication and protection it observed. Stock Hadoop 3.5.0 has automated fixture
@@ -328,7 +328,9 @@ The following are not current product capabilities or accepted guarantees:
   future Catalog needs its own record satisfying C1–C6.
 - The remote development selection uses Kerberos Storage Sessions for Check,
   browsing and protected range reads, with keytabs in the native Vault.
-  HA is an accepted later stage for HDFS. Erasure-coded files,
+  HDFS tries explicitly ordered NameNodes within the operation envelope.
+  Multi-DataNode replica qualification and configuration import are staged separately.
+  Erasure-coded files,
   encryption-zone files, symlinks and under-construction files are refused.
   ViewFS, WebHDFS and writes are outside the HDFS scope.
   [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)

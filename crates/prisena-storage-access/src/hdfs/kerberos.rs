@@ -2,7 +2,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prisena_hdfs_auth::{
-    AcquisitionFailure, BoundKeytab, KdcFailure, acquire, borrow_vault_keytab,
+    AcquiredTickets, AcquisitionFailure, BoundKeytab, KdcFailure, acquire_nameservice,
+    borrow_vault_keytab,
 };
 use prisena_hdfs_contract::{HdfsAuthenticationV2, HdfsConnectionConfigV2};
 use prisena_hdfs_nn::{NameNodeClient, Operation};
@@ -52,8 +53,8 @@ impl KerberosSession {
         credentials: Arc<dyn HdfsKeytabSource>,
     ) -> Result<Self, StorageFailure> {
         if !matches!(
-            (configuration.authentication(), configuration.name_nodes()),
-            (HdfsAuthenticationV2::Kerberos { .. }, [_])
+            configuration.authentication(),
+            HdfsAuthenticationV2::Kerberos { .. }
         ) {
             return Err(StorageFailure::UnsupportedConfiguration);
         }
@@ -172,7 +173,7 @@ impl KerberosSession {
         };
         let keytab = borrow_vault_keytab(client_principal, &record.payload)
             .map_err(|_| authentication_failed())?;
-        let tickets = acquire(
+        let group = acquire_nameservice(
             &self.configuration,
             &self.key.credential_binding,
             BoundKeytab {
@@ -185,12 +186,17 @@ impl KerberosSession {
         .await
         .map_err(acquisition_failure)?;
         io.checkpoint()?;
-        let client =
-            NameNodeClient::for_kerberos_session(&self.configuration, tickets.share_tickets())
-                .map_err(storage_failure)?;
+        let expires_at = group
+            .iter()
+            .map(|entry| entry.tickets().expires_at())
+            .min()
+            .ok_or(StorageFailure::UnsupportedConfiguration)?;
+        let tickets = group.iter().map(AcquiredTickets::share_tickets).collect();
+        let client = NameNodeClient::for_kerberos_nameservice(&self.configuration, tickets)
+            .map_err(storage_failure)?;
         Ok(CachedNameNode {
             client: Arc::new(client),
-            expires_at: tickets.tickets().expires_at(),
+            expires_at,
         })
     }
 

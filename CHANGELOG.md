@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable ordered NameNodes in native HDFS Connections and show the responding
+  endpoint in Checks and the file Revision.
+
 - Add bounded NameNode failover to the HDFS client for correlated Standby
   responses and connection failures, preserving the original protection.
 

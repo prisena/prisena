@@ -55,6 +55,11 @@
         "nameNode": {
           "$ref": "#/definitions/HdfsLinkProtection"
         },
+        "respondingNameNode": {
+          "maxLength": 261,
+          "minLength": 3,
+          "type": "string"
+        },
         "servicePrincipal": {
           "type": "string"
         },

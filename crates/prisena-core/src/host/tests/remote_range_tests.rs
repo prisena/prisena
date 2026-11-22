@@ -424,6 +424,7 @@ fn host_only_range_failures_take_priority_over_the_worker_snapshot() {
         (
             StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
                 authentication: AuthenticationMethod::Simple,
+                responding_name_node: None,
                 service_principal: None,
                 ticket_encryption_type: None,
                 name_node: Protection::None,

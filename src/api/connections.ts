@@ -62,10 +62,16 @@ export async function saveHdfsKeytab(request: ConnectionMutationRequest): Promis
       const config = current?.access.protocol === "hdfs" ? current.access.config : undefined;
       const saved = config && "nameNodes" in config ? config : undefined;
       const auth = saved?.authentication;
-      const node = mutation.config.nameNodes[0];
+      const expectedNodes = mutation.config.nameNodes;
       if (!value.response.changed || current?.credentialSource.kind !== "vaultStatic"
         || auth?.kind !== "kerberos" || auth.realm !== expected.realm || auth.clientPrincipal !== expected.clientPrincipal
-        || saved?.nameNodes.length !== 1 || saved.nameNodes[0].servicePrincipal !== node.servicePrincipal
+        || saved?.nameNodes.length !== expectedNodes.length
+        || saved.nameNodes.some((node, index) => {
+          const expectedNode = expectedNodes[index];
+          return node.endpoint.host !== expectedNode.endpoint.host
+            || node.endpoint.port !== expectedNode.endpoint.port
+            || node.servicePrincipal !== expectedNode.servicePrincipal;
+        })
         || (mutation.kind === "updateHdfsConnection" && current.connectionRevision === mutation.expectedConnectionRevision)) {
         throw new WireValidationError("HDFS keytab save", "does not echo the committed keytab action");
       }

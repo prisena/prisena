@@ -34,10 +34,11 @@ export function HdfsCheckFacts({ outcome, verified }: { outcome: HdfsCheckOutcom
     <strong>{t(outcome.kind === "verified" ? verified : REFUSALS[outcome.reason])}</strong>
     {unencrypted && <span>{t("connections.hdfs.check.unencrypted")}</span>}
     {facts && <dl className="connections-sidebar__definition">
+      {facts.respondingNameNode !== undefined && <div><dt>{t("connections.hdfs.check.respondingNameNode")}</dt><dd className="connections-sidebar__long-value">{facts.respondingNameNode}</dd></div>}
       <div><dt>{t("connections.hdfs.check.authenticationLabel")}</dt><dd>{t(facts.authentication === "simple" ? "connections.hdfs.check.simple" : "connections.hdfs.check.kerberos")}</dd></div>
       {facts.servicePrincipal !== undefined && <div><dt>{t("connections.hdfsServicePrincipal")}</dt><dd>{facts.servicePrincipal}</dd></div>}
       {facts.ticketEncryptionType !== undefined && <div><dt>{t("connections.hdfs.check.enctype")}</dt><dd>{formats.number(facts.ticketEncryptionType)}</dd></div>}
-      <div><dt>{t("connections.hdfsNameNode")}</dt><dd>{t(HDFS_PROTECTION_LABELS[facts.nameNode])}</dd></div>
+      <div><dt>{t("connections.hdfs.check.nameNodeProtection")}</dt><dd>{t(HDFS_PROTECTION_LABELS[facts.nameNode])}</dd></div>
       <div><dt>{t("connections.hdfs.check.dataNode")}</dt><dd>{t(facts.dataNode === undefined ? "connections.hdfs.check.unobserved" : HDFS_PROTECTION_LABELS[facts.dataNode])}</dd></div>
       {facts.dataNodeCipher !== undefined && <div><dt>{t("connections.hdfs.check.cipher")}</dt><dd>{t(facts.dataNodeCipher === "tripleDes" ? "connections.hdfs.check.tripleDes" : "connections.hdfs.check.aesCtr")}</dd></div>}
     </dl>}

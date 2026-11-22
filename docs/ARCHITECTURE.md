@@ -1107,7 +1107,7 @@ allowances cap byte I/O against the shared operation counters and return
 unused capacity. The Host graph gate checks the crate on both macOS targets.
 
 **H2 implementation.** The standalone NameNode and DataNode clients use
-HDFS V2 for SIMPLE, one NameNode and stock plaintext block reads. One bounded
+HDFS V2. SIMPLE uses stock plaintext block reads. One bounded
 operation tracks RPCs, block segments, TCP attempts, decoded source bytes and
 wire traffic across retries and partial packet bodies. DataNode reads require
 file and protection observations from that original operation. The NameNode
@@ -1275,8 +1275,8 @@ the original Credential Binding, trust epoch and revocation before using a
 connection. A connection returns to the session only after a clean
 operation. Failure, cancellation or uncertain protocol state retires the
 affected connection. HDFS reuses clean connections. SFTP and FTPS each keep
-a connection per operation until their reuse gates pass. HDFS holds its TGT
-and NameNode service ticket in Host memory. An operation keeps the
+a connection per operation until their reuse gates pass. HDFS holds one TGT
+and its NameNode service tickets in Host memory. An operation keeps the
 Generation it started with through its expiry. Later operations can start on
 a new Generation.
 
@@ -1336,12 +1336,11 @@ SIMPLE's credential-free Binding. Lock drains open instances and unlock
 allows new instances. Admitted operations keep their original envelope.
 
 The `hdfs-kerberos` Storage Access feature admits metadata and protected
-file reads from one Kerberos NameNode. Its backend resolves the original
-labelled Vault record on the
-layer's blocking pool, validates the stored keytab for the configured client
-and signs in under the operation's envelope. The Session owns the resulting
-TGT and service ticket and requests up to ten minutes, subject to the KDC's
-actual expiry. A later operation refreshes an expired generation beside any
+file reads through the configured NameNodes. Its backend resolves the original
+labelled Vault record on the layer's blocking pool, validates the stored keytab
+for the configured client and signs in under the operation's envelope. The
+Session owns one TGT and the exact service tickets and requests up to ten
+minutes, subject to the KDC's actual expiry. A later operation refreshes an expired generation beside any
 older operation that still holds its original client. Check uses its existing
 sign-in permit and transfers a successfully checked instance on promotion.
 Draining discards the cached client, closes its idle socket and stops pending
@@ -1526,13 +1525,13 @@ directory per Slice, at most 10,000 inspected and 5,000 visible entries,
 with continuation confined to that Slice (ADR-0298 item 7 and ADR-0245
 D-H4).
 
-**D1 recommendation.** A Driver takes one dispatch ticket per `list` or
+The HDFS Driver takes one dispatch ticket per `list` or
 `stat` call and reports the call's `OperationUsage` in the `WorkCost` fields
 that have a counterpart: logical requests, physical attempts,
-authentications and source bytes. Each NameNode RPC admits one physical attempt
-per Driver call. The Driver tickets its retries. Kerberos KDC exchanges count
-under the same Storage Access operation envelope. The HA stage will qualify how
-failover attempts map to tickets. SIMPLE and Kerberos Roots both use
+authentications and source bytes. A NameNode RPC uses one attempt for a single
+configured NameNode and up to three across configured alternatives within the
+same ticket. The Driver tickets its outer retries. Kerberos KDC exchanges count
+under the same Storage Access operation envelope. SIMPLE and Kerberos Roots both use
 `NoCredential` because the browser acquires no credential of its own. The
 Storage Access Layer counts sign-ins once under its per-Connection cap.
 [ADR-0245 D-H5](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
@@ -1543,10 +1542,14 @@ Storage Access Layer counts sign-ins once under its per-Connection cap.
 a configured user name and Kerberos uses an explicit principal and a Vault
 keytab. The client follows the cluster's offered protection subject to the
 Connection's Minimum Protection Requirement. DataNode addresses come from
-the NameNode with optional restrictions and mappings. HA uses explicit
-endpoints for one nameservice. The first development stage enables SIMPLE
-and one NameNode. The Kerberos, DataNode protection and HA stages enable
-their supported combinations separately (restart plan §7).
+the NameNode with optional restrictions and mappings. The development selection
+uses ordered, explicit endpoints for one nameservice. A correlated Standby
+reply or transport failure can advance to another configured endpoint. The
+client uses its original attempt and time allowances. Kerberos acquires one
+TGT through the original Binding and asks the same KDC for the exact service
+tickets. The operation keeps the
+earliest expiry across those tickets. Checks record the responding configured
+endpoint, and file preparation records the endpoint that issued the witness.
 
 **D1 recommendation.** `authentication.kind` is explicit. When the NameNode
 offers the other method the operation is refused with `Unauthorized`,
@@ -1566,7 +1569,7 @@ a closed object in camel case.
 | --- | --- |
 | `schemaVersion` | Integer `2`. |
 | `authentication` | `{kind: "simple", userName}`, with 1–255 UTF-8 bytes and no control characters, or `{kind: "kerberos", realm, clientPrincipal, kdcEndpoints}`. Kerberos requires an explicit realm and principal in that realm and 1–8 ordered KDC endpoints. Use the existing bounded principal and endpoint validators. |
-| `nameNodes` | Ordered 1–8 entries `{endpoint, servicePrincipal?}` for one nameservice, with unique endpoints. Each `endpoint` has `host` and a nonzero `port`. For Kerberos each entry requires a literal service principal in the configured realm. For SIMPLE the principal is absent. Multiple entries become callable at the HA stage. |
+| `nameNodes` | Ordered 1–8 entries `{endpoint, servicePrincipal?}` for one nameservice, with unique endpoints. Each `endpoint` has `host` and a nonzero `port`. For Kerberos each entry requires a literal service principal in the configured realm. For SIMPLE the principal is absent. |
 | `minimumProtection` | `followCluster` (default), `integrityRequired` or `privacyRequired`, applied to each link the operation uses. A link below the requirement refuses the operation with `ProtectionInsufficient`; on a SIMPLE cluster a requirement above `followCluster` refuses every operation. |
 | `dataNodeAddressMode` | `ip` (default) or `hostname` from the advertised block location. Use bounded Host resolution under ADR-0245 D-H6. |
 | `dataNodeAllowlist` | Omit for cluster-provided addresses. If present, 1–64 unique endpoint pairs restrict the effective connect endpoint before resolution. |
@@ -1607,8 +1610,8 @@ complete borrowed keytab for an explicit client principal. It validates AES
 enctypes 17–20 at the highest matching key version and returns selection metadata
 for Host login and native keytab input. The test graph exercises the checked
 stock profile of the inventoried `krb5 =1.0.0` source. It binds one explicit
-client and NameNode service in the same realm and admits both tickets to an
-opaque Host owner. The Host adapter checks the original Credential Binding,
+client and its named services in the same realm and admits their tickets to
+opaque Host owners. The Host adapter checks the original Credential Binding,
 then uses the operation's deadline and request, attempt and wire-byte limits
 for TCP exchanges to the configured KDCs in order. A complete reply fixes the
 numeric peer for the rest of that login. A partial reply failure ends the login

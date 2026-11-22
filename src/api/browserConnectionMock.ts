@@ -64,7 +64,7 @@ export const browserConnectionRegistry: ConnectionRegistryRuntime = {
 };
 
 const sampleCheck: HdfsCheckOutcome = {
-  kind: "verified", protection: { authentication: "simple", nameNode: "none" },
+  kind: "verified", protection: { authentication: "simple", nameNode: "none", respondingNameNode: "nn.example.test:8020" },
 };
 
 export function browserHdfsConnectionCheck({ connectionId, connectionRevision }: HdfsConnectionCheckRequest): HdfsConnectionCheckResponse {

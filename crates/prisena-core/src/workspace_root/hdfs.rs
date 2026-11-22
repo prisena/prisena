@@ -52,12 +52,7 @@ impl HdfsConnectionBinding {
     }
 
     pub(crate) fn endpoint(&self) -> String {
-        let named = self.configuration.name_nodes()[0].endpoint();
-        if named.host().contains(':') {
-            format!("[{}]:{}", named.host(), named.port())
-        } else {
-            format!("{}:{}", named.host(), named.port())
-        }
+        self.configuration.name_nodes()[0].endpoint().to_string()
     }
 
     pub fn uses_kerberos(&self) -> bool {

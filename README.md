@@ -195,7 +195,7 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 
 The Explorer uses the bounded Storage Browser for directories selected through
 the macOS filesystem picker. The opt-in `loopback-development.json` selection
-also supports single-NameNode SIMPLE and Kerberos HDFS, including stock
+also supports SIMPLE and Kerberos HDFS with ordered NameNodes, including stock
 protected DataNode transfer. Add a
 Connection and mounted path, check and browse the directory, then use **Open**
 or **Open As** on an ordinary replicated Parquet file. It supports Preview,

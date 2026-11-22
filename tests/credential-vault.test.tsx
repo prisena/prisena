@@ -105,6 +105,41 @@ describe("HDFS keytab handoff", () => {
     });
   });
 
+  test("a keytab save receipt echoes every NameNode in configuration order", async () => {
+    const first = kerberos.nameNodes[0];
+    const second = {
+      endpoint: { host: "standby.example.test", port: 8021 },
+      servicePrincipal: "hdfs/standby.example.test@EXAMPLE.TEST",
+    };
+    const config: HdfsConnectionSettingsV2 = { ...kerberos, nameNodes: [first, second] };
+    const request: ConnectionMutationRequest = {
+      expectedDocumentRevision: 7,
+      mutation: { kind: "createHdfsConnection", displayName: keyedConnection.displayName, config },
+    };
+    let returnedNodes = config.nameNodes;
+    const receipt = (): HdfsKeytabSaveResponse => ({
+      kind: "saved",
+      response: {
+        changed: true, connectionId: keyedConnection.connectionId,
+        registry: { documentRevision: 8, mountedRoots: [], connections: [{
+          ...keyedConnection, access: { protocol: "hdfs", config: { ...config, nameNodes: returnedNodes } },
+        }] },
+      },
+    });
+    await withNativeInvoke(() => receipt(), async () => {
+      expect(await saveHdfsKeytab(request)).toEqual(receipt());
+      const wrongGroups: HdfsConnectionSettingsV2["nameNodes"][] = [
+        [first], [second, first],
+        [first, { ...second, endpoint: { ...second.endpoint, port: 8022 } }],
+        [first, { ...second, servicePrincipal: "hdfs/other.example.test@EXAMPLE.TEST" }],
+      ];
+      for (const group of wrongGroups) {
+        returnedNodes = group;
+        await expect(saveHdfsKeytab(request)).rejects.toThrow("does not echo the committed keytab action");
+      }
+    });
+  });
+
   test("reopens the explicit Kerberos identity with both KDCs in stored order", () => {
     const form = renderToStaticMarkup(<I18nProvider><HdfsConnectionForm connection={keyedConnection}
       documentRevision={8} disabled={false} busy={false} submit={() => {}} /></I18nProvider>);
