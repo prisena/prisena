@@ -1,51 +1,13 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use prisena_core::connection_registry::{
     ConnectionMutationRequest, HdfsKeytabSaveResponse, prepare_hdfs_keytab_mutation,
 };
-use tauri::{EventId, Listener, Manager, Runtime, State, WebviewWindow};
+use tauri::{Manager, Runtime, State, WebviewWindow};
 
+use super::native_owner::ConnectionWindow;
 use super::{ApplicationSettingsState, mutation_error, publish_registry_change, ready_settings};
 use crate::credential_vault::{CredentialVaultState, KeytabVaultReadiness};
-
-struct OriginalWindow<R: Runtime> {
-    window: WebviewWindow<R>,
-    destroyed: Arc<AtomicBool>,
-    listener: EventId,
-}
-
-impl<R: Runtime> OriginalWindow<R> {
-    fn new(window: WebviewWindow<R>) -> Self {
-        let destroyed = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&destroyed);
-        let listener = window.listen("tauri://destroyed", move |_| {
-            flag.store(true, Ordering::Release)
-        });
-        Self {
-            window,
-            destroyed,
-            listener,
-        }
-    }
-
-    fn is_live(&self) -> bool {
-        !self.destroyed.load(Ordering::Acquire)
-            && self
-                .window
-                .app_handle()
-                .get_webview_window(self.window.label())
-                .is_some()
-    }
-}
-
-impl<R: Runtime> Drop for OriginalWindow<R> {
-    fn drop(&mut self) {
-        self.window.unlisten(self.listener);
-    }
-}
 
 /// Save a Kerberos Connection using the invoking Window's native keytab selection.
 #[tauri::command]
@@ -56,17 +18,10 @@ pub(crate) async fn save_hdfs_keytab<R: Runtime>(
     vault: State<'_, CredentialVaultState>,
     request: ConnectionMutationRequest,
 ) -> Result<HdfsKeytabSaveResponse, String> {
-    let workbench = host.source_workbench(&window)?;
-    let app = window.app_handle().clone();
-    let owner = OriginalWindow::new(window);
-    let picker_window = owner.window.clone();
-    let owner_host = host.inner().clone();
-    let owner_is_live = move || {
-        owner.is_live()
-            && owner_host
-                .source_workbench(&owner.window)
-                .is_ok_and(|current| Arc::ptr_eq(&current, &workbench))
-    };
+    let owner = ConnectionWindow::new(window, host.inner())?;
+    let app = owner.window().app_handle().clone();
+    let picker_window = owner.window().clone();
+    let owner_is_live = move || owner.is_live();
     let vault = vault.inner().clone();
     let presentation = vault.reserve_presentation()?;
     let startup = state.startup.clone();

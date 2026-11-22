@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Import Hadoop client XML into an editable new HDFS Connection draft.
+
 - Verify hostname-based reads on stock HDFS after a retained DataNode stops.
   Prefer the advertised IP within the authorized hostname's DNS answers.
 

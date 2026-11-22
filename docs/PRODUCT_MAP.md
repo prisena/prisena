@@ -329,9 +329,10 @@ The following are not current product capabilities or accepted guarantees:
 - The remote development selection uses Kerberos Storage Sessions for Check,
   browsing and protected range reads, with keytabs in the native Vault.
   HDFS tries explicitly ordered NameNodes within the operation envelope.
+  The Hadoop XML import fills a new HDFS Connection draft for review.
   Stock multi-DataNode verification stops the first replica after retaining
-  the block plan and before sending the first DataNode request. Configuration
-  import and the paired native HA acceptance follow.
+  the block plan and before sending the first DataNode request. Paired native
+  HA acceptance follows.
   Erasure-coded files,
   encryption-zone files, symlinks and under-construction files are refused.
   ViewFS, WebHDFS and writes are outside the HDFS scope.

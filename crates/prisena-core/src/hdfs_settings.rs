@@ -12,6 +12,7 @@ use schemars::{JsonSchema, r#gen::SchemaGenerator, schema::Schema};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod import;
 mod v2;
 #[cfg(feature = "hdfs-kerberos")]
 pub use prisena_hdfs_contract::HdfsConnectionConfigV2;

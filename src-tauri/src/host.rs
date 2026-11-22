@@ -2084,6 +2084,8 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::apply_connection_mutation,
         #[cfg(all(prisena_remote_sources, target_os = "macos"))]
+        application_settings_runtime::connections::hdfs_configuration::pick_hdfs_configuration,
+        #[cfg(all(prisena_remote_sources, target_os = "macos"))]
         application_settings_runtime::connections::hdfs_keytab::save_hdfs_keytab,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::recover_connection_registry,

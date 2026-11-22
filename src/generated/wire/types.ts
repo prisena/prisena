@@ -1028,6 +1028,7 @@ export type FormatPayloadKind = ("json" | "binary");
  */
 export type FtpsModeV1 = ("explicit" | "implicit");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
+export type HadoopProtection = ("authentication" | "integrity" | "privacy");
 export type HdfsAuthenticationMethod = ("simple" | "kerberos");
 export type HdfsCheckFailure = ("canceled" | "deadline" | "endpointUnavailable" | "credentialUnavailable" | "permissionDenied" | "authenticationMethod" | "unauthorized" | "notFound" | "notDirectory" | "checkRateLimit" | "limit" | "protectionInsufficient" | "unsupported" | "settingsChanged" | "protocol" | "unavailable");
 export type HdfsCheckOutcome = ({
@@ -1038,6 +1039,22 @@ export type HdfsCheckOutcome = ({
     readonly protection?: HdfsProtectionFacts;
     readonly reason: HdfsCheckFailure;
 });
+export type HdfsConfigurationAuthentication = ({
+    readonly kind: "simple";
+} | {
+    readonly kind: "kerberos";
+    readonly realm: string;
+});
+export type HdfsConfigurationImport = ({
+    readonly kind: "canceled";
+} | {
+    readonly draft: HdfsConfigurationDraft;
+    readonly kind: "draft";
+} | {
+    readonly kind: "rejected";
+    readonly reason: HdfsConfigurationImportFailure;
+});
+export type HdfsConfigurationImportFailure = ("pickerUnavailable" | "fileUnreadable" | "fileTooLarge" | "invalidXml" | "invalidProperty" | "conflictingProperty" | "invalidNameservice" | "ambiguousNameservice" | "invalidNameNodes" | "invalidAuthentication" | "invalidPrincipal" | "invalidProtection" | "invalidAddressMode");
 export type HdfsConnectionSettings = (HdfsConnectionSettingsV1 | HdfsConnectionSettingsV2);
 export type HdfsDataCipher = ("tripleDes" | "aesCtr");
 export type HdfsKeytabSaveResponse = ({
@@ -2122,6 +2139,7 @@ export interface WireRoots {
     readonly FormatQueryRequest: FormatQueryRequest;
     readonly HdfsCheckCancelRequest: HdfsCheckCancelRequest;
     readonly HdfsCheckCancelResponse: HdfsCheckCancelResponse;
+    readonly HdfsConfigurationImport: HdfsConfigurationImport;
     readonly HdfsConnectionCheckRequest: HdfsConnectionCheckRequest;
     readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
     readonly HdfsKeytabSaveResponse: HdfsKeytabSaveResponse;
@@ -3680,6 +3698,22 @@ export interface HdfsCheckCancelRequest {
 }
 export interface HdfsCheckCancelResponse {
     readonly canceled: boolean;
+}
+export interface HdfsConfigurationDraft {
+    readonly authentication: HdfsConfigurationAuthentication;
+    readonly dataNodeAddressMode: AddressModeDto;
+    readonly dataNodeProtection?: HadoopProtection;
+    readonly minimumProtection: MinimumProtectionDto;
+    readonly nameNodeProtection?: HadoopProtection;
+    /**
+     * @minItems 1
+     * @maxItems 8
+     */
+    readonly nameNodes: [
+        NameNodeDto,
+        ...readonly (NameNodeDto)[]
+    ];
+    readonly nameservice: string;
 }
 export interface HdfsConnectionCheckRequest {
     readonly checkId: string;

@@ -34,6 +34,38 @@ such as `/browse`. Percent escapes are literal text. Path validation rejects
 parent traversal, reserved namespaces and excess UTF-8 bytes. Saving, loading
 and recovering Connection and Mount settings are local operations.
 
+## Import Hadoop client configuration
+
+In a new HDFS Connection, choose **Import Hadoop XML**. Select
+`core-site.xml` and `hdfs-site.xml` in the window's native file pickers.
+The importer reads each selection before opening the next picker.
+The import opens the draft with its ordered NameNodes and Advanced HDFS
+settings visible. The selected nameservice seeds the editable display name.
+Enter the SIMPLE user name or the Kerberos client principal and KDC endpoints.
+With Kerberos, use **Import keytab and save** to supply the credential
+through the Vault. Review and edit the draft before saving. Import, editing
+and saving are local. Start a **Check Connection** to contact the cluster.
+
+The subset accepts regular UTF-8 XML files up to 256 KiB each. Both use a
+`configuration` root and `property` entries with plain `name` and `value`
+fields. Supported properties can appear in either file. The importer refuses
+conflicting values for a supported property, DTDs, XML includes and Hadoop
+variable substitutions in supported values. It accepts up to 32 declared
+nameservices. Each nameservice and NameNode identifier is at most 128 ASCII
+bytes. Supported property names and values are limited to 300 and 4,096 UTF-8
+bytes after trimming.
+
+| Supported properties | Draft values |
+| --- | --- |
+| `dfs.nameservices`, `fs.defaultFS` | A single declared nameservice, or the declared name picked by its logical `hdfs://` URI. |
+| `dfs.ha.namenodes.<nameservice>`, `dfs.namenode.rpc-address.<nameservice>.<id>` | One to eight NameNode hosts and ports in the listed order. A single named NameNode can use `dfs.namenode.rpc-address.<nameservice>`. |
+| `hadoop.security.authentication`, `dfs.namenode.kerberos.principal` | SIMPLE or Kerberos. In Kerberos, a per-NameNode principal takes precedence over the nameservice and global values. An `_HOST` instance can use the literal lowercased DNS RPC hostname. The imported service principals supply one shared realm. |
+| `hadoop.rpc.protection`, `dfs.data.transfer.protection`, `dfs.encrypt.data.transfer` | The form shows the NameNode and DataNode protection minimums independently. Transfer encryption sets the DataNode minimum to privacy. For Kerberos, the editable Connection minimum uses the lower of two explicit integrity or privacy minimums. A missing or authentication-only minimum, or SIMPLE authentication, starts at **Follow cluster**. |
+| `dfs.client.use.datanode.hostname` | Use advertised hostnames when true and IP addresses otherwise. |
+
+[Hadoop HA configuration](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html) ·
+[Hadoop protection settings](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-common/SecureMode.html)
+
 ## Check and browse HDFS
 
 Unlock the Credential Vault before retrying a Check or browsing request
@@ -96,8 +128,8 @@ export with an HDFS V2 record requires a newer portable version.
 
 | Status | Scope |
 | --- | --- |
-| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with ordered NameNodes, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
-| Decided for later stages | XML configuration import and paired native HA acceptance. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with ordered NameNodes, Hadoop XML draft import, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
+| Decided for later stages | Paired native HA acceptance. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
 The first paired native qualification targets the owned stock Hadoop 3.5.0

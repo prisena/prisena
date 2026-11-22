@@ -18,6 +18,7 @@ use prisena_core::hdfs_checks::{
     HdfsConnectionCheckResponse, HdfsRootCheckRequest, HdfsRootCheckResponse,
     OpenHdfsMountedRootRequest,
 };
+use prisena_core::hdfs_settings::import::HdfsConfigurationImport;
 use prisena_core::host_api::{
     BrowserOpenTarget, BrowserSourceRequest, CredentialVaultAction, CredentialVaultOutcome,
     CredentialVaultProjection, EditorWindowScreenPoint, EditorWindowTabOffset, EngineOptionView,
@@ -149,6 +150,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<ConnectionMutationRequest>(),
         Root::output::<ConnectionMutationResponse>(),
         Root::output::<HdfsKeytabSaveResponse>(),
+        Root::output::<HdfsConfigurationImport>(),
         Root::output::<ConnectionRegistryChanged>(),
         Root::input::<CredentialVaultAction>(),
         Root::output::<CredentialVaultProjection>(),

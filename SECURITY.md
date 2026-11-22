@@ -115,6 +115,12 @@ Host to network endpoints reachable by the Host. Directory discovery
 authorizes listing, and a separate native Open grants live reads of the
 selected file.
 
+The Hadoop XML picker reads only the two selected, bounded regular files.
+The local parser refuses DTDs and XML includes and returns the supported
+Connection draft fields. Check and browsing use the normal Host network
+authority after a Connection is saved.
+[Hadoop XML import](docs/HDFS_CONNECTIONS.md#import-hadoop-client-configuration)
+
 Prisena follows the cluster's protection subject to the Connection's minimum.
 For stock SIMPLE, the user name, RPC and block bytes travel in cleartext.
 The checksum detects transfer corruption. Peers and traffic on an

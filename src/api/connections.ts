@@ -6,6 +6,7 @@ import type {
   ConnectionRegistryRuntime,
   ConnectionRegistrySnapshot,
   HdfsCheckCancelRequest,
+  HdfsConfigurationImport,
   HdfsConnectionCheckRequest,
   HdfsConnectionCheckResponse,
   HdfsKeytabSaveResponse,
@@ -20,6 +21,7 @@ import {
   validateConnectionRegistryChanged,
   validateConnectionRegistryRuntime,
   validateHdfsCheckCancelResponse,
+  validateHdfsConfigurationImport,
   validateHdfsConnectionCheckResponse,
   validateHdfsKeytabSaveResponse,
   validateHdfsRootCheckResponse,
@@ -44,6 +46,23 @@ export async function applyConnectionMutation(request: ConnectionMutationRequest
   const raw = await invoke<unknown>("apply_connection_mutation", { request });
   return validateWire(raw, validateConnectionMutationResponse, "Connection mutation result", {
     check(value) { checkMutationResult(value, request, "Connection mutation result"); },
+  });
+}
+
+export async function pickHdfsConfiguration(): Promise<HdfsConfigurationImport> {
+  const raw = await invoke<unknown>("pick_hdfs_configuration");
+  return validateWire(raw, validateHdfsConfigurationImport, "Hadoop configuration import", {
+    check(value) {
+      if (value.kind !== "draft") return;
+      const { authentication, nameNodes } = value.draft;
+      const kerberos = authentication.kind === "kerberos";
+      if ((kerberos && utf8ByteLength(authentication.realm) > 255)
+        || nameNodes.some(({ endpoint, servicePrincipal }) => utf8ByteLength(endpoint.host) > 255
+          || kerberos !== (servicePrincipal !== undefined)
+          || (servicePrincipal !== undefined && utf8ByteLength(servicePrincipal) > 1024))) {
+        throw new WireValidationError("Hadoop configuration import", "has inconsistent or out-of-bound connection fields");
+      }
+    },
   });
 }
 
