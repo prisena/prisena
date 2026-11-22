@@ -612,6 +612,16 @@ Query and the cooperative refusal above. Return to the CDF Window and
 advance again while the Worker stays ready.
 [Source and artifact record](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot)
 
+### Delta retained Actions memory trial
+
+Open the [Actions export](../plugins/formats/delta/native/host_tests/README.md#delta-actions-pilot-fixture)
+in the same named build. Select **Actions** and advance from rows 0–99 to
+100–108 of 109. Return to the first window and open **Version 1 · action 4**
+through its **Captured action** link. Verify byte offset 0, select
+**Next byte window** to see 8,192, and return to 0. Open **Change data
+feed** to read its initial member window on the same ready Worker.
+[Actions measurements](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial)
+
 ## Storage Browser first-window native capture — 2026-11-04
 
 The [fixed native capture](research/storage-browser-first-window-native-20261104.md)
