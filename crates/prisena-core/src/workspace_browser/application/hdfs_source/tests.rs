@@ -374,6 +374,31 @@ fn refused(status: BrowserViewStatus, code: BrowserErrorCode) {
     );
 }
 
+#[tokio::test]
+#[ignore = "runs the local Python SIMPLE NameNode fixture"]
+async fn hdfs_browser_publishes_a_full_native_batch() {
+    let server = Fixture::start(None);
+    let port = server.wait_for(|event| event["event"] == "ready").await["port"]
+        .as_u64()
+        .unwrap() as u16;
+    let mut mounted = mount(
+        port,
+        "full-native-batch",
+        "reader",
+        MinimumProtectionV2::FollowCluster,
+    );
+    mounted.path = HdfsAbsolutePath::new("/full-batch").unwrap();
+    let mut fixture = BrowserFixture::open(mounted).await;
+    let mut observation = fixture.observe(json!({ "kind": "root" }));
+    let status = fixture.settle(&mut observation).await;
+    assert_eq!(status.coverage.observed_entries, 500, "{status:?}");
+    assert_eq!(observation.entries[0].name.display, "item-000.parquet");
+    assert!(status.navigation.next.is_some());
+    completed(status);
+    fixture.release(observation);
+    fixture.browser.close();
+}
+
 #[cfg(feature = "hdfs-kerberos")]
 #[tokio::test]
 #[ignore = "runs the local Python SIMPLE NameNode fixture"]
