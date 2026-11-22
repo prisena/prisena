@@ -257,7 +257,7 @@ def serve(nn_port, kdc_port, protection, enctype, dn_port=None, data_protection=
         readiness = STATE / "ready.tmp"
         readiness.write_text(json.dumps(proof))
         readiness.replace(READY)
-        print("Stock Kerberos NameNode and KDC ready", flush=True)
+        print("Stock Kerberos HDFS fixture ready", flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(.5)
         raise FixtureError("a Kerberos fixture service exited")

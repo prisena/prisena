@@ -1,3 +1,4 @@
+import argparse
 import base64
 from contextlib import redirect_stdout
 import io
@@ -133,6 +134,24 @@ class KerberosFixtureTests(unittest.TestCase):
             proof["oracleSha256"] = "different"
             with self.assertRaisesRegex(acceptance.FixtureError, "oracle proof differs"):
                 acceptance.verify(docker)
+
+    def test_managed_run_refuses_any_mismatched_requested_protection(self):
+        docker = acceptance.Docker("docker", acceptance.KERBEROS_DATA)
+        args = argparse.Namespace(protection=None, enctype=None, data_protection="key-aes")
+        expected = {"protection": "privacy", "ticketEnctype": 20, "dataProfile": "key-aes"}
+        for key, wrong in (("protection", "authentication"), ("ticketEnctype", 18),
+                           ("dataProfile", "token-privacy")):
+            with (
+                self.subTest(field=key),
+                patch.object(acceptance, "up", return_value="secure-owned") as up,
+                patch.object(acceptance, "verify", return_value={**expected, key: wrong}),
+                patch.object(acceptance, "tests") as tests,
+                patch.object(acceptance, "down", return_value=0) as down,
+            ):
+                with self.assertRaisesRegex(acceptance.FixtureError, "requested settings"):
+                    acceptance.run_all(docker, args)
+                tests.assert_not_called()
+                down.assert_called_once_with(docker, up.call_args.args[2], "secure-owned")
 
 
 if __name__ == "__main__":

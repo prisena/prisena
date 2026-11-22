@@ -111,6 +111,13 @@ def verify_publication(state, *ports):
     check(published == expected, "expected only the fixture ports on loopback")
 
 
+def kerberos_settings(args, secure_data):
+    settings = {"protection": args.protection or "privacy", "ticketEnctype": args.enctype or 20}
+    if secure_data:
+        settings["dataProfile"] = args.data_protection or "token-privacy"
+    return settings
+
+
 def up(docker, args, run_id):
     check(docker.owned() is None, f"{docker.name} already exists; use down before up")
     image = json.loads(docker.run("image", "inspect", IMAGE).stdout)[0]
@@ -122,7 +129,8 @@ def up(docker, args, run_id):
     options = ()
     if docker.profile in KERBEROS_PROFILES:
         service_port = args.kdc_port
-        profile_args = (args.protection or "privacy", str(args.enctype or 20))
+        settings = kerberos_settings(args, secure_data)
+        profile_args = (settings["protection"], str(settings["ticketEnctype"]))
         options = ("--hostname", "namenode.prisena.test")
     else:
         check(args.protection is None and args.enctype is None, "protection and enctype select a Kerberos fixture")
@@ -132,7 +140,7 @@ def up(docker, args, run_id):
     if secure_data:
         ports += (args.dn_port,)
         profile_args += ("--data-node-port", str(args.dn_port),
-                         "--data-protection", args.data_protection or "token-privacy")
+                         "--data-protection", settings["dataProfile"])
     if docker.profile != KERBEROS:
         check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
             "the tracked Parquet oracle differs")
@@ -180,7 +188,7 @@ def verify(docker, container=None, run_id=None):
     check(proof["authentication"] == (KERBEROS if kerberos else PROFILE), "the fixture authentication differs")
     ports = (proof["nameNodePort"], proof["kdcPort"]) if kerberos else (proof["nameNodePort"], proof["dataNodePort"])
     if docker.profile == KERBEROS_DATA:
-        check(proof["dataProfile"] in DATA_PROFILES and proof["oracleSha256"] == ORACLE_SHA,
+        check(proof.get("dataProfile") in DATA_PROFILES and proof.get("oracleSha256") == ORACLE_SHA,
               "the secure DataNode oracle proof differs")
         ports += (proof["dataNodePort"],)
     verify_publication(state, *ports)
@@ -270,7 +278,12 @@ def run_all(docker, args):
     container = None
     try:
         container = up(docker, args, run_id)
-        tests(docker, verify(docker, container, run_id), container, run_id)
+        proof = verify(docker, container, run_id)
+        if docker.profile in KERBEROS_PROFILES:
+            expected = kerberos_settings(args, docker.profile == KERBEROS_DATA)
+            check(all(proof.get(key) == value for key, value in expected.items()),
+                  f"fixture proof differs from the requested settings {expected}")
+        tests(docker, proof, container, run_id)
     finally:
         exit_code = down(docker, run_id, container)
     check(exit_code == 0, "fixture service exited with an error")
