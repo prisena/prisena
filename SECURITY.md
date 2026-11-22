@@ -137,10 +137,16 @@ before publishing successful live results.
 [ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 
 The Kerberos stage restores Host-only Vault keytab input and Storage Session
-ticket reuse. The DataNode protection stage adds stock protected transfer.
-The paused keytab, controlled DataNode and Reader boundaries remain in
-their original security policy.
+ticket reuse. The opt-in DataNode leaf implements Hadoop's block-token
+DIGEST-MD5 exchange and authenticated records. Authentication alone leaves
+block requests and payloads in cleartext. Integrity uses truncated HMAC-MD5.
+The admitted SASL privacy cipher is two-key 3DES-CBC alongside HMAC-MD5.
+The approved `md-5 =0.11.0` and `des =0.9.0` crates.io sources are scoped to
+these DataNode protocol operations. The client checks the server proof and
+the Connection minimum before issuing a block request, and keeps the
+established protection floor across replica retries for that segment.
 [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) ·
+[Protocol dependency approval](https://github.com/prisena/prisena/issues/1093#issuecomment-7073914761) ·
 [Historical HDFS security policy](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary)
 
 ## Worker delegation and plugin boundaries

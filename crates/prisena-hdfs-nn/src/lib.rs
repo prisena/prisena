@@ -27,6 +27,14 @@ pub enum NameNodeProtection {
     Privacy = 4,
 }
 
+/// DataNode protection established on the stock block-transfer connection.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum DataNodeProtection {
+    Authentication,
+    Integrity,
+    TripleDesPrivacy,
+}
+
 /// Public authentication facts from a complete NameNode RPC.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NameNodeObservation {
@@ -139,7 +147,7 @@ impl std::fmt::Display for Failure {
                 write!(formatter, "unsupported HDFS source ({})", family.subject())
             }
             Self::ProtectionInsufficient => {
-                formatter.write_str("unprotected HDFS transport is below the required protection")
+                formatter.write_str("HDFS transport is below the required protection")
             }
             Self::KerberosProtectionInsufficient(protection) => {
                 write!(

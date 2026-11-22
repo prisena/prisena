@@ -131,6 +131,8 @@ pub struct Operation {
     cancellation: Cancellation,
     usage: OperationUsage,
     name_node_exchange: Option<NameNodeExchange>,
+    #[cfg(feature = "kerberos")]
+    data_node_protection: Option<crate::DataNodeProtection>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
 }
@@ -174,6 +176,8 @@ impl Operation {
             cancellation,
             usage: OperationUsage::default(),
             name_node_exchange: None,
+            #[cfg(feature = "kerberos")]
+            data_node_protection: None,
             request_deadline: None,
             request_attempts_left: 0,
         }
@@ -290,6 +294,32 @@ impl Operation {
     pub fn check_wire_bytes(&self, bytes: usize) -> Result<()> {
         drop(self.reserve(ProtocolBytes::Wire, bytes as u64)?);
         Ok(())
+    }
+
+    /// Account for authenticated source bytes consumed from a protected
+    /// record. Its raw read has already consumed the separate wire allowance.
+    #[cfg(feature = "kerberos")]
+    pub fn consume_verified_source(&mut self, bytes: u64) -> Result<()> {
+        self.checkpoint_request()?;
+        if let Some(mut reservation) = self.reserve(ProtocolBytes::Source, bytes)? {
+            reservation.consumed(bytes)?;
+        }
+        self.usage.source_bytes += bytes;
+        Ok(())
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub fn data_node_protection(&self) -> Option<crate::DataNodeProtection> {
+        self.data_node_protection
+    }
+
+    /// Preserve the weakest observed DataNode protection across this range.
+    #[cfg(feature = "kerberos")]
+    pub fn observe_data_node_protection(&mut self, observed: crate::DataNodeProtection) {
+        self.data_node_protection = Some(
+            self.data_node_protection
+                .map_or(observed, |current| current.min(observed)),
+        );
     }
 
     fn reserve(&self, kind: ProtocolBytes, bytes: u64) -> Result<Option<Box<dyn ByteReservation>>> {

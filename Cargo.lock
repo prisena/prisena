@@ -5533,9 +5533,17 @@ version = "0.1.0"
 name = "prisena-hdfs-dn"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "des",
+ "getrandom 0.3.4",
+ "hmac",
+ "md-5 0.11.0",
+ "prisena-hdfs-auth",
  "prisena-hdfs-contract",
  "prisena-hdfs-nn",
+ "subtle",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

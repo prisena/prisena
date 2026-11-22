@@ -31,6 +31,7 @@ KERBEROS_NAME = "prisena-hdfs-kerberos-acceptance"
 KERBEROS_DATA_NAME = "prisena-hdfs-kerberos-data-acceptance"
 PROTECTIONS = ("authentication", "integrity", "privacy")
 DATA_PROFILES = ("token-auth", "token-integrity", "token-privacy", "token-aes", "key-3des", "key-aes")
+TOKEN_TRANSFER_PROFILES = DATA_PROFILES[:3]
 ENCTYPES = (18, 20)
 ORACLE = REPO / "test-data" / "prisena-demo.parquet"
 ORACLE_SHA = "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588"
@@ -273,17 +274,43 @@ def run_kerberos_test(package, features, name, environment, keytab):
     check(result.returncode == 0, "stock Kerberos fixture tests failed")
 
 
+def test_token_transfer(docker, proof, container, run_id):
+    require_running(docker, container, run_id)
+    with tempfile.TemporaryDirectory(prefix="prisena-stock-token-") as directory:
+        keytab = Path(directory) / "client.keytab"
+        docker.export_client_keytab(container, keytab)
+        environment = {
+            **os.environ,
+            "PRISENA_TEST_KDC_ADDRESS": f"127.0.0.1:{proof['kdcPort']}",
+            "PRISENA_TEST_NAMENODE_ADDRESS": f"127.0.0.1:{proof['nameNodePort']}",
+            "PRISENA_TEST_KDC_KEYTABS": directory,
+            "PRISENA_TEST_DATANODE_TOKEN_MODE": proof["dataProfile"],
+            "PRISENA_HDFS_FIXTURE_DN_PORT": str(proof["dataNodePort"]),
+            "PRISENA_HDFS_FIXTURE_PATH": proof["oracle"],
+        }
+        run_kerberos_test("prisena-hdfs-dn", "kerberos", "stock_token_ranges_match_the_local_oracle",
+                          environment, keytab.read_bytes())
+
+
 def run_all(docker, args):
     run_id = uuid.uuid4().hex
     container = None
     try:
+        transfer = getattr(args, "prisena_token_transfer", False)
+        if transfer:
+            check(docker.profile == KERBEROS_DATA
+                  and kerberos_settings(args, True)["dataProfile"] in TOKEN_TRANSFER_PROFILES,
+                  "the Prisena token test requires a token-auth, token-integrity or token-privacy fixture")
         container = up(docker, args, run_id)
         proof = verify(docker, container, run_id)
         if docker.profile in KERBEROS_PROFILES:
             expected = kerberos_settings(args, docker.profile == KERBEROS_DATA)
             check(all(proof.get(key) == value for key, value in expected.items()),
                   f"fixture proof differs from the requested settings {expected}")
-        tests(docker, proof, container, run_id)
+        if transfer:
+            test_token_transfer(docker, proof, container, run_id)
+        else:
+            tests(docker, proof, container, run_id)
     finally:
         exit_code = down(docker, run_id, container)
     check(exit_code == 0, "fixture service exited with an error")
@@ -302,6 +329,8 @@ def main():
         profile.add_argument("--protection", choices=PROTECTIONS)
         profile.add_argument("--enctype", choices=ENCTYPES, type=int)
         profile.add_argument("--data-protection", choices=DATA_PROFILES)
+        if name == "run":
+            profile.add_argument("--prisena-token-transfer", action="store_true")
     for name in ("verify", "status", "down"):
         sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
     mutation = sub.add_parser("mutate")

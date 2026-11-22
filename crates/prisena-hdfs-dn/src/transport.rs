@@ -4,6 +4,14 @@ use prisena_hdfs_contract::{DataNodeAddressModeV2, Endpoint, HdfsConnectionConfi
 use prisena_hdfs_nn::{DataNodeAddress, LocatedBlock, LocatedFile, Operation, ServerDefaults};
 use tokio::net::TcpStream;
 
+#[cfg(feature = "kerberos")]
+use crate::{DataNodeProtection, sasl};
+#[cfg(feature = "kerberos")]
+use prisena_hdfs_contract::MinimumProtectionV2;
+
+#[cfg(all(test, feature = "kerberos"))]
+#[path = "stock_token_tests.rs"]
+mod stock_token_tests;
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod tests;
@@ -25,8 +33,59 @@ pub async fn read_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    read_range_on(
+        operation,
+        defaults,
+        file,
+        offset,
+        length,
+        ReadTransport::Plaintext,
+    )
+    .await
+}
+
+/// Read a range on a mutually authenticated stock Kerberos cluster's
+/// DataNode using the block token issued by the original NameNode operation.
+#[cfg(feature = "kerberos")]
+pub async fn read_token_range(
+    operation: &mut Operation,
+    defaults: &ServerDefaults,
+    file: &LocatedFile,
+    offset: u64,
+    length: usize,
+) -> Result<Vec<u8>> {
+    read_range_on(
+        operation,
+        defaults,
+        file,
+        offset,
+        length,
+        ReadTransport::BlockToken,
+    )
+    .await
+}
+
+#[derive(Clone, Copy)]
+enum ReadTransport {
+    Plaintext,
+    #[cfg(feature = "kerberos")]
+    BlockToken,
+}
+
+async fn read_range_on(
+    operation: &mut Operation,
+    defaults: &ServerDefaults,
+    file: &LocatedFile,
+    offset: u64,
+    length: usize,
+    transport: ReadTransport,
+) -> Result<Vec<u8>> {
     operation.checkpoint()?;
-    let config = file.plaintext_configuration(defaults, operation)?;
+    let config = match transport {
+        ReadTransport::Plaintext => file.plaintext_configuration(defaults, operation)?,
+        #[cfg(feature = "kerberos")]
+        ReadTransport::BlockToken => file.block_token_configuration(defaults, operation)?,
+    };
     if !(1..=MAX_RANGE_BYTES).contains(&length) {
         return Err(Failure::InvalidRequest);
     }
@@ -55,7 +114,15 @@ pub async fn read_range(
         let segment_end = block_end.min(end);
         let segment = segment_for(block, position, segment_end);
         let target = &mut output[(position - offset) as usize..(segment_end - offset) as usize];
-        read_segment(operation, config, block.replicas(), segment, target).await?;
+        read_segment(
+            operation,
+            config,
+            block.replicas(),
+            segment,
+            target,
+            transport,
+        )
+        .await?;
         position = segment_end;
         if position == end {
             operation.checkpoint()?;
@@ -91,11 +158,16 @@ async fn read_segment(
     replicas: &[DataNodeAddress],
     segment: Segment<'_>,
     output: &mut [u8],
+    transport: ReadTransport,
 ) -> Result<()> {
     operation.begin_logical_request()?;
     let request = read_request(segment)?;
+    #[cfg(feature = "kerberos")]
+    let request = zeroize::Zeroizing::new(request);
     let replicas = freeze_replicas(operation, config, replicas).await?;
     let mut last_failure = Failure::Connect;
+    #[cfg(feature = "kerberos")]
+    let mut established = None;
     for addresses in replicas {
         for address in addresses {
             operation.check_source_bytes(segment.length)?;
@@ -109,11 +181,29 @@ async fn read_segment(
                 Err(error) => return Err(error),
             };
 
-            let mut records = Plaintext { stream, operation };
-            let result = match records.write(&request).await {
-                Ok(()) => read_packets(&mut records, segment, output).await,
-                Err(error) => Err(error),
+            let mut records = BlockStream {
+                stream,
+                operation,
+                #[cfg(feature = "kerberos")]
+                protection: None,
             };
+            let result = async {
+                match transport {
+                    ReadTransport::Plaintext => {}
+                    #[cfg(feature = "kerberos")]
+                    ReadTransport::BlockToken => {
+                        let (observed, layer) =
+                            sasl::negotiate(&mut records, segment.token).await?;
+                        records.operation.observe_data_node_protection(observed);
+                        require_protection(config.minimum_protection(), established, observed)?;
+                        established = Some(observed);
+                        records.protection = layer;
+                    }
+                }
+                records.write(&request).await?;
+                read_packets(&mut records, segment, output).await
+            }
+            .await;
             match result {
                 Ok(()) => return Ok(()),
                 Err(error)
@@ -168,7 +258,7 @@ async fn freeze_replicas(
     Ok(frozen)
 }
 
-trait Records {
+pub(crate) trait Records {
     async fn read(&mut self, bytes: &mut [u8]) -> Result<()>;
     async fn read_packet_body(&mut self, bytes: &mut [u8], checksum_bytes: usize) -> Result<()>;
     async fn write(&mut self, bytes: &[u8]) -> Result<()>;
@@ -176,27 +266,46 @@ trait Records {
     fn admit_source(&self, bytes: u64) -> Result<()>;
 }
 
-struct Plaintext<'a> {
+struct BlockStream<'a> {
     stream: TcpStream,
     operation: &'a mut Operation,
+    #[cfg(feature = "kerberos")]
+    protection: Option<sasl::RecordLayer>,
 }
 
-impl Records for Plaintext<'_> {
+impl Records for BlockStream<'_> {
     async fn read(&mut self, bytes: &mut [u8]) -> Result<()> {
-        self.operation.read_exact(&self.stream, bytes).await
+        self.read_packet_body(bytes, bytes.len()).await
     }
 
     async fn read_packet_body(&mut self, bytes: &mut [u8], checksum_bytes: usize) -> Result<()> {
+        #[cfg(feature = "kerberos")]
+        if let Some(protection) = &mut self.protection {
+            return protection
+                .read_exact(self.operation, &self.stream, bytes, checksum_bytes)
+                .await;
+        }
         self.operation
             .read_frame(&self.stream, bytes, checksum_bytes)
             .await
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        #[cfg(feature = "kerberos")]
+        if let Some(protection) = &mut self.protection {
+            return protection
+                .write_all(self.operation, &self.stream, bytes)
+                .await;
+        }
         self.operation.write_all(&self.stream, bytes).await
     }
 
     fn admit_wire(&self, bytes: usize) -> Result<()> {
+        #[cfg(feature = "kerberos")]
+        let bytes = self
+            .protection
+            .as_ref()
+            .map_or(bytes, |layer| layer.unbuffered(bytes));
         self.operation.check_wire_bytes(bytes)
     }
 
@@ -205,12 +314,51 @@ impl Records for Plaintext<'_> {
     }
 }
 
+#[cfg(feature = "kerberos")]
+fn require_protection(
+    minimum: MinimumProtectionV2,
+    established: Option<DataNodeProtection>,
+    observed: DataNodeProtection,
+) -> Result<()> {
+    let acceptable = match minimum {
+        MinimumProtectionV2::FollowCluster => true,
+        MinimumProtectionV2::IntegrityRequired => observed >= DataNodeProtection::Integrity,
+        MinimumProtectionV2::PrivacyRequired => observed == DataNodeProtection::TripleDesPrivacy,
+    };
+    if acceptable && established.is_none_or(|earlier| observed >= earlier) {
+        Ok(())
+    } else {
+        Err(Failure::ProtectionInsufficient)
+    }
+}
+
+#[cfg(all(test, feature = "kerberos"))]
+#[test]
+fn a_replica_retry_cannot_lower_established_protection() {
+    assert_eq!(
+        require_protection(
+            MinimumProtectionV2::FollowCluster,
+            Some(DataNodeProtection::TripleDesPrivacy),
+            DataNodeProtection::Integrity,
+        ),
+        Err(Failure::ProtectionInsufficient)
+    );
+    assert_eq!(
+        require_protection(
+            MinimumProtectionV2::FollowCluster,
+            Some(DataNodeProtection::Integrity),
+            DataNodeProtection::TripleDesPrivacy,
+        ),
+        Ok(())
+    );
+}
+
 async fn read_packets(
     records: &mut impl Records,
     segment: Segment<'_>,
     output: &mut [u8],
 ) -> Result<()> {
-    let response = read_message(records).await?;
+    let response = read_message(records, proto::MAX_MESSAGE_BYTES).await?;
     let mut packets = Packets::response(&response, segment)?;
     let mut body = Vec::new();
     let mut written = 0;
@@ -269,7 +417,7 @@ async fn read_packets(
     }
 }
 
-async fn read_message(records: &mut impl Records) -> Result<Vec<u8>> {
+pub(crate) async fn read_message(records: &mut impl Records, maximum: usize) -> Result<Vec<u8>> {
     let mut length = 0;
     for index in 0..3 {
         let mut encoded = [0];
@@ -279,7 +427,7 @@ async fn read_message(records: &mut impl Records) -> Result<Vec<u8>> {
             if length == 0 || (index > 0 && encoded[0] == 0) {
                 return Err(Failure::Protocol);
             }
-            if length > proto::MAX_MESSAGE_BYTES {
+            if length > maximum {
                 return Err(Failure::Limit(LimitReason::ProtocolInput));
             }
             records.admit_wire(length)?;
