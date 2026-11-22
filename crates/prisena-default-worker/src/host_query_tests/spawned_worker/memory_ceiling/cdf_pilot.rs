@@ -1,5 +1,25 @@
 use super::*;
 
+fn await_terminal(runtime: &tokio::runtime::Runtime, hosted: &HostedPlugin, job: &str) {
+    let workbench = &hosted.workbench;
+    let worker = workbench.job_worker(job).unwrap();
+    let mut events = workbench.worker_job_changes(&worker).unwrap();
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                events.borrow_and_update();
+                let snapshot = workbench.poll_job(job).unwrap().unwrap();
+                if prisena_plugin_harness::is_terminal(&snapshot) {
+                    break;
+                }
+                events.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("Job reaches terminal state through its Worker event channel");
+    });
+}
+
 fn cdf(hosted: &HostedPlugin, session: &str) -> Vec<u8> {
     hosted
         .workbench
@@ -24,24 +44,51 @@ fn spawned_worker_compares_delta_cdf_pilot_cost() {
     let source = Source::new();
     let ordinary = source.root.join("memory-cdf-ordinary");
     ordinary_fixture::fixture(&ordinary, "normal");
+    // Use the same event observation as the CLI. The ordinary test harness
+    // waits in 5 ms polling steps, which dominate the short Open phase.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
     let workflow = |binary: &Path| {
         let hosted = spawn_delta_from(binary, true, |_| {});
         assert!(directory_entry(hosted.spawned()).memory_ceiling.is_some());
         let [pid] = worker_children(binary).try_into().unwrap();
         let (session, open) = timed(pid, || {
-            open_delta(&hosted.workbench, &ordinary, "cdf-measure-open")
+            let job = prisena_plugin_harness::submit_open(
+                &hosted.workbench,
+                DELTA_OPEN,
+                "cdf-measure-open",
+                LocalSourceSelection::TableRoot(&ordinary),
+                b"{}",
+            )
+            .unwrap();
+            await_terminal(&runtime, &hosted, &job);
+            hosted
+                .claim_terminal(&job, |_| Ok(()))
+                .unwrap()
+                .receipt
+                .attachment
+                .unwrap()
+                .session_handle
         });
         let (_, preview) = timed(pid, || {
-            hosted
-                .live_read(
+            let job = hosted
+                .submit_live_read(
                     "delta.preview.v1",
                     &session,
-                    serde_json::json!({"request": {}, "offset": 0, "limit": 100}),
+                    br#"{"request": {}, "offset": 0, "limit": 100}"#,
                 )
+                .unwrap();
+            await_terminal(&runtime, &hosted, &job);
+            hosted
+                .claim_terminal(&job, |reply| Ok(reply.private_result))
                 .unwrap()
         });
         let (result, query) = timed(pid, || {
-            hosted.claim_function_query(DELTA_QUERY, &session, DELTA_TIMING_SQL)
+            let job = hosted.submit_function_query(DELTA_QUERY, &session, DELTA_TIMING_SQL);
+            await_terminal(&runtime, &hosted, &job);
+            hosted.claim_succeeded_query(&job)
         });
         let (_, _, batches) = decode_frame(&result.frame);
         let batch = &batches[0];
@@ -66,7 +113,7 @@ fn spawned_worker_compares_delta_cdf_pilot_cost() {
     let mut paired: [[Vec<f64>; 2]; 4] = std::array::from_fn(|_| [Vec::new(), Vec::new()]);
     for pair in 0..12 {
         let mut durations = [[[0u64; 2]; 4]; 2];
-        for repeat in 0..5 {
+        for repeat in 0..10 {
             let (a, b) = if (pair + repeat) % 2 == 0 {
                 (workflow(&strict), workflow(&candidate))
             } else {
