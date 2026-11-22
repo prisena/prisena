@@ -152,6 +152,7 @@ fn failure(error: &(dyn std::error::Error + 'static)) -> AdapterFailure {
 fn memory(e: PayloadMemoryError) -> AdapterFailure {
     match e {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         PayloadMemoryError::Capacity => AdapterFailure::new("resultTooLarge", "iceberg-footer"),
         PayloadMemoryError::Closed | PayloadMemoryError::Shutdown => {
             AdapterFailure::new("operationUnavailable", "iceberg-footer")

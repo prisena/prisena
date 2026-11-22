@@ -1273,6 +1273,54 @@ under a new Opening (`reopen_session_source`) and create a fresh Session in
 the same slot, keeping only the SQL draft and validated route; Retry alone
 restores no File.
 
+### Development Worker memory ceiling
+
+The explicit [Delta memory ceiling selection](../build-configs/delta-memory-ceiling-development.json)
+arms one Delta Worker epoch under [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md).
+The startup admission frame names the policy before the first Job. Hello
+echoes it and the launch keeps it for the lifetime of the epoch. The Host
+passes the ceiling's fixed failure record at Worker FD 205. The two peers
+map the bounded unnamed file, then close the file descriptors. The record
+contains an atomic Rust refusal marker and a peak request counter. The usual
+Worker Log pipe continues to carry its own bounded diagnostic stream.
+
+The Worker binary counts outstanding Rust Layout requests from bootstrap
+and arms the 64 MiB hard limit in the opted-in epoch. Its refusal publishes
+the fixed record atomically before failing the allocation. This path uses
+atomic accounting and an already mapped record. A fallible caller can
+handle allocation failure, so the runtime and Host also fence the epoch
+once the record is present. A Worker admitted without the policy discards
+its bootstrap count and forwards later requests to the backing allocator.
+Existing product and development builds omit the ceiling allocator.
+
+Existing Job and payload work checkpoints honor cancellation, liveness
+and any deadline before checking the active Worker’s outstanding Rust
+requests. A checking operation that observes 48 MiB or more fails with
+`operationMemoryLimit` and subject `rust-requests`. It settles through the
+ordinary operation cleanup and keeps its Session while the epoch is live.
+Concurrent operations share the reading, so each may refuse at its own
+checkpoint. Growth between checkpoints can reach the allocator limit
+first. Source completion and error classification keep their original
+liveness checks.
+
+The Host samples the exact supervised child's current physical footprint
+with public macOS Libproc at a requested interval of 2 ms. A reading above
+96 MiB requests a process-group stop and fences work while the Host reaps
+the child. The footprint cause requires a requested signal and the
+supervised child's SIGKILL exit status. The ordinary exit classification
+applies to other statuses. Retry waits for cleanup and starts a fresh
+epoch. The allocator stop and confirmed footprint stop both report `workerMemoryLimit` to affected Jobs and to the old epoch's
+Worker Log. The failure retains its exact epoch if directory invalidation
+arrives before the Job event. All Sessions of that epoch are lost across
+Windows. A completed and delivered Run keeps its results.
+
+Format Workers reports peak Rust requests and last observed kernel
+physical-footprint peak as separate readings. Sampling can miss brief
+peaks and the process can grow between readings or before its stop takes
+effect. Existing source authority, result reservations and allocation
+prepayment apply to the trial.
+[Memory ceiling native smoke](LOCAL_ACCEPTANCE.md#delta-development-worker-memory-ceiling)
+
 ### Shutdown and diagnostics
 
 Application exit enters `stopping` and fences new start, Job and Retry work.

@@ -91,15 +91,7 @@ pub(super) fn resource_process_sample(pid: libc::pid_t) -> Value {
 }
 
 fn usage(pid: libc::pid_t) -> Option<Usage> {
-    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
-    // SAFETY: the V4 flavor fills a `rusage_info_v4`.
-    let status =
-        unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast()) };
-    if status != 0 {
-        return None;
-    }
-    // SAFETY: filled above.
-    let info = unsafe { info.assume_init() };
+    let info = prisena_worker_diagnostics::worker_memory::process_rusage(pid)?;
     let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
     let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: the task-info flavor fills a `proc_taskinfo` of `size` bytes.

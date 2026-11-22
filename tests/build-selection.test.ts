@@ -46,10 +46,12 @@ describe("build selection and the Query test controls", () => {
         ...(query && selection.testControls ? ["query-test-controls"] : []),
         ...(selection.developerDetail ? ["developer-detail"] : []),
         ...(selection.remoteSources ? ["remote-sources"] : []),
+        ...(selection.deltaMemoryCeiling ? ["worker-memory-ceiling"] : []),
         ...(selection.generate.length > 0 ? ["generate"] : []),
       ];
       expect(workerFeatures(selection, PLUGIN_MANIFESTS)).toEqual(expected.sort());
       if (!name.endsWith("-development.json")) expect(selection.testControls).toBe(false);
+      expect(selection.deltaMemoryCeiling).toBe(name === "delta-memory-ceiling-development.json");
       const frontend = frontendDefines(selection, PLUGIN_MANIFESTS);
       expect(frontend.__PRISENA_QUERY__).toBe(String(query));
       expect(frontend.__PRISENA_GENERATE__).toBe(String(selection.generate.length > 0));
@@ -60,6 +62,14 @@ describe("build selection and the Query test controls", () => {
     const preview = parseBuildSelection(config("parquet-preview-no-query-development.json"), PLUGIN_MANIFESTS);
     expect(preview.testControls).toBe(true);
     expect(workerFeatures(preview, PLUGIN_MANIFESTS)).not.toContain("query-test-controls");
+  });
+
+  test("the Worker memory ceiling is restricted to an explicitly selected local Delta cohort", () => {
+    const trial = config("delta-memory-ceiling-development.json");
+    expect(() => parseBuildSelection({ ...trial, remoteSources: true }, PLUGIN_MANIFESTS))
+      .toThrow("requires a local selection with the Delta plugin");
+    expect(() => parseBuildSelection({ ...trial, plugins: ["parquet"] }, PLUGIN_MANIFESTS))
+      .toThrow("requires a local selection with the Delta plugin");
   });
 
   test("the Parquet development profile adds diagnostics to the default selection", () => {

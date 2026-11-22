@@ -1943,6 +1943,9 @@ fn mint_test_local_reply(
         let code = match error {
             PayloadMemoryError::Capacity => "resultMemoryCapacity",
             PayloadMemoryError::Canceled => "canceled",
+            PayloadMemoryError::OperationMemoryLimit => {
+                return AdapterFailure::operation_memory_limit();
+            }
             PayloadMemoryError::Shutdown => "workerShuttingDown",
             PayloadMemoryError::Closed | PayloadMemoryError::Foreign => "resultMemoryInvalid",
             PayloadMemoryError::Invariant => "resultMemoryAccountingFault",

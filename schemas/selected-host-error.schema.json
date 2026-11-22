@@ -122,7 +122,8 @@
         "operationInFlight",
         "operationCancelled",
         "workerFailure",
-        "workerEpochFailed"
+        "workerEpochFailed",
+        "workerMemoryLimit"
       ],
       "type": "string"
     }

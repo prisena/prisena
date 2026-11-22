@@ -337,6 +337,8 @@ pub(crate) fn execute_query_job(
         // unwind. The independent canonical owner retains values, not this source hold.
         let stop_guard = source_stop;
         let table = BoundQueryBinding::admit(binding, query.table_layout)?;
+        #[cfg(all(feature = "query-test-controls", feature = "worker-memory-ceiling"))]
+        crate::memory_limit_probe::pressure(&request.sql, &context)?;
         #[cfg(feature = "query-test-controls")]
         test_controls::report_observations(&request.sql);
         #[cfg(feature = "query-test-controls")]
@@ -1177,7 +1179,7 @@ fn settle_query_attempt(
     let late_cancel = || {
         settings
             .cancellation
-            .is_some_and(|context| context.check_cancelled().is_err())
+            .is_some_and(JobExecutionContext::is_cancelled)
     };
     let out_of_time = || Instant::now() >= capture_deadline;
     let stop: &dyn Fn() -> bool = if end == RunEnd::Succeeded {

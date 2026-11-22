@@ -12,6 +12,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check the Delta development Worker’s 48 MiB Rust request threshold at
+  existing work checkpoints. Refused operations keep their Sessions live.
+
+- Add the Worker Memory Ceiling to the explicit Delta development trial.
+  Report allocator and footprint stops with the affected epoch and Retry.
+
 - Route shared format navigation through the generated catalog. Verify
   maintained Markdown links and Architecture and Plugins line budgets in
   `verify-local.sh`.

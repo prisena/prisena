@@ -26,6 +26,8 @@ export interface BuildSelection {
   readonly developerDetail: boolean;
   /** Compile the application's remote-source surfaces when explicitly enabled. */
   readonly remoteSources?: boolean;
+  /** Compile bootstrap allocation accounting and opt the local Delta Worker into its trial ceiling. */
+  readonly deltaMemoryCeiling?: boolean;
 }
 
 export interface BuildSelectionDocument extends BuildSelection {
@@ -56,7 +58,7 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
     throw new Error("the build configuration is not a JSON object");
   }
   const raw = value as Record<string, unknown>;
-  const optional = ["testControls", "developerDetail", "remoteSources"];
+  const optional = ["testControls", "developerDetail", "remoteSources", "deltaMemoryCeiling"];
   const keys = Object.keys(raw).filter((key) => !optional.includes(key)).sort().join();
   if (keys !== "formats,generate,plugins,query,schemaVersion"
     || raw.schemaVersion !== BUILD_SELECTION_SCHEMA || typeof raw.query !== "boolean") {
@@ -86,8 +88,12 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
       throw new Error(`plugin ${omitted} also declares generate; the one Worker compiles Generate for every selected plugin, so list it too`);
     }
   }
+  const deltaMemoryCeiling = raw.deltaMemoryCeiling === true;
+  if (deltaMemoryCeiling && (!plugins.includes("delta") || raw.remoteSources === true)) {
+    throw new Error("deltaMemoryCeiling requires a local selection with the Delta plugin");
+  }
   return { plugins, query: raw.query, generate, testControls: raw.testControls === true,
-    developerDetail: raw.developerDetail === true, remoteSources: raw.remoteSources === true };
+    developerDetail: raw.developerDetail === true, remoteSources: raw.remoteSources === true, deltaMemoryCeiling };
 }
 
 /** A development selection enables the capabilities its chosen plugins declare. */
@@ -132,6 +138,7 @@ export function workerFeatures(selection: BuildSelection, declared: readonly Sel
   if (query && selection.testControls) features.push("query-test-controls");
   if (selection.developerDetail) features.push("developer-detail");
   if (selection.remoteSources) features.push("remote-sources");
+  if (selection.deltaMemoryCeiling) features.push("worker-memory-ceiling");
   if (selection.generate.length > 0) features.push("generate");
   return features.sort();
 }

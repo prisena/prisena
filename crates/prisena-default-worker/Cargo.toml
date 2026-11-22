@@ -22,6 +22,8 @@ query = []
 # build configuration with `testControls: true` enables it; the shipping
 # default never compiles the controls.
 query-test-controls = []
+# Development binary that counts bootstrap allocations and admits an epoch ceiling.
+worker-memory-ceiling = ["prisena-format-worker-runtime/worker-memory-ceiling"]
 # Preserve approved local failure detail for the paired development Host.
 developer-detail = ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"]
 # Weak feature edges forward Generate and fixture support to selected native crates.

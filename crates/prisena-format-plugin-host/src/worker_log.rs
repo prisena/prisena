@@ -13,6 +13,8 @@ use prisena_worker_diagnostics::failure_log::{
     READY,
 };
 
+use crate::memory_ceiling::MemoryCeiling;
+
 const MAX_RECORDS: usize = 512;
 const MAX_DEVELOPMENT_GRANTS: usize = 512;
 const MAX_EARLY_RECORDS: usize = 32;
@@ -120,6 +122,7 @@ pub struct WorkerLogSelection {
 #[derive(Default)]
 struct Ring {
     last_sequence: u64,
+    memory_limit_recorded: bool,
     records: VecDeque<WorkerLogRecord>,
     grants: VecDeque<DevelopmentGrant>,
     early: VecDeque<EarlyDevelopmentEvent>,
@@ -225,6 +228,7 @@ pub(crate) struct WorkerLog {
     pub(crate) attempt: u64,
     pub(crate) epoch_reference: OnceLock<String>,
     ended: OnceLock<Instant>,
+    memory: OnceLock<Arc<MemoryCeiling>>,
     exit: OnceLock<(WorkerExit, bool)>,
     ring: Mutex<Ring>,
     lost: AtomicU64,
@@ -238,11 +242,40 @@ impl WorkerLog {
             attempt,
             epoch_reference: OnceLock::new(),
             ended: OnceLock::new(),
+            memory: OnceLock::new(),
             exit: OnceLock::new(),
             ring: Mutex::default(),
             lost: AtomicU64::new(0),
             grant_gap: AtomicBool::new(false),
             transport_unavailable: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn attach_memory(&self, memory: &Arc<MemoryCeiling>) {
+        let _ = self.memory.set(Arc::clone(memory));
+    }
+
+    pub(crate) fn memory(&self) -> Option<&MemoryCeiling> {
+        self.memory.get().map(Arc::as_ref)
+    }
+
+    fn settle_memory_limit(&self, ring: &mut Ring) {
+        if !ring.memory_limit_recorded
+            && let Some(source) = self.memory().and_then(MemoryCeiling::cause)
+        {
+            ring.memory_limit_recorded = true;
+            self.push(
+                ring,
+                WorkerLogEvent::Failure(Arc::new(WorkerFailureObservation {
+                    scope: WorkerFailureScope::Worker,
+                    operation: String::new(),
+                    code: "workerMemoryLimit".into(),
+                    subject: source.subject().into(),
+                    origin: None,
+                    panic: false,
+                    developer_detail: None,
+                })),
+            );
         }
     }
 
@@ -253,6 +286,7 @@ impl WorkerLog {
             return;
         };
         self.settle_early(&mut ring);
+        self.settle_memory_limit(&mut ring);
         self.push(&mut ring, event);
     }
 
@@ -424,6 +458,7 @@ impl WorkerLog {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.settle_early(&mut ring);
+        self.settle_memory_limit(&mut ring);
         WorkerLogSnapshot {
             attempt: self.attempt,
             epoch_reference: self.epoch_reference.get().cloned(),

@@ -641,6 +641,11 @@ impl AdapterFailure {
     pub fn canceled() -> Self {
         Self::new("canceled", "job")
     }
+
+    #[track_caller]
+    pub fn operation_memory_limit() -> Self {
+        Self::new("operationMemoryLimit", "rust-requests")
+    }
 }
 
 fn developer_detail_prefix(message: &str) -> Option<(&str, bool)> {
@@ -933,7 +938,8 @@ impl JobExecutionContext {
         self.cancellation.cancelled().await;
     }
 
-    pub fn check_cancelled(&self) -> Result<(), AdapterFailure> {
+    #[inline]
+    fn check_cancellation(&self) -> Result<(), AdapterFailure> {
         if self.is_cancelled() {
             Err(AdapterFailure::canceled())
         } else {
@@ -941,13 +947,42 @@ impl JobExecutionContext {
         }
     }
 
+    /// Check cancellation and the common work limit at an adapter checkpoint.
+    #[inline]
+    pub fn check_cancelled(&self) -> Result<(), AdapterFailure> {
+        self.checkpoint_with(|| Ok(()))
+    }
+
+    /// Preserve the operation's existing liveness or deadline checks between
+    /// cancellation and the cooperative memory check.
+    #[inline]
+    pub fn checkpoint_with(
+        &self,
+        check: impl FnOnce() -> Result<(), AdapterFailure>,
+    ) -> Result<(), AdapterFailure> {
+        self.check_cancellation()?;
+        check()?;
+        Self::check_operation_memory()
+    }
+
+    #[inline]
+    fn check_operation_memory() -> Result<(), AdapterFailure> {
+        #[cfg(feature = "worker-memory-ceiling")]
+        if prisena_worker_diagnostics::worker_memory::allocator::soft_limit_reached() {
+            return Err(AdapterFailure::operation_memory_limit());
+        }
+        Ok(())
+    }
+
     /// Gates every cache lookup, new request and retry for a source-reading Job.
     pub fn authorize_read_attempt(&self) -> Result<(), AdapterFailure> {
-        self.check_cancelled()?;
-        let Some(source) = &self.source else {
-            return Err(AdapterFailure::new("sourceUnavailable", "source"));
-        };
-        source.authorize_live().map_err(source_failure)?;
+        self.check_read_liveness()?;
+        Self::check_operation_memory()
+    }
+
+    /// Inspect the original read gates while classifying an existing error.
+    pub fn check_read_liveness(&self) -> Result<(), AdapterFailure> {
+        self.admit_read_completion()?;
         if self
             .credential_expiry
             .is_some_and(|expiry| (self.unix_clock)() >= expiry)
@@ -960,7 +995,7 @@ impl JobExecutionContext {
     /// Expiry does not retract an already-dispatched request; release,
     /// cancellation and Revision revocation still reject its late completion.
     pub fn admit_read_completion(&self) -> Result<(), AdapterFailure> {
-        self.check_cancelled()?;
+        self.check_cancellation()?;
         let Some(source) = &self.source else {
             return Err(AdapterFailure::new("sourceUnavailable", "source"));
         };
@@ -5445,6 +5480,10 @@ impl JobRuntime {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, RuntimeState>, Status> {
+        #[cfg(feature = "worker-memory-ceiling")]
+        if prisena_worker_diagnostics::worker_memory::allocator::limit_refused() {
+            return Err(Status::unavailable("Worker memory limit reached"));
+        }
         self.state
             .lock()
             .map_err(|_| Status::internal("Job runtime state is unavailable"))
@@ -6054,6 +6093,9 @@ fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
         crate::ProjectionMemoryError::Canceled => {
             Status::cancelled("retained projection call was canceled")
         }
+        crate::ProjectionMemoryError::OperationMemoryLimit => {
+            Status::resource_exhausted("Worker operation memory limit reached")
+        }
         crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
         crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
             Status::failed_precondition("retained projection context is invalid")
@@ -6068,6 +6110,9 @@ fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
     let code = match error {
         crate::PayloadMemoryError::Capacity => "resultMemoryCapacity",
         crate::PayloadMemoryError::Canceled => "canceled",
+        crate::PayloadMemoryError::OperationMemoryLimit => {
+            return AdapterFailure::operation_memory_limit();
+        }
         crate::PayloadMemoryError::Shutdown => "workerShuttingDown",
         crate::PayloadMemoryError::Closed | crate::PayloadMemoryError::Foreign => {
             "resultMemoryInvalid"
@@ -10746,9 +10791,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
-        let context = JobExecutionContext {
+    fn test_execution_context() -> JobExecutionContext {
+        JobExecutionContext {
             range: None,
             unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
@@ -10765,7 +10809,29 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
-        };
+        }
+    }
+
+    #[test]
+    fn work_checkpoint_keeps_cancellation_and_deadline_order() {
+        let context = test_execution_context();
+        let deadline = AdapterFailure::new("openDeadlineExceeded", "open");
+        assert_eq!(
+            context.checkpoint_with(|| Err(deadline.clone())),
+            Err(deadline)
+        );
+        assert!(context.check_cancelled().is_ok());
+
+        context.cancellation.cancel();
+        assert_eq!(
+            context.checkpoint_with(|| panic!("cancellation precedes the deadline")),
+            Err(AdapterFailure::canceled())
+        );
+    }
+
+    #[test]
+    fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
+        let context = test_execution_context();
         let alias = context.clone();
         assert!(context.is_same_execution(&alias));
         let mut foreign = context.clone();

@@ -57,7 +57,7 @@ describe("format capability directory vocabulary", () => {
       "invalidIdentifier", "descriptionBoundsExceeded", "missingWorkerArtifact", "platformMismatch",
       "functionOwnerMismatch", "functionNotProvided", "incompleteFunctionClosure", "invalidRecognitionRule",
       "recognitionBoundsExceeded", "missingRecognitionRule", "workerLaunchFailed", "workerHelloTimeout",
-      "workerProtocolFailure", "workerExited", "workerIdentityMismatch", "workerShutdownFailure",
+      "workerProtocolFailure", "workerExited", "workerMemoryLimit", "workerIdentityMismatch", "workerShutdownFailure",
     ]);
   });
 });
@@ -161,7 +161,7 @@ describe("format capability directory decoder", () => {
     expect(decodeError(directoryWire({}, [workerWire({ recovery: "retryable" })]))).toBe("invalidStatus");
   });
 
-  test("accepts exactly the fifteen Host diagnostic codes", () => {
+  test("accepts exactly the declared Host diagnostic codes", () => {
     for (const code of FORMAT_PLUGIN_DIAGNOSTIC_CODES) {
       expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code, subject: "parquet" }] })]))).toBeNull();
     }

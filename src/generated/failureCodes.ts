@@ -1588,7 +1588,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidDescriptor",
-      "occurrences": 7,
+      "occurrences": 8,
       "subjects": [
         "close-on-exec",
         "family",
@@ -1596,7 +1596,10 @@ export const FAILURE_CODE_INVENTORY = {
         "socket",
         "socket-type",
         "table-limit",
-        "unexpected-inherited"
+        "unexpected-inherited",
+        "worker-memory-format",
+        "worker-memory-map",
+        "worker-memory-permission"
       ],
       "crates": [
         "prisena-format-worker-runtime"
@@ -2486,6 +2489,20 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "operationMemoryLimit",
+      "occurrences": 1,
+      "subjects": [
+        "rust-requests"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
       ],
       "defaultProduct": true
     },
@@ -3390,8 +3407,9 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "queryInjectedFailure",
-      "occurrences": 1,
+      "occurrences": 3,
       "subjects": [
+        "memory-probe",
         "query"
       ],
       "crates": [
@@ -4450,7 +4468,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 32,
+      "occurrences": 31,
       "subjects": [
         "avro",
         "delta-query",
@@ -4505,9 +4523,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "startupMismatch",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
-        "request"
+        "request",
+        "worker-memory"
       ],
       "crates": [
         "prisena-format-worker-runtime"
@@ -5232,6 +5251,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "workerMemoryLimit",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-core",
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "host",
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "workerProtocolFailure",
       "occurrences": 4,
       "subjects": [],
@@ -5335,6 +5368,16 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true,
       "fields": [
         "code",
+        "subject"
+      ],
+      "expression": "Self :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/host.rs",
+      "symbol": "host::<SelectedHostError as From < WorkerConnectionError >>::from",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
         "subject"
       ],
       "expression": "Self :: new (code , subject)"
@@ -5648,6 +5691,16 @@ export const FAILURE_CODE_INVENTORY = {
         "subject"
       ],
       "expression": "prisena_format_plugin_contract :: OperationFailureV1 { code : self . code , subject : self . subject , diagnostic , detail_omitted : false , origin , developer_detail , developer_detail_omitted : false , }"
+    },
+    {
+      "file": "crates/prisena-format-worker-runtime/src/job.rs",
+      "symbol": "job::payload_memory_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"result\")"
     },
     {
       "file": "crates/prisena-format-worker-runtime/src/local_tree.rs",
@@ -6536,6 +6589,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "openSourceByteLimit",
   "operationCancelled",
   "operationInFlight",
+  "operationMemoryLimit",
   "operationRuntime",
   "outputAuthorityMismatch",
   "outputDepthExceeded",
@@ -6650,6 +6704,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "workerHelloTimeout",
   "workerIdentityMismatch",
   "workerLaunchFailed",
+  "workerMemoryLimit",
   "workerProtocolFailure",
   "workerRetentionLimit",
   "workerSessionLimit",

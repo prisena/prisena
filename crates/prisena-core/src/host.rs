@@ -61,6 +61,7 @@ pub enum SelectedHostErrorCode {
     OperationCancelled,
     WorkerFailure,
     WorkerEpochFailed,
+    WorkerMemoryLimit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -175,6 +176,9 @@ impl From<WorkerConnectionError> for SelectedHostError {
             }
             WorkerConnectionError::ControlTimeout | WorkerConnectionError::TransferTimeout => {
                 (SelectedHostErrorCode::OperationInFlight, "worker-deadline")
+            }
+            WorkerConnectionError::WorkerMemoryLimit(source) => {
+                (SelectedHostErrorCode::WorkerMemoryLimit, source.subject())
             }
             WorkerConnectionError::HandshakeTimeout
             | WorkerConnectionError::ProtocolFailure
@@ -1018,7 +1022,9 @@ fn adopt_query_resource_reading(
 fn worker_policy_failure(error: WorkerConnectionError) -> WorkerJobPolicyConstraint {
     match error {
         WorkerConnectionError::ControlTimeout => WorkerJobPolicyConstraint::AcknowledgementTimedOut,
-        WorkerConnectionError::WorkerLost => WorkerJobPolicyConstraint::WorkerUnavailable,
+        WorkerConnectionError::WorkerLost | WorkerConnectionError::WorkerMemoryLimit(_) => {
+            WorkerJobPolicyConstraint::WorkerUnavailable
+        }
         WorkerConnectionError::Conflict
         | WorkerConnectionError::InvalidRequest
         | WorkerConnectionError::FailedPrecondition

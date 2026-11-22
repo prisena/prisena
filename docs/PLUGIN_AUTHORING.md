@@ -67,6 +67,17 @@ Recognition is a `control` Function. The Host uses the declaration's local
 recognition rules to identify candidates for Open. Recognition creates no
 Session. [Declaration](PLUGINS.md#the-declaration)
 
+## Check bounded work
+
+Use the SDK scope's checkpoint between bounded units such as decoding a
+batch or constructing a retained page. The existing checkpoint checks
+cancellation and liveness, honors the operation's deadline where one
+applies, and checks the Rust request threshold when its Worker has a memory
+ceiling. Propagate the returned failure through the normal cleanup path.
+Each operation samples the Worker-wide count at its own checkpoint.
+Growth between checkpoints is handled by the epoch's hard limit.
+[Worker memory ceiling](PLUGINS.md#development-worker-memory-ceiling)
+
 ## Follow a CSV Open
 
 Prepare the macOS toolchain and locked dependencies, then run these

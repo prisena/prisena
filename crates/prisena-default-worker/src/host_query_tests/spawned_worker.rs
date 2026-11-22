@@ -118,6 +118,16 @@ mod paimon_failure_smoke;
 ))]
 mod worker_retry;
 
+#[cfg(all(
+    target_os = "macos",
+    feature = "plugin-delta",
+    feature = "plugin-parquet",
+    feature = "query",
+    feature = "query-test-controls",
+    feature = "worker-memory-ceiling"
+))]
+mod memory_ceiling;
+
 /// Tests that spawn a Worker run one at a time: the loss test kills the one
 /// Worker child of this test process.
 static SPAWNED: Mutex<()> = Mutex::new(());

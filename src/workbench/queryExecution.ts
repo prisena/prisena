@@ -140,7 +140,7 @@ export async function executeSessionQuery(
     }
     pluginRenderPerformance.expire(cancelFeedbackKey, "requestFailed", "failed");
     dispatch({
-      type: "run/failed", sessionId, attemptId, endedAtMillis: performance.now(), error: operationFailureFromError(error),
+      type: "run/failed", sessionId, attemptId, endedAtMillis: performance.now(), error: operationFailureFromError(error, overview.worker ?? undefined),
       evidence: error instanceof QueryFailedWithEvidence ? error.evidence : null,
     });
     return settle("failed");
