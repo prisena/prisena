@@ -29,8 +29,8 @@ pub(crate) fn fixture(root: &Path, case: &str) {
             Arc::new(StringArray::from_iter((0..601).map(|n| {
                 if n % 7 == 0 {
                     None
-                } else if case == "preview-pilot" && n == 3 {
-                    Some("真🐙".repeat(2100))
+                } else if case == "preview-pilot" && n < 100 {
+                    Some("🐙".repeat(4200))
                 } else {
                     Some(format!("row-{n} · 真实"))
                 }
