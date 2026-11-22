@@ -865,6 +865,11 @@ impl JobExecutionContext {
             .filter(|receiver| receiver.same_execution(&self.timing))
     }
 
+    /// Whether this actual Query runs with the admitted Worker allocator ceiling.
+    pub fn worker_memory_ceiling_active_for_query(&self) -> bool {
+        self.run_evidence.is_some() && crate::projection_memory::worker_memory_ceiling_active()
+    }
+
     /// Optional real begin/end scope; sampler failures affect diagnostics only.
     pub fn diagnostic_scope(
         &self,
