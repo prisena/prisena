@@ -150,12 +150,17 @@ storage. The DataNode request is sized before copying token bytes into its
 zeroizing buffer.
 
 For a cluster using the transfer-key mode, the opt-in client obtains the
-scoped key from the original NameNode operation. AES/CTR payload encryption
-uses a directional key exchange authenticated by the stock DIGEST-MD5 record layer.
+scoped key from the original NameNode operation. The transfer-key expiry
+bounds waits during connection and handshake, and the client checks it again
+after socket readiness before writing a handshake message. The stock
+DIGEST-MD5 record layer protects the two directional AES/CTR keys.
 The AES/CTR payload stream supplies confidentiality. Its HDFS CRC is a
 corruption check. The DataNode integrity minimum requires keyed payload
 integrity, so it admits the HMAC-MD5 record modes. The DataNode privacy
 minimum admits the 3DES and AES/CTR privacy modes.
+The privileged-port rule follows the NameNode's advertised port for a
+DataNode, including a configured mapping. Each connection uses its mapped,
+allowed endpoint and a plaintext transfer must meet the Connection minimum.
 [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) ·
 [Protocol dependency approval](https://github.com/prisena/prisena/issues/1093#issuecomment-7073914761) ·
 [Historical HDFS security policy](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary)

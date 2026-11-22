@@ -239,7 +239,7 @@ async fn stock_transfer_ranges_match_the_local_oracle() {
         password = Zeroizing::new(view.secret.to_vec());
         password[0] ^= 1;
         view.secret = &password;
-        sasl::Credentials::EncryptionKey(view)
+        sasl::Credentials::encryption_key(view).unwrap()
     } else {
         let token = block.token();
         password = Zeroizing::new(token.password.clone());

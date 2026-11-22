@@ -1,4 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use zeroize::Zeroizing;
 
@@ -27,7 +27,11 @@ pub struct DataEncryptionKeyView<'a> {
 
 impl DataEncryptionKeyView<'_> {
     pub fn check_live(&self) -> Result<()> {
-        check_expiry(self.expiry_ms, SystemTime::now())
+        self.remaining_lifetime().map(|_| ())
+    }
+
+    pub fn remaining_lifetime(&self) -> Result<Duration> {
+        remaining_at(self.expiry_ms, SystemTime::now())
     }
 }
 
@@ -57,14 +61,14 @@ impl DataEncryptionKey {
     }
 }
 
-fn check_expiry(expiry_ms: u64, time: SystemTime) -> Result<()> {
+fn remaining_at(expiry_ms: u64, time: SystemTime) -> Result<Duration> {
     let now = time
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Failure::DataEncryptionKeyExpired)?;
-    if now.as_millis() >= u128::from(expiry_ms) {
-        return Err(Failure::DataEncryptionKeyExpired);
-    }
-    Ok(())
+    Duration::from_millis(expiry_ms)
+        .checked_sub(now)
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or(Failure::DataEncryptionKeyExpired)
 }
 
 pub(crate) fn decode_data_encryption_key(
@@ -103,7 +107,7 @@ pub(crate) fn decode_data_encryption_key(
             return Err(Failure::UnsupportedDataProtection);
         }
     }
-    check_expiry(expiry_ms, SystemTime::now())?;
+    remaining_at(expiry_ms, SystemTime::now())?;
     Ok(DataEncryptionKey {
         origin,
         key_id: i32::from_ne_bytes(key_id.to_ne_bytes()),
@@ -116,7 +120,7 @@ pub(crate) fn decode_data_encryption_key(
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use prisena_hdfs_contract::{
         DataNodeAddressModeV2, EndpointInput, HdfsAuthenticationInputV2, MinimumProtectionV2,
@@ -202,5 +206,15 @@ mod tests {
             ),
             Err(Failure::Limit(LimitReason::ProtocolInput))
         ));
+    }
+
+    #[test]
+    fn expiry_is_a_strict_wall_clock_boundary() {
+        let before = UNIX_EPOCH + Duration::from_micros(999);
+        assert_eq!(remaining_at(1, before), Ok(Duration::from_micros(1)));
+        assert_eq!(
+            remaining_at(1, UNIX_EPOCH + Duration::from_millis(1)),
+            Err(Failure::DataEncryptionKeyExpired)
+        );
     }
 }

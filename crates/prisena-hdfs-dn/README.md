@@ -31,8 +31,9 @@ refusals. H7 owns the separate stock SIMPLE application acceptance.
 
 The opt-in `kerberos` leaf feature provides `read_stock_range`. The original
 NameNode's server defaults choose key mode with its `getDataEncryptionKey`
-reply. The key is scoped to that operation and block pool, and it must stay
-live through negotiation. With key mode off, SIMPLE uses plain transfer.
+reply. The key is scoped to that operation and block pool. Its expiry bounds
+the connection and negotiation waits, and the client checks liveness after
+socket readiness before writing. With key mode off, SIMPLE uses plain transfer.
 Kerberos uses plain transfer for DataNodes whose advertised port is below
 1024 and block tokens for the other DataNodes. Port classification uses
 the advertised port and the connection uses the mapped and allowed endpoint.
@@ -41,6 +42,8 @@ For both credentials, the client completes stock Hadoop DIGEST-MD5 server
 proof before the block request. It chooses the strongest offered tier and checks
 the Connection's minimum. A replica retry must meet the protection selected
 from the earlier offer, even if that socket closed before server proof.
+After proof, a retry also preserves established keyed integrity and an
+established AES/CTR selection.
 Authentication leaves block frames clear.
 Integrity applies HMAC-MD5. Privacy uses two-key 3DES-CBC and HMAC-MD5.
 The client verifies message type, sequence, padding and MAC before consuming

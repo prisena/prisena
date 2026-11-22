@@ -147,9 +147,9 @@ impl<'a> StockProtection<'a> {
         operation: &Operation,
     ) -> Result<Option<sasl::Credentials<'a>>> {
         match self {
-            Self::EncryptionKey { key, file } => Ok(Some(sasl::Credentials::EncryptionKey(
+            Self::EncryptionKey { key, file } => Ok(Some(sasl::Credentials::encryption_key(
                 key.for_block(file, operation, segment.block.pool)?,
-            ))),
+            )?)),
             Self::BlockToken if advertised_port >= 1024 => {
                 Ok(Some(sasl::Credentials::BlockToken(segment.token)))
             }
@@ -249,7 +249,16 @@ async fn read_segment(
                     protection.credentials(replica.advertised_port, segment, operation)?
                 }
             };
-            let stream = match operation.connect(address).await {
+            let connection = operation.connect(address);
+            #[cfg(feature = "kerberos")]
+            let connected = sasl::before_key_expiry(
+                credentials.as_ref().and_then(sasl::Credentials::deadline),
+                connection,
+            )
+            .await;
+            #[cfg(not(feature = "kerberos"))]
+            let connected = connection.await;
+            let stream = match connected {
                 Ok(stream) => stream,
                 Err(error) if error.is_transport_failure() => {
                     last_failure = error;
@@ -352,6 +361,12 @@ pub(crate) trait Records {
     async fn read(&mut self, bytes: &mut [u8]) -> Result<()>;
     async fn read_packet_body(&mut self, bytes: &mut [u8], checksum_bytes: usize) -> Result<()>;
     async fn write(&mut self, bytes: &[u8]) -> Result<()>;
+    #[cfg(feature = "kerberos")]
+    async fn write_handshake(
+        &mut self,
+        bytes: &[u8],
+        credentials: &sasl::Credentials<'_>,
+    ) -> Result<()>;
     fn admit_wire(&self, bytes: usize) -> Result<()>;
     fn admit_source(&self, bytes: u64) -> Result<()>;
 }
@@ -454,6 +469,17 @@ impl Records for BlockStream<'_> {
             };
         }
         self.operation.write_all(&self.stream, bytes).await
+    }
+
+    #[cfg(feature = "kerberos")]
+    async fn write_handshake(
+        &mut self,
+        bytes: &[u8],
+        credentials: &sasl::Credentials<'_>,
+    ) -> Result<()> {
+        self.operation
+            .write_all_checked(&self.stream, bytes, || credentials.check_live())
+            .await
     }
 
     fn admit_wire(&self, bytes: usize) -> Result<()> {

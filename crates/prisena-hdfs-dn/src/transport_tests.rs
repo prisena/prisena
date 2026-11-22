@@ -498,7 +498,7 @@ async fn encrypted_transfer_advertisement_never_dials_plaintext() {
 
 #[tokio::test]
 async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resolution() {
-    let config = |allowed_host| {
+    let config = |allowed_host, effective_port| {
         HdfsConnectionConfigV2::new(
             HdfsAuthenticationInputV2::Simple {
                 user_name: "reader",
@@ -514,7 +514,7 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
             DataNodeAddressModeV2::Hostname,
             Some(&[EndpointInput {
                 host: allowed_host,
-                port: 19866,
+                port: effective_port,
             }]),
             &[DataNodeMappingInputV2 {
                 advertised_endpoint: EndpointInput {
@@ -523,7 +523,7 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
                 },
                 connect_endpoint: EndpointInput {
                     host: "localhost",
-                    port: 19866,
+                    port: effective_port,
                 },
             }],
         )
@@ -538,16 +538,20 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
     assert!(
         freeze_replicas(
             &mut operation,
-            &config("advertised.example.test"),
+            &config("advertised.example.test", 19866),
             std::slice::from_ref(&replica)
         )
         .await
         .unwrap()
         .is_empty()
     );
-    let allowed = freeze_replicas(&mut operation, &config("LOCALHOST"), &[replica])
-        .await
-        .unwrap();
+    let allowed = freeze_replicas(
+        &mut operation,
+        &config("LOCALHOST", 19866),
+        std::slice::from_ref(&replica),
+    )
+    .await
+    .unwrap();
     assert_eq!(allowed.len(), 1);
     assert!(
         allowed
@@ -556,6 +560,43 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
             .all(|address| address.ip().is_loopback() && address.port() == 19866)
     );
     assert_eq!(operation.usage().physical_attempts, 0);
+    #[cfg(feature = "kerberos")]
+    {
+        let mapped_low = freeze_replicas(&mut operation, &config("LOCALHOST", 1023), &[replica])
+            .await
+            .unwrap();
+        assert_eq!(mapped_low.len(), 1);
+        assert!(
+            mapped_low[0]
+                .addresses
+                .iter()
+                .all(|address| address.port() == 1023)
+        );
+        let segment = Segment {
+            block: Block {
+                pool: "BP-test",
+                id: 1,
+                generation: 1,
+                length: 512,
+            },
+            token: BlockToken {
+                identifier: b"id",
+                password: b"password",
+                kind: "",
+                service: "",
+            },
+            offset: 0,
+            length: 512,
+        };
+        assert!(matches!(
+            StockProtection::BlockToken.credentials(
+                mapped_low[0].advertised_port,
+                segment,
+                &operation
+            ),
+            Ok(Some(sasl::Credentials::BlockToken(_)))
+        ));
+    }
 }
 
 #[cfg(feature = "kerberos")]

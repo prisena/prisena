@@ -50,7 +50,7 @@ pub(super) fn respond(challenge: &[u8], credentials: &Credentials<'_>) -> Result
                 token.password,
             )
         }
-        Credentials::EncryptionKey(key) => {
+        Credentials::EncryptionKey { key, .. } => {
             let nonce = Zeroizing::new(STANDARD.encode(key.nonce));
             let user = Zeroizing::new(format!(
                 "{} {} {}",

@@ -1,5 +1,9 @@
 //! Stock DataNode SASL negotiation. The block request starts after server proof.
+use std::future::Future;
+
+use prisena_hdfs_contract::MinimumProtectionV2;
 use prisena_hdfs_nn::{DataEncryptionKeyView, DataNodeProtection};
+use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -46,14 +50,57 @@ impl Protection {
 
 pub(super) enum Credentials<'a> {
     BlockToken(BlockToken<'a>),
-    EncryptionKey(DataEncryptionKeyView<'a>),
+    EncryptionKey {
+        key: DataEncryptionKeyView<'a>,
+        deadline: Instant,
+    },
 }
 
-impl Credentials<'_> {
-    fn check_live(&self) -> Result<()> {
+impl<'a> Credentials<'a> {
+    pub fn encryption_key(key: DataEncryptionKeyView<'a>) -> Result<Self> {
+        let deadline = Instant::now()
+            .checked_add(key.remaining_lifetime()?)
+            .ok_or(Failure::Protocol)?;
+        Ok(Self::EncryptionKey { key, deadline })
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::BlockToken(_) => None,
+            Self::EncryptionKey { deadline, .. } => Some(*deadline),
+        }
+    }
+
+    pub fn check_live(&self) -> Result<()> {
         match self {
             Self::BlockToken(_) => Ok(()),
-            Self::EncryptionKey(key) => key.check_live(),
+            Self::EncryptionKey { key, deadline } => {
+                if Instant::now() >= *deadline {
+                    return Err(Failure::DataEncryptionKeyExpired);
+                }
+                key.check_live()
+            }
+        }
+    }
+}
+
+pub(super) async fn before_key_expiry<T>(
+    deadline: Option<Instant>,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    match deadline {
+        None => work.await,
+        Some(deadline) => {
+            if Instant::now() >= deadline {
+                return Err(Failure::DataEncryptionKeyExpired);
+            }
+            let result = tokio::time::timeout_at(deadline, work)
+                .await
+                .map_err(|_| Failure::DataEncryptionKeyExpired)?;
+            if Instant::now() >= deadline {
+                return Err(Failure::DataEncryptionKeyExpired);
+            }
+            result
         }
     }
 }
@@ -61,7 +108,7 @@ impl Credentials<'_> {
 #[derive(Default)]
 pub(super) struct RetryFloor {
     selected: Option<Protection>,
-    aes: bool,
+    confirmed: Option<DataNodeProtection>,
 }
 
 impl RetryFloor {
@@ -74,6 +121,20 @@ impl RetryFloor {
             return Err(Failure::ProtectionInsufficient);
         }
         self.selected = Some(offered);
+        Ok(())
+    }
+
+    fn confirm(&mut self, observed: DataNodeProtection) -> Result<()> {
+        if let Some(earlier) = self.confirmed {
+            let integrity_lost = earlier.satisfies(MinimumProtectionV2::IntegrityRequired)
+                && !observed.satisfies(MinimumProtectionV2::IntegrityRequired);
+            let aes_lost = earlier == DataNodeProtection::AesCtrPrivacy
+                && observed != DataNodeProtection::AesCtrPrivacy;
+            if integrity_lost || aes_lost {
+                return Err(Failure::ProtectionInsufficient);
+            }
+        }
+        self.confirmed = Some(observed);
         Ok(())
     }
 }
@@ -89,10 +150,19 @@ pub(super) async fn negotiate(
     credentials: Credentials<'_>,
     floor: &mut RetryFloor,
 ) -> Result<(DataNodeProtection, Layer)> {
-    let key_mode = matches!(credentials, Credentials::EncryptionKey(_));
+    let deadline = credentials.deadline();
+    before_key_expiry(deadline, negotiate_live(wire, credentials, floor)).await
+}
+
+async fn negotiate_live(
+    wire: &mut impl Records,
+    credentials: Credentials<'_>,
+    floor: &mut RetryFloor,
+) -> Result<(DataNodeProtection, Layer)> {
+    let key_mode = matches!(credentials, Credentials::EncryptionKey { .. });
     credentials.check_live()?;
-    wire.write(&MAGIC).await?;
-    send(wire, b"", false).await?;
+    wire.write_handshake(&MAGIC, &credentials).await?;
+    send(wire, b"", false, &credentials).await?;
     let challenge = read_message(wire, MAX_HANDSHAKE_BYTES).await?;
     let (challenge, _) = reply(&challenge, false, key_mode)?;
     let response = digest::respond(challenge, &credentials)?;
@@ -103,30 +173,33 @@ pub(super) async fn negotiate(
     floor.select(protection)?;
     let offer_aes = protection == Protection::Privacy;
     credentials.check_live()?;
-    send(wire, &response.bytes, offer_aes).await?;
+    send(wire, &response.bytes, offer_aes, &credentials).await?;
     let final_message = read_message(wire, MAX_HANDSHAKE_BYTES).await?;
     let send_limit = response.send_limit;
     let (proof, option) = reply(&final_message, offer_aes, key_mode)?;
     let key = response.authenticate(proof)?;
     credentials.check_live()?;
     let records = RecordLayer::new(&key, protection, send_limit)?;
-    if floor.aes && option.is_none() {
-        return Err(Failure::ProtectionInsufficient);
-    }
-    match (records, option) {
+    let (observed, layer) = match (records, option) {
         (Some(mut records), Some(option)) => {
             let cipher =
                 AesStream::negotiated(&mut records, Fields::parse(option, &[1, 2, 3, 4, 5])?)?;
-            floor.aes = true;
-            Ok((DataNodeProtection::AesCtrPrivacy, Layer::Aes(cipher)))
+            (DataNodeProtection::AesCtrPrivacy, Layer::Aes(cipher))
         }
-        (Some(records), None) => Ok((protection.observed(), Layer::Digest(Box::new(records)))),
-        (None, None) => Ok((protection.observed(), Layer::Authentication)),
-        (None, Some(_)) => Err(Failure::Protocol),
-    }
+        (Some(records), None) => (protection.observed(), Layer::Digest(Box::new(records))),
+        (None, None) => (protection.observed(), Layer::Authentication),
+        (None, Some(_)) => return Err(Failure::Protocol),
+    };
+    floor.confirm(observed)?;
+    Ok((observed, layer))
 }
 
-async fn send(wire: &mut impl Records, payload: &[u8], offer_aes: bool) -> Result<()> {
+async fn send(
+    wire: &mut impl Records,
+    payload: &[u8],
+    offer_aes: bool,
+    credentials: &Credentials<'_>,
+) -> Result<()> {
     let mut body = Zeroizing::new(Vec::new());
     body.try_reserve_exact(payload.len() + 16)
         .map_err(|_| Failure::Allocation)?;
@@ -137,7 +210,8 @@ async fn send(wire: &mut impl Records, payload: &[u8], offer_aes: bool) -> Resul
         // One CipherOption with suite AES_CTR_NOPADDING and no key material.
         body.extend_from_slice(&[0x22, 0x02, 0x08, 0x02]);
     }
-    wire.write(&Zeroizing::new(proto::delimited(&body)?)).await
+    wire.write_handshake(&Zeroizing::new(proto::delimited(&body)?), credentials)
+        .await
 }
 
 fn reply(message: &[u8], offered_aes: bool, key_mode: bool) -> Result<(&[u8], Option<&[u8]>)> {
@@ -195,6 +269,15 @@ mod tests {
             Ok(())
         }
 
+        async fn write_handshake(
+            &mut self,
+            bytes: &[u8],
+            credentials: &Credentials<'_>,
+        ) -> Result<()> {
+            credentials.check_live()?;
+            self.write(bytes).await
+        }
+
         fn admit_wire(&self, _: usize) -> Result<()> {
             Ok(())
         }
@@ -241,5 +324,38 @@ mod tests {
             reply(&[0x08, 1], false, true),
             Err(Failure::DataEncryptionKeyRefused)
         );
+    }
+
+    #[test]
+    fn retries_retain_established_integrity_and_aes() {
+        for (earlier, later) in [
+            (
+                DataNodeProtection::TripleDesPrivacy,
+                DataNodeProtection::AesCtrPrivacy,
+            ),
+            (
+                DataNodeProtection::Integrity,
+                DataNodeProtection::AesCtrPrivacy,
+            ),
+            (
+                DataNodeProtection::AesCtrPrivacy,
+                DataNodeProtection::TripleDesPrivacy,
+            ),
+        ] {
+            let mut floor = RetryFloor::default();
+            floor.confirm(earlier).unwrap();
+            assert_eq!(floor.confirm(later), Err(Failure::ProtectionInsufficient));
+            assert_eq!(floor.confirmed, Some(earlier));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_peer_expires_at_the_frozen_key_deadline() {
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        assert_eq!(
+            before_key_expiry(Some(deadline), std::future::pending::<Result<()>>()).await,
+            Err(Failure::DataEncryptionKeyExpired)
+        );
+        assert_eq!(Instant::now(), deadline);
     }
 }

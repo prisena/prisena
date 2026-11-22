@@ -556,7 +556,7 @@ impl Operation {
     }
 
     /// Check the caller's credential after readiness and before each actual write.
-    pub(crate) async fn write_all_checked(
+    pub async fn write_all_checked(
         &mut self,
         stream: &TcpStream,
         input: &[u8],
