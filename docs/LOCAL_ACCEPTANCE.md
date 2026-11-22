@@ -406,6 +406,27 @@ original Revision with `127.0.0.1:18121` as its witness NameNode. SQL returned
 the second NameNode and DataNode Unobserved. The isolated app exited and its
 profile and the fixture were removed.
 
+### Native Kerberos Connection result on 2026-11-23
+
+The paired debug app from `c5960522f2ad535719fd00b4f18eeec097423224` ran on
+macOS 27.0.1 arm64 with `loopback-development.json`, Worker identity
+`3f3b87f09d2bb980` and protocol v4. The app executable SHA-256 was
+`59f8e1aea28c65f81483ed4ceba6048b6b09df0730e3787c2410da8a70ba5057` and the
+bundled Worker's was
+`a0b972bbf01c2b00d94ac9ff78cb865e640afd7b8b2a82ff2ee9f9853e776d98`.
+
+Computer Use imported the disposable test keytab and saved two explicit
+NameNode endpoints with distinct service principals. The corrected save
+receipt opened the Connection details with both original entries in order.
+The first loopback port was closed. Connection and Path Check used the stock
+NameNode at `127.0.0.1:18320` and reported Privacy, enctype 20 and DataNode
+Unobserved. The Explorer opened the 6,000-row Parquet oracle through the same
+checked Session. Revision showed the second NameNode as witness issuer and
+DataNode Privacy with AES-CTR. SQL returned the four oracle aggregates above.
+Across the complete workflow, the fixture KDC recorded one AS issuance and
+two TGS issuances. The app, isolated profile, keytab copy and fixture were
+cleaned up.
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app
