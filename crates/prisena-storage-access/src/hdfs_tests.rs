@@ -920,6 +920,155 @@ async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
     }
 }
 
+#[tokio::test]
+#[ignore = "uses the owned stock HA fixture and stops its retained first replica"]
+async fn stock_ha_reads_from_a_live_replica_after_the_retained_first_peer_stops() {
+    let names = std::env::var("PRISENA_TEST_HA_NAME_NODES").unwrap();
+    let names: Vec<std::net::SocketAddr> = names
+        .split(',')
+        .map(|endpoint| endpoint.parse().unwrap())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.iter().all(|endpoint| endpoint.ip().is_loopback()));
+    let ports = std::env::var("PRISENA_TEST_HA_DATA_PORTS").unwrap();
+    let ports: Vec<u16> = ports.split(',').map(|port| port.parse().unwrap()).collect();
+    assert_eq!(ports.len(), 3);
+    let configuration = HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple {
+            user_name: "reader",
+        },
+        &names
+            .iter()
+            .map(|endpoint| NameNodeInputV2 {
+                endpoint: EndpointInput {
+                    host: "127.0.0.1",
+                    port: endpoint.port(),
+                },
+                service_principal: None,
+            })
+            .collect::<Vec<_>>(),
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Hostname,
+        Some(
+            &ports
+                .iter()
+                .map(|port| EndpointInput {
+                    host: "localhost",
+                    port: *port,
+                })
+                .collect::<Vec<_>>(),
+        ),
+        &[],
+    )
+    .unwrap();
+    let storage = StorageAccess::new().unwrap();
+    let handle = session(&storage, &configuration);
+    let scope = scope(&storage, handle, OPEN_ENVELOPE);
+    let location = std::env::var("PRISENA_HDFS_FIXTURE_PATH").unwrap();
+    assert_eq!(location, "/browse/oracle.parquet");
+    let request = StatRequest {
+        scope,
+        locator: locator(location.strip_prefix('/').unwrap()),
+        kind: StatKind::FileWitness,
+    };
+    let observation = storage.stat(request.clone()).await.unwrap();
+    let initial = observation.negotiated_protection.unwrap();
+    assert_eq!(initial.responding_name_node, Some(names[1].to_string()));
+    assert_eq!(initial.name_node, Protection::None);
+    assert_eq!(initial.data_node, None);
+    let file = BoundFile {
+        locator: request.locator.clone(),
+        witness: observation.value.witness.unwrap(),
+    };
+
+    let operation = storage.sessions.operation(scope).unwrap();
+    let plan = operation.hdfs.get().unwrap().file.lock().await;
+    let replicas = plan.as_ref().unwrap().file.blocks()[0].replicas();
+    assert_eq!(replicas.len(), 3);
+    assert!(
+        replicas
+            .iter()
+            .all(|replica| replica.hostname == "localhost" && ports.contains(&replica.port))
+    );
+    let port = replicas[0].port;
+    eprintln!(
+        "Stock retained replica order: {:?}",
+        replicas
+            .iter()
+            .map(|replica| (replica.hostname.as_str(), replica.port, replica.ip))
+            .collect::<Vec<_>>()
+    );
+    let replica = format!(
+        "dn{}",
+        ports
+            .iter()
+            .position(|candidate| *candidate == port)
+            .unwrap()
+            + 1
+    );
+    drop(plan);
+
+    let docker =
+        std::env::var("PRISENA_HDFS_FIXTURE_DOCKER").unwrap_or_else(|_| "docker".to_owned());
+    let container = std::env::var("PRISENA_HDFS_FIXTURE_CONTAINER").unwrap();
+    let run = std::env::var("PRISENA_HDFS_FIXTURE_RUN_ID").unwrap();
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../spikes/hdfs-app-acceptance/acceptance.py"
+    );
+    let status = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            script,
+            "--docker",
+            &docker,
+            "stop-datanode",
+            &replica,
+            "--container-id",
+            &container,
+            "--run-id",
+            &run,
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success(), "the retained first DataNode must stop");
+
+    let length = 4096;
+    let read = storage
+        .read_range(ReadRangeRequest {
+            scope,
+            file: file.clone(),
+            offset: 0,
+            length,
+        })
+        .await
+        .unwrap();
+    let oracle = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-data/prisena-demo.parquet"
+    ));
+    assert_eq!(read.value.as_bytes(), &oracle[..length as usize]);
+    assert_eq!(read.usage.logical_requests, 1);
+    assert!((2..=3).contains(&read.usage.physical_attempts));
+    assert_eq!(
+        read.negotiated_protection,
+        Some(NegotiatedProtection {
+            data_node: Some(Protection::None),
+            ..initial
+        })
+    );
+    eprintln!(
+        "Retained first replica {replica} at localhost:{port} stopped. The exact {length}-byte range took {} attempts under one logical request.",
+        read.usage.physical_attempts
+    );
+    assert_eq!(
+        storage.stat(request).await.unwrap().value.witness,
+        Some(file.witness)
+    );
+    storage.finish_operation(scope.operation);
+}
+
 fn stock_configuration(
     user: &str,
     namenode_port: u16,

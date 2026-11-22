@@ -497,6 +497,79 @@ async fn encrypted_transfer_advertisement_never_dials_plaintext() {
 }
 
 #[tokio::test]
+async fn hostname_prefers_an_advertised_ip_only_if_it_is_in_the_frozen_answers() {
+    let port = 19_866;
+    let configure = |mappings: &[DataNodeMappingInputV2<'_>]| {
+        HdfsConnectionConfigV2::new(
+            HdfsAuthenticationInputV2::Simple {
+                user_name: "reader",
+            },
+            &[NameNodeInputV2 {
+                endpoint: EndpointInput {
+                    host: "127.0.0.1",
+                    port: 8020,
+                },
+                service_principal: None,
+            }],
+            MinimumProtectionV2::FollowCluster,
+            DataNodeAddressModeV2::Hostname,
+            Some(&[EndpointInput {
+                host: "localhost",
+                port,
+            }]),
+            mappings,
+        )
+        .unwrap()
+    };
+    let configuration = configure(&[]);
+    let mut operation = operation(3, 0);
+    let endpoint = Endpoint::new("localhost", port).unwrap();
+    let resolved = operation.freeze_endpoint(&endpoint).await.unwrap();
+    let last = *resolved.last().unwrap();
+    let advertised = DataNodeAddress {
+        ip: last.ip(),
+        hostname: "localhost".to_owned(),
+        port,
+    };
+    let prioritized = freeze_replicas(
+        &mut operation,
+        &configuration,
+        std::slice::from_ref(&advertised),
+    )
+    .await
+    .unwrap();
+    let mut expected = resolved.clone();
+    expected.rotate_right(1);
+    assert_eq!(prioritized[0].addresses, expected);
+
+    let mapped = configure(&[DataNodeMappingInputV2 {
+        advertised_endpoint: EndpointInput {
+            host: "localhost",
+            port,
+        },
+        connect_endpoint: EndpointInput {
+            host: "LOCALHOST",
+            port,
+        },
+    }]);
+    let same_identity = freeze_replicas(&mut operation, &mapped, &[advertised])
+        .await
+        .unwrap();
+    assert_eq!(same_identity[0].addresses, resolved);
+
+    let unlisted = DataNodeAddress {
+        ip: IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+        hostname: "localhost".to_owned(),
+        port,
+    };
+    let unchanged = freeze_replicas(&mut operation, &configuration, &[unlisted])
+        .await
+        .unwrap();
+    assert_eq!(unchanged[0].addresses, resolved);
+    assert_eq!(operation.usage().physical_attempts, 0);
+}
+
+#[tokio::test]
 async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resolution() {
     let config = |allowed_host, effective_port| {
         HdfsConnectionConfigV2::new(

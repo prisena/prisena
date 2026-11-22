@@ -795,6 +795,97 @@ fn path_edits_replace_root_identity_even_when_the_path_returns() {
 }
 
 #[tokio::test]
+#[ignore = "run against the pinned stock HA Hadoop fixture before and after a replica stops"]
+async fn stock_ha_explorer_finds_the_replicated_oracle() {
+    let endpoints = std::env::var("PRISENA_TEST_HA_NAME_NODES").unwrap();
+    let nodes: Vec<std::net::SocketAddr> = endpoints
+        .split(',')
+        .map(|entry| entry.parse().unwrap())
+        .collect();
+    assert_eq!(nodes.len(), 2);
+    assert!(nodes.iter().all(|endpoint| endpoint.ip().is_loopback()));
+    let ports = std::env::var("PRISENA_TEST_HA_DATA_PORTS").unwrap();
+    let ports: Vec<u16> = ports.split(',').map(|port| port.parse().unwrap()).collect();
+    assert_eq!(ports.len(), 3);
+    let mut mounted = mount(
+        nodes[0].port(),
+        "stock-ha-1",
+        "reader",
+        MinimumProtectionV2::FollowCluster,
+    );
+    mounted.connection.configuration = Arc::new(
+        HdfsConnectionConfigV2::new(
+            HdfsAuthenticationInputV2::Simple {
+                user_name: "reader",
+            },
+            &nodes
+                .iter()
+                .map(|node| NameNodeInputV2 {
+                    endpoint: EndpointInput {
+                        host: "127.0.0.1",
+                        port: node.port(),
+                    },
+                    service_principal: None,
+                })
+                .collect::<Vec<_>>(),
+            MinimumProtectionV2::FollowCluster,
+            DataNodeAddressModeV2::Hostname,
+            Some(
+                &ports
+                    .iter()
+                    .map(|port| EndpointInput {
+                        host: "localhost",
+                        port: *port,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            &[],
+        )
+        .unwrap(),
+    );
+
+    let mut fixture = BrowserFixture::open(mounted.clone()).await;
+    let checked = mounted
+        .connection
+        .check_candidate(&fixture.process)
+        .await
+        .unwrap();
+    assert_eq!(
+        checked.reply().value.responding_name_node,
+        Some(nodes[1].to_string())
+    );
+    checked.promote().unwrap();
+    let HdfsCheckOutcome::Verified { protection } = mounted.check_root(&fixture.process).await
+    else {
+        panic!("the mounted stock HA directory should pass Path Check")
+    };
+    assert_eq!(protection.responding_name_node, Some(nodes[1].to_string()));
+
+    let mut root = fixture.observe(json!({"kind":"root"}));
+    completed(fixture.settle(&mut root).await);
+    assert_eq!(
+        root.entries
+            .iter()
+            .map(|row| row.name.display.as_str())
+            .collect::<Vec<_>>(),
+        ["dir-01", "oracle.parquet"]
+    );
+    let mut child = fixture.observe(root.child("dir-01"));
+    completed(fixture.settle(&mut child).await);
+    assert_eq!(
+        child
+            .entries
+            .iter()
+            .map(|row| row.name.display.as_str())
+            .collect::<Vec<_>>(),
+        ["nested"]
+    );
+    fixture.release(child);
+    fixture.release(root);
+    fixture.browser.close();
+}
+
+#[tokio::test]
 #[ignore = "run against the pinned stock SIMPLE Hadoop fixture"]
 async fn stock_fixture_hdfs_browser_checks_and_lists_nested_directories() {
     let host =

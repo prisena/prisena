@@ -328,11 +328,11 @@ async fn freeze_replicas(
             DataNodeAddressModeV2::Hostname => Cow::Borrowed(replica.hostname.as_str()),
         };
         let reported = Endpoint::new(&host, replica.port).map_err(|_| Failure::Protocol)?;
-        let connect = config
+        let mapping = config
             .data_node_mappings()
             .iter()
-            .find(|mapping| mapping.advertised_endpoint() == &reported)
-            .map_or(&reported, |mapping| mapping.connect_endpoint());
+            .find(|mapping| mapping.advertised_endpoint() == &reported);
+        let connect = mapping.map_or(&reported, |mapping| mapping.connect_endpoint());
         if config
             .data_node_allowlist()
             .is_some_and(|allowed| !allowed.contains(connect))
@@ -346,6 +346,17 @@ async fn freeze_replicas(
                         .iter()
                         .any(|replica| replica.addresses.contains(address))
                 });
+                // Prefer the replica's advertised IP only when its authorized
+                // hostname resolves to that address. An explicit mapping keeps
+                // the mapped endpoint's resolution order.
+                if config.data_node_address_mode() == DataNodeAddressModeV2::Hostname
+                    && mapping.is_none()
+                    && let Some(preferred) = addresses
+                        .iter()
+                        .position(|address| address.ip() == replica.ip)
+                {
+                    addresses[..=preferred].rotate_right(1);
+                }
                 if !addresses.is_empty() {
                     frozen.push(FrozenReplica {
                         addresses,

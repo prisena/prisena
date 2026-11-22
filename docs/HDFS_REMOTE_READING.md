@@ -13,10 +13,12 @@ unclean finish or session expiry closes the corresponding connection.
 The Host uses the block locations supplied by the NameNode. For each segment
 it selects the advertised IP address or hostname, applies any explicit
 endpoint mapping, checks the optional allowlist and resolves the effective
-endpoint. The DataNode client validates packet framing and CRC32 or CRC32C
+endpoint. For an unmapped hostname, the client gives first preference to the
+advertised IP when it is one of the frozen DNS answers. The
+DataNode client validates packet framing and CRC32 or CRC32C
 before delivering bytes. Attempts on another address or replica share the
-original operation envelope, including partial reads. The current profile
-has scripted replica retry coverage and a stock single-DataNode fixture.
+original operation envelope, including partial reads. The stock HA fixture
+checks the original retained replica plan after a selected DataNode stops.
 [DataNode client](../crates/prisena-hdfs-dn/README.md)
 
 ## Protected Host range reads
@@ -94,7 +96,7 @@ connections.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE or stock Kerberos with its selected DataNode protection, including SASL and AES/CTR. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
-| Decided for later stages | Multi-DataNode replica qualification. Remote table access will have its own design. |
+| Decided for later stages | The paired native HA acceptance with XML import. Remote table access will have its own design. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
 The automated stock Hadoop 3.5.0 fixture compares the remote and local Parquet

@@ -10,7 +10,9 @@ complete segment.
 
 Each segment uses the configured IP or hostname from the NameNode. It
 applies an explicit mapping to the advertised endpoint before checking the
-optional allowlist and resolving the effective address. A failed connection
+optional allowlist and resolving the effective address. For an unmapped
+hostname, the client tries the advertised IP first when it appears in the
+frozen DNS answers. A failed connection
 can advance to the next IP for that endpoint. A failure after connecting, or
 a stock replica-unavailable response, can advance to a distinct replica.
 Both use the original allowance. A protocol, checksum or protection refusal

@@ -176,6 +176,77 @@ fn finish_range_open(
     (result.receipt.attachment.unwrap(), result.payload)
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "uses the stock HA fixture and the exact built confined Parquet Worker"]
+fn stock_ha_parquet_matches_local_through_a_confined_worker() {
+    use prisena_core::hdfs_checks::{HdfsAuthenticationMethod, HdfsLinkProtection};
+
+    let endpoints = std::env::var("PRISENA_TEST_HA_NAME_NODES").unwrap();
+    let nodes: Vec<std::net::SocketAddr> = endpoints
+        .split(',')
+        .map(|entry| entry.parse().unwrap())
+        .collect();
+    assert_eq!(nodes.len(), 2);
+    assert!(nodes.iter().all(|endpoint| endpoint.ip().is_loopback()));
+    let ports = std::env::var("PRISENA_TEST_HA_DATA_PORTS").unwrap();
+    let ports: Vec<u16> = ports.split(',').map(|port| port.parse().unwrap()).collect();
+    assert_eq!(ports.len(), 3);
+    let name_nodes: Vec<_> = nodes
+        .iter()
+        .map(|node| json!({"endpoint":{"host":"127.0.0.1","port":node.port()}}))
+        .collect();
+    let data_nodes: Vec<_> = ports
+        .iter()
+        .map(|port| json!({"host":"localhost","port":port}))
+        .collect();
+    let settings: HdfsConnectionSettingsV2 = serde_json::from_value(json!({
+        "schemaVersion": 2, "authentication": {"kind":"simple","userName":"reader"},
+        "nameNodes": name_nodes, "minimumProtection":"followCluster", "dataNodeAddressMode":"hostname",
+        "dataNodeAllowlist":data_nodes,
+    })).unwrap();
+    let hosted = HostedPlugin::spawn("parquet");
+    let (local, local_open) = hosted
+        .open_file("parquet.open.v1", &demo_fixture(), b"{}")
+        .unwrap();
+    let (remote, remote_open) = open_range(
+        &hosted,
+        "stock-ha-open",
+        RemoteRangeSelection {
+            session_key: StorageSessionKey {
+                connection_id: "stock-ha".into(),
+                connection_revision: "stock-ha-1".into(),
+                credential_binding: "anonymous".into(),
+                trust_epoch: 0,
+            },
+            resolve_session: Box::new(move |storage, key| {
+                let backend = HdfsBackend::new(settings.config())?;
+                storage.session(key.clone(), || backend)
+            }),
+            locator: RemoteLocator::relative("browse/oracle.parquet".into()).unwrap(),
+            picked_file: None,
+            protocol: "hdfs".into(),
+            source_name: "oracle.parquet".into(),
+            source_path: format!("hdfs://{}/browse/oracle.parquet", nodes[0]),
+        },
+        b"{}",
+    );
+    let HostSessionSourceAccess::HdfsRange { protection } = remote.source_access else {
+        panic!("expected the stock HA source attachment")
+    };
+    assert_eq!(protection.authentication, HdfsAuthenticationMethod::Simple);
+    assert_eq!(protection.responding_name_node, Some(nodes[1].to_string()));
+    assert_eq!(protection.name_node, HdfsLinkProtection::None);
+    assert_eq!(protection.data_node, Some(HdfsLinkProtection::None));
+    assert_eq!(
+        open_comparable(serde_json::from_slice(&local_open).unwrap()),
+        open_comparable(remote_open)
+    );
+    assert_paired_reads(&hosted, &local, &remote.session_handle);
+    hosted.release_file(&remote.session_handle).unwrap();
+    hosted.release_file(&local).unwrap();
+}
+
 #[test]
 #[ignore = "requires the stock SIMPLE Hadoop fixture"]
 fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {

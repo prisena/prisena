@@ -353,21 +353,73 @@ def test_ha(docker, before, container, run_id):
           "the surviving replicas differ from the verified topology")
 
 
+def test_ha_replicas(docker, before, container, run_id):
+    require_running(docker, container, run_id)
+    transition = docker.fixture(container, "failover")
+    check(transition == {"previousActiveNameNode": "nn1", "activeNameNode": "nn2"}, "unexpected HA transition")
+    environment = {**os.environ,
+        "PRISENA_TEST_HA_NAME_NODES": ",".join(f"127.0.0.1:{port}" for port in before["nameNodePorts"]),
+        "PRISENA_TEST_HA_DATA_PORTS": ",".join(map(str, before["dataNodePorts"])),
+        "PRISENA_HDFS_FIXTURE_PATH": before["oracle"], "PRISENA_HDFS_FIXTURE_DOCKER": docker.cli,
+        "PRISENA_HDFS_FIXTURE_CONTAINER": container, "PRISENA_HDFS_FIXTURE_RUN_ID": run_id}
+
+    def paired_reads():
+        require_running(docker, container, run_id)
+        subprocess.run(["cargo", "test", "--locked", "-p", "prisena-core", "--features", "hdfs",
+            "stock_ha_explorer_finds_the_replicated_oracle", "--", "--ignored"],
+            cwd=REPO, env=environment, check=True)
+        features = "plugin-parquet,query,generate,query-test-controls,remote-sources"
+        subprocess.run(["cargo", "test", "--locked", "-p", "prisena-default-worker", "--lib",
+            "--no-default-features", "--features", features,
+            "stock_ha_parquet_matches_local_through_a_confined_worker", "--", "--ignored"],
+            cwd=REPO, env=environment, check=True)
+
+    paired_reads()
+    counters_before = docker.fixture(container, "replica-reads")
+    subprocess.run(["cargo", "test", "--locked", "-p", "prisena-storage-access", "--features", "hdfs",
+        "stock_ha_reads_from_a_live_replica_after_the_retained_first_peer_stops", "--", "--ignored", "--nocapture"],
+        cwd=REPO, env=environment, check=True)
+    deadline = time.monotonic() + 15
+    while True:
+        require_running(docker, container, run_id)
+        counters_after = docker.fixture(container, "replica-reads")
+        stopped = counters_before.keys() - counters_after.keys()
+        deltas = {name: item["clientReads"] - counters_before[name]["clientReads"]
+                  for name, item in counters_after.items()}
+        if any(deltas.values()):
+            break
+        check(time.monotonic() < deadline, "the surviving DataNodes did not record the range read")
+        time.sleep(0.5)
+    check(len(stopped) == 1 and sorted(deltas.values()) == [0, 1], "expected one failed DataNode and one surviving read endpoint")
+    failed = next(iter(stopped))
+    served = next(name for name, delta in deltas.items() if delta == 1)
+    print(json.dumps({"failedDataNode": failed, "failedEndpoint": counters_before[failed]["endpoint"],
+                      "servingDataNode": served, "servingEndpoint": counters_after[served]["endpoint"],
+                      "clientReadDeltas": deltas}), flush=True)
+    degraded = verify(docker, container, run_id)
+    check(degraded["activeNameNode"] == "nn2" and len(degraded["liveDataNodePorts"]) == 2
+          and degraded["replicasPerBlock"] == [2] * len(before["replicasPerBlock"]),
+          "expected two live replicas for every block after the Prisena range test")
+    paired_reads()
+
+
 def run_all(docker, args):
     run_id = uuid.uuid4().hex
     container = None
     try:
         transfer = getattr(args, "prisena_transfer", None)
         if transfer:
-            check(docker.profile == KERBEROS_DATA,
-                  "the Prisena transfer test requires the kerberos-data profile")
+            profile = HA if transfer == "ha-replicas" else KERBEROS_DATA
+            check(docker.profile == profile, f"this Prisena test requires the {profile} profile")
         container = up(docker, args, run_id)
         proof = verify(docker, container, run_id)
         if docker.profile in KERBEROS_PROFILES:
             expected = kerberos_settings(args, docker.profile == KERBEROS_DATA)
             check(all(proof.get(key) == value for key, value in expected.items()),
                   f"fixture proof differs from the requested settings {expected}")
-        if docker.profile == HA:
+        if transfer == "ha-replicas":
+            test_ha_replicas(docker, proof, container, run_id)
+        elif docker.profile == HA:
             test_ha(docker, proof, container, run_id)
         elif transfer:
             test_data_transfer(docker, proof, container, run_id, transfer)
@@ -399,12 +451,17 @@ def main():
                                 dest="prisena_transfer", action="store_const", const="storage")
             checks.add_argument("--prisena-host-range",
                                 dest="prisena_transfer", action="store_const", const="host")
+            checks.add_argument("--prisena-ha-replicas",
+                                dest="prisena_transfer", action="store_const", const="ha-replicas")
     for name in ("verify", "status", "down"):
         sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
-    sub.add_parser("failover").set_defaults(profile=HA)
-    stop = sub.add_parser("stop-datanode")
-    stop.set_defaults(profile=HA)
-    stop.add_argument("node", choices=HA_DATA_NODES)
+    for name in ("failover", "stop-datanode", "replica-reads"):
+        control = sub.add_parser(name)
+        control.set_defaults(profile=HA)
+        control.add_argument("--container-id", help=argparse.SUPPRESS)
+        control.add_argument("--run-id", help=argparse.SUPPRESS)
+        if name == "stop-datanode":
+            control.add_argument("node", choices=HA_DATA_NODES)
     mutation = sub.add_parser("mutate")
     mutation.add_argument("action", choices=("append", "rewrite", "delete"))
     mutation.add_argument("--profile", choices=(PROFILE, KERBEROS_DATA), default=PROFILE)
@@ -428,8 +485,8 @@ def main():
     elif args.command == "status":
         state = docker.owned()
         print(json.dumps({"profile": docker.profile, "running": bool(state and state["State"]["Running"])}))
-    elif args.command in ("failover", "stop-datanode"):
-        state = require_running(docker)
+    elif args.command in ("failover", "stop-datanode", "replica-reads"):
+        state = require_running(docker, args.container_id, args.run_id)
         node = (args.node,) if args.command == "stop-datanode" else ()
         print(json.dumps(docker.fixture(state["Id"], args.command, *node)))
     else:
