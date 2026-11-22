@@ -64,7 +64,7 @@ impl DataNodeProtection {
     }
 
     #[cfg(feature = "kerberos")]
-    fn common_protection(self, other: Self) -> Self {
+    pub fn common_protection(self, other: Self) -> Self {
         if self == other {
             self
         } else if self == Self::Plaintext || other == Self::Plaintext {

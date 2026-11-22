@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Carry stock Kerberos HDFS reads and their observed DataNode protection
+  through the Host Range Channel. Verify paired Parquet reads in a confined Worker.
+
 - Add stock HDFS DataNode AES/CTR negotiation, NameNode encryption-key
   mode and privileged-port handling to the opt-in transfer client.
 

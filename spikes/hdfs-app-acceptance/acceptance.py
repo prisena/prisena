@@ -264,8 +264,8 @@ def check_test_output(output, keytab):
             "fixture key material appeared in application test output")
 
 
-def run_kerberos_test(package, features, name, environment, keytab):
-    result = subprocess.run(["cargo", "test", "--locked", "-p", package, "--features", features,
+def run_kerberos_test(package, features, name, environment, keytab, cargo_flags=()):
+    result = subprocess.run(["cargo", "test", "--locked", "-p", package, *cargo_flags, "--features", features,
         name, "--", "--ignored", "--nocapture"], cwd=REPO, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     check_test_output(result.stdout, keytab)
     sys.stdout.buffer.write(result.stdout)
@@ -273,7 +273,7 @@ def run_kerberos_test(package, features, name, environment, keytab):
     check(result.returncode == 0, "stock Kerberos fixture tests failed")
 
 
-def test_data_transfer(docker, proof, container, run_id):
+def test_data_transfer(docker, proof, container, run_id, scope):
     require_running(docker, container, run_id)
     with tempfile.TemporaryDirectory(prefix="prisena-stock-token-") as directory:
         keytab = Path(directory) / "client.keytab"
@@ -282,14 +282,31 @@ def test_data_transfer(docker, proof, container, run_id):
             **os.environ,
             "PRISENA_TEST_KDC_ADDRESS": f"127.0.0.1:{proof['kdcPort']}",
             "PRISENA_TEST_NAMENODE_ADDRESS": f"127.0.0.1:{proof['nameNodePort']}",
+            "PRISENA_TEST_NAMENODE_PROTECTION": proof["protection"],
+            "PRISENA_TEST_NAMENODE_TICKET_ENCTYPE": str(proof["ticketEnctype"]),
             "PRISENA_TEST_KDC_KEYTABS": directory,
             "PRISENA_TEST_DATANODE_MODE": proof["dataProfile"],
             "PRISENA_HDFS_FIXTURE_DN_PORT": str(proof["dataNodePort"]),
             "PRISENA_HDFS_FIXTURE_PATH": proof["oracle"],
+            "PRISENA_HDFS_FIXTURE_MUTABLE_PATH": proof["mutable"],
+            "PRISENA_HDFS_FIXTURE_DOCKER": docker.cli,
+            "PRISENA_HDFS_FIXTURE_CONTAINER": container,
+            "PRISENA_HDFS_FIXTURE_RUN_ID": run_id,
         }
         keytab_bytes = keytab.read_bytes()
-        run_kerberos_test("prisena-hdfs-dn", "kerberos", "stock_transfer_ranges_match_the_local_oracle",
-                          environment, keytab_bytes)
+        if scope == "leaf":
+            run_kerberos_test("prisena-hdfs-dn", "kerberos", "stock_transfer_ranges_match_the_local_oracle",
+                              environment, keytab_bytes)
+        else:
+            run_kerberos_test("prisena-storage-access", "hdfs-kerberos,loopback",
+                              "stock_protected_storage_ranges_keep_the_original_witness_and_links",
+                              environment, keytab_bytes)
+        if scope == "host":
+            require_running(docker, container, run_id)
+            run_kerberos_test("prisena-default-worker",
+                              "plugin-parquet,query,generate,query-test-controls,remote-sources",
+                              "stock_protected_hdfs_through_confined_range_worker",
+                              environment, keytab_bytes, ("--lib", "--no-default-features"))
         check(set(Path(directory).iterdir()) == {keytab} and keytab.read_bytes() == keytab_bytes,
               "stock DataNode test changed the fixture credential directory")
 
@@ -298,7 +315,7 @@ def run_all(docker, args):
     run_id = uuid.uuid4().hex
     container = None
     try:
-        transfer = getattr(args, "prisena_transfer", False)
+        transfer = getattr(args, "prisena_transfer", None)
         if transfer:
             check(docker.profile == KERBEROS_DATA,
                   "the Prisena transfer test requires the kerberos-data profile")
@@ -309,7 +326,7 @@ def run_all(docker, args):
             check(all(proof.get(key) == value for key, value in expected.items()),
                   f"fixture proof differs from the requested settings {expected}")
         if transfer:
-            test_data_transfer(docker, proof, container, run_id)
+            test_data_transfer(docker, proof, container, run_id, transfer)
         else:
             tests(docker, proof, container, run_id)
     finally:
@@ -331,12 +348,18 @@ def main():
         profile.add_argument("--enctype", choices=ENCTYPES, type=int)
         profile.add_argument("--data-protection", choices=DATA_PROFILES)
         if name == "run":
-            profile.add_argument("--prisena-transfer", "--prisena-token-transfer",
-                                 dest="prisena_transfer", action="store_true")
+            checks = profile.add_mutually_exclusive_group()
+            checks.add_argument("--prisena-transfer", "--prisena-token-transfer",
+                                dest="prisena_transfer", action="store_const", const="leaf")
+            checks.add_argument("--prisena-storage-range",
+                                dest="prisena_transfer", action="store_const", const="storage")
+            checks.add_argument("--prisena-host-range",
+                                dest="prisena_transfer", action="store_const", const="host")
     for name in ("verify", "status", "down"):
         sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
     mutation = sub.add_parser("mutate")
     mutation.add_argument("action", choices=("append", "rewrite", "delete"))
+    mutation.add_argument("--profile", choices=(PROFILE, KERBEROS_DATA), default=PROFILE)
     mutation.add_argument("--container-id", help=argparse.SUPPRESS)
     mutation.add_argument("--run-id", help=argparse.SUPPRESS)
     args = parser.parse_args()

@@ -89,10 +89,13 @@ sha2 = "0.10.9"
 # The end-to-end Query test drives a real plugin adapter through the Host
 # API (Workbench, Worker connection and the in-process gRPC runtime). These
 # edges exist only for tests; the Worker's normal graph stays host-free.
-prisena-core = { path = "../prisena-core", features = ["development-loopback", "hdfs"] }
+prisena-core = { path = "../prisena-core", features = ["development-loopback", "hdfs-kerberos"] }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 prisena-plugin-harness = { path = "../prisena-plugin-harness" }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk", features = ["test-support"] }
 prisena-storage-access = { path = "../prisena-storage-access" }
 # The Query runtime probes bind a written Parquet file by its URL.
 url = "2.5.8"
+zeroize = "=1.9.0"

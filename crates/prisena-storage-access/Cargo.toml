@@ -9,7 +9,13 @@ publish = false
 default = []
 loopback = ["dep:rustix"]
 hdfs = ["dep:prisena-hdfs-contract", "dep:prisena-hdfs-dn", "dep:prisena-hdfs-nn"]
-hdfs-kerberos = ["hdfs", "dep:prisena-hdfs-auth", "prisena-hdfs-nn/kerberos", "dep:zeroize"]
+hdfs-kerberos = [
+  "hdfs",
+  "dep:prisena-hdfs-auth",
+  "prisena-hdfs-dn/kerberos",
+  "prisena-hdfs-nn/kerberos",
+  "dep:zeroize",
+]
 
 [dependencies]
 prisena-hdfs-auth = { path = "../prisena-hdfs-auth", optional = true }

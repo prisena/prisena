@@ -98,6 +98,19 @@ fn fixture(
     HdfsConnectionConfigV2,
     Arc<FixtureCredentials>,
 ) {
+    fixture_with_data_node(connection, minimum, record_binding, None)
+}
+
+fn fixture_with_data_node(
+    connection: &str,
+    minimum: MinimumProtectionV2,
+    record_binding: &str,
+    ports: Option<(u16, u16)>,
+) -> (
+    StorageSessionKey,
+    HdfsConnectionConfigV2,
+    Arc<FixtureCredentials>,
+) {
     let kdc: SocketAddr = std::env::var("PRISENA_TEST_KDC_ADDRESS")
         .unwrap()
         .parse()
@@ -107,6 +120,24 @@ fn fixture(
         .parse()
         .unwrap();
     assert!(kdc.ip().is_loopback() && node.ip().is_loopback());
+    let allow = ports.map(|(_, effective)| EndpointInput {
+        host: "127.0.0.1",
+        port: effective,
+    });
+    let mapping = ports
+        .filter(|(advertised, effective)| advertised != effective)
+        .map(
+            |(advertised, effective)| prisena_hdfs_contract::DataNodeMappingInputV2 {
+                advertised_endpoint: EndpointInput {
+                    host: "127.0.0.1",
+                    port: advertised,
+                },
+                connect_endpoint: EndpointInput {
+                    host: "127.0.0.1",
+                    port: effective,
+                },
+            },
+        );
     let configuration = HdfsConnectionConfigV2::new(
         HdfsAuthenticationInputV2::Kerberos {
             realm: REALM,
@@ -124,9 +155,13 @@ fn fixture(
             service_principal: Some(SERVICE),
         }],
         minimum,
-        DataNodeAddressModeV2::Ip,
-        None,
-        &[],
+        if ports.is_some() {
+            DataNodeAddressModeV2::Hostname
+        } else {
+            DataNodeAddressModeV2::Ip
+        },
+        allow.as_ref().map(std::slice::from_ref),
+        mapping.as_slice(),
     )
     .unwrap();
     let HdfsAuthenticationV2::Kerberos {
@@ -342,14 +377,6 @@ async fn stock_kerberos_sessions_reuse_refresh_and_drain_at_the_host_boundary() 
     storage.set_vault_locked(false);
     let reopened = storage.session(key.clone(), backend).unwrap();
     assert_ne!(reopened, active);
-    let file = scope(&storage, reopened);
-    let refused = storage
-        .stat(stat(file, StatKind::FileWitness))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.reason, StorageFailure::UnsupportedDataProtection);
-    assert_eq!(refused.usage.sign_ins, 0);
-    storage.finish_operation(file.operation);
     let browse = scope(&storage, reopened);
     assert_eq!(
         storage
@@ -378,6 +405,224 @@ async fn stock_kerberos_sessions_reuse_refresh_and_drain_at_the_host_boundary() 
         throttled.reason,
         StorageFailure::Limit(LimitAxis::SignInAttempts)
     );
+}
+
+#[tokio::test]
+#[ignore = "requires a managed stock Hadoop Kerberos DataNode fixture"]
+async fn stock_protected_storage_ranges_keep_the_original_witness_and_links() {
+    use crate::{BoundFile, DataNodeCipher, OPEN_ENVELOPE, ReadRangeRequest};
+
+    let mode = std::env::var("PRISENA_TEST_DATANODE_MODE").unwrap();
+    let port = std::env::var("PRISENA_HDFS_FIXTURE_DN_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let path = std::env::var("PRISENA_HDFS_FIXTURE_PATH").unwrap();
+    let locator = RemoteLocator::relative(path.strip_prefix('/').unwrap().into()).unwrap();
+    let (protection, cipher, rejected_minimum) = match mode.as_str() {
+        "token-auth" => (
+            Protection::Authentication,
+            None,
+            Some(MinimumProtectionV2::PrivacyRequired),
+        ),
+        "token-integrity" => (
+            Protection::Integrity,
+            None,
+            Some(MinimumProtectionV2::PrivacyRequired),
+        ),
+        "token-privacy" | "key-3des" => {
+            (Protection::Privacy, Some(DataNodeCipher::TripleDes), None)
+        }
+        "token-aes" | "key-aes" => (
+            Protection::Privacy,
+            Some(DataNodeCipher::AesCtr),
+            Some(MinimumProtectionV2::IntegrityRequired),
+        ),
+        _ => panic!("unexpected fixture mode"),
+    };
+    let (key, configuration, source) = fixture_with_data_node(
+        "protected-read",
+        MinimumProtectionV2::FollowCluster,
+        "binding.fixture",
+        Some((port, port)),
+    );
+    let storage = StorageAccess::new().unwrap();
+    let backend = HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
+    let session = storage.session(key, || backend).unwrap();
+    let operation = storage
+        .begin_operation(session, OPEN_ENVELOPE, None)
+        .unwrap();
+    let scope = RequestScope { session, operation };
+    let request = StatRequest {
+        scope,
+        kind: StatKind::FileWitness,
+        locator: locator.clone(),
+    };
+    let observed = storage.stat(request.clone()).await.unwrap();
+    assert_eq!(observed.negotiated_protection, Some(expected_protection()));
+    assert_eq!(observed.usage.sign_ins, 1);
+    let file = BoundFile {
+        locator: locator.clone(),
+        witness: observed.value.witness.unwrap(),
+    };
+    let initial = ReadRangeRequest {
+        scope,
+        file: file.clone(),
+        offset: 65_532,
+        length: 8,
+    };
+    let read = storage.read_range(initial.clone()).await.unwrap();
+    let oracle = include_bytes!("../../../test-data/prisena-demo.parquet");
+    assert_eq!(read.value.as_bytes(), &oracle[65_532..65_540]);
+    assert_eq!(read.usage.sign_ins, 0);
+    let mut expected = expected_protection();
+    expected.data_node = Some(protection);
+    expected.data_node_cipher = cipher;
+    assert_eq!(read.negotiated_protection, Some(expected.clone()));
+    drop(read);
+    storage.set_vault_locked(true);
+    assert_eq!(
+        storage
+            .begin_operation(session, OPEN_ENVELOPE, None)
+            .unwrap_err()
+            .reason,
+        StorageFailure::CredentialUnavailable
+    );
+    assert_eq!(
+        storage.read_range(initial).await.unwrap().value.as_bytes(),
+        &oracle[65_532..65_540]
+    );
+    assert_eq!(
+        storage.stat(request).await.unwrap().value.witness,
+        Some(file.witness.clone())
+    );
+    assert_eq!(
+        storage.hdfs_operation_protection(scope).unwrap(),
+        Some(expected.clone())
+    );
+    storage.finish_operation(operation);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
+
+    tokio::join!(
+        protected_storage_read_stops(&locator, port, true),
+        protected_storage_read_stops(&locator, port, false),
+    );
+
+    if let Some(minimum) = rejected_minimum {
+        storage.set_vault_locked(false);
+        let (key, configuration, source) = fixture_with_data_node(
+            "protected-minimum",
+            minimum,
+            "binding.fixture",
+            Some((port, port)),
+        );
+        let backend = HdfsBackend::for_kerberos(key.clone(), &configuration, source).unwrap();
+        let session = storage.session(key, || backend).unwrap();
+        let operation = storage
+            .begin_operation(session, OPEN_ENVELOPE, None)
+            .unwrap();
+        let scope = RequestScope { session, operation };
+        let witness = storage
+            .stat(StatRequest {
+                scope,
+                kind: StatKind::FileWitness,
+                locator,
+            })
+            .await
+            .unwrap()
+            .value
+            .witness
+            .unwrap();
+        let failed = storage
+            .read_range(ReadRangeRequest {
+                scope,
+                file: BoundFile {
+                    locator: file.locator,
+                    witness,
+                },
+                offset: 0,
+                length: 4,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            failed.reason,
+            StorageFailure::ProtectionInsufficient(Some(expected))
+        );
+        assert_eq!(failed.usage.source_bytes, 0);
+        storage.finish_operation(operation);
+    }
+}
+
+async fn protected_storage_read_stops(locator: &RemoteLocator, port: u16, cancel: bool) {
+    use std::time::Instant;
+
+    use crate::{BoundFile, OPEN_ENVELOPE, ReadRangeRequest};
+
+    let (proxy_port, held, proxy) = super::tests::hold_stock_data_node_reply(port).await;
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let (key, config, source) = fixture_with_data_node(
+        "protected-stalled",
+        MinimumProtectionV2::FollowCluster,
+        "binding.fixture",
+        Some((port, proxy_port)),
+    );
+    let backend = HdfsBackend::for_kerberos(key.clone(), &config, source).unwrap();
+    let session = storage.session(key, || backend).unwrap();
+    let operation = storage
+        .begin_operation(
+            session,
+            OPEN_ENVELOPE,
+            Some(Instant::now() + Duration::from_secs(4)),
+        )
+        .unwrap();
+    let scope = RequestScope { session, operation };
+    let witness = storage
+        .stat(StatRequest {
+            scope,
+            kind: StatKind::FileWitness,
+            locator: locator.clone(),
+        })
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    let request = ReadRangeRequest {
+        scope,
+        file: BoundFile {
+            locator: locator.clone(),
+            witness,
+        },
+        offset: 0,
+        length: 4,
+    };
+    let reading = {
+        let storage = storage.clone();
+        tokio::spawn(async move { storage.read_range(request).await })
+    };
+    tokio::time::timeout(Duration::from_secs(3), held)
+        .await
+        .unwrap()
+        .unwrap();
+    let expected = if cancel {
+        storage.cancel_operation(operation);
+        StorageFailure::Canceled
+    } else {
+        StorageFailure::Deadline
+    };
+    let error = tokio::time::timeout(Duration::from_secs(6), reading)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.reason, expected);
+    assert_eq!(error.usage.source_bytes, 0);
+    tokio::time::timeout(Duration::from_secs(3), proxy)
+        .await
+        .unwrap()
+        .unwrap();
+    storage.finish_operation(operation);
 }
 
 #[tokio::test]
