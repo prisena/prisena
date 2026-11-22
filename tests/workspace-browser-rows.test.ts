@@ -477,7 +477,7 @@ describe("protocol and Open are read from the transport (WP10b review)", () => {
     expect(browserOpenFailureKey("storageBrowserRevoked")).toBe("storageBrowser.openRevoked");
     const protection = browserOpenFailureKey("sourceProtectionInsufficient");
     expect(protection).toBe("operationFailure.sourceProtectionInsufficient");
-    expect(catalog[protection]).toContain("Connection’s minimum");
+    expect(catalog[protection]).toBe("The source protection did not meet the requirements for this read.");
     expect(browserOpenFailureKey("storageBrowserEntryChanged")).toBe("storageBrowser.openFailed");
   });
 });

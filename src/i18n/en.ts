@@ -1480,7 +1480,7 @@ export const en = {
   "operationFailure.queryResourcePolicyDraining": "The Worker is draining accepted Queries before applying new resource capacities. Wait for them to finish or cancel them, then retry this Query.",
   "operationFailure.queryMemoryOvercommitted": "Existing infallible engine growth exceeded the Worker Query reservation capacity. New Queries can resume after those reservations shrink.",
   "operationFailure.queryMemoryExhausted": "This Query exhausted a memory reservation capacity and could not complete by spilling. Both its frozen per-Query limit and Worker shared capacity apply. Adjust those capacities or the Query; other Queries are retained.",
-  "operationFailure.sourceProtectionInsufficient": "The observed source protection does not meet this Connection’s minimum.",
+  "operationFailure.sourceProtectionInsufficient": "The source protection did not meet the requirements for this read.",
   "run.resourcesTitle": "Frozen Query resource policy",
   "run.resourcesBoundary": "Effective policy for this Run, per plugin Worker. These values are capacities, not live usage, RSS limits or whole-process thread bounds.",
   "run.resourceCohort": "Resource cohort",
