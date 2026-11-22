@@ -79,3 +79,26 @@ copy supports append, rewrite and delete while the oracle stays intact.
 signed-byte name order over three server pages. Use the source-bound native
 procedure for paired App acceptance.
 [Stock SIMPLE native run-sheet](../../docs/LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)
+
+## Stock Kerberos metadata fixture
+
+The `kerberos` profile runs a stock NameNode and an isolated MIT KDC in the
+same pinned image. It publishes only NameNode RPC and KDC TCP on loopback.
+The KDC enables AES ticket enctypes 18 and 20. Each cohort gives the fixture
+client and its explicit NameNode service the selected key type. The stock
+NameNode applies the selected authentication, integrity or privacy policy.
+The fixture seeds 20 child directories under `/browse` with the stock client.
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
+  run --profile kerberos --protection privacy --enctype 20
+```
+
+The default endpoints are NameNode `127.0.0.1:18020` and KDC
+`127.0.0.1:18088`. Supply `--nn-port` and `--kdc-port` before the subcommand
+to select another pair. `up`, `verify`, `status` and `down` accept
+`--profile kerberos`. `verify` checks the stock service and the seeded path.
+`run` passes the fixture keytab to locked Storage Access tests through a
+private temporary directory, then removes the copied input and the owned
+container. Each `run` starts a fresh test realm.
+[Native metadata acceptance](../../docs/LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance)
