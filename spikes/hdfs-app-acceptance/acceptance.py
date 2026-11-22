@@ -24,9 +24,14 @@ LABEL = "prisena.hdfs.acceptance"
 RUN_LABEL = LABEL + ".run"
 PROFILE = "simple"
 KERBEROS = "kerberos"
-PROFILES = (PROFILE, KERBEROS)
+KERBEROS_DATA = "kerberos-data"
+KERBEROS_PROFILES = (KERBEROS, KERBEROS_DATA)
+PROFILES = (PROFILE, *KERBEROS_PROFILES)
 KERBEROS_NAME = "prisena-hdfs-kerberos-acceptance"
+KERBEROS_DATA_NAME = "prisena-hdfs-kerberos-data-acceptance"
 PROTECTIONS = ("authentication", "integrity", "privacy")
+DATA_PROFILES = ("token-auth", "token-integrity", "token-privacy", "token-aes", "key-3des", "key-aes")
+TOKEN_TRANSFER_PROFILES = DATA_PROFILES[:3]
 ENCTYPES = (18, 20)
 ORACLE = REPO / "test-data" / "prisena-demo.parquet"
 ORACLE_SHA = "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588"
@@ -46,8 +51,8 @@ class Docker:
     def __init__(self, cli, profile=PROFILE):
         self.cli = cli
         self.profile = profile
-        self.name = KERBEROS_NAME if profile == KERBEROS else NAME
-        self.program = [*FIXTURE[:3], "/fixture/kerberos.py"] if profile == KERBEROS else FIXTURE
+        self.name = {KERBEROS: KERBEROS_NAME, KERBEROS_DATA: KERBEROS_DATA_NAME}.get(profile, NAME)
+        self.program = [*FIXTURE[:3], "/fixture/kerberos.py"] if profile in KERBEROS_PROFILES else FIXTURE
 
     def run(self, *command, timeout=45, checked=True):
         result = subprocess.run([self.cli, *command], stdin=subprocess.DEVNULL,
@@ -73,7 +78,7 @@ class Docker:
         return json.loads(output)
 
     def export_client_keytab(self, container, destination):
-        check(self.profile == KERBEROS, "the Kerberos profile owns the fixture keytab")
+        check(self.profile in KERBEROS_PROFILES, "the Kerberos fixture owns the client keytab")
         descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "wb") as output:
             subprocess.run([self.cli, "exec", container, "/bin/cat", "/state/client.keytab"],
@@ -88,9 +93,9 @@ def port(value):
     return n
 
 
-def check_ports(nn_port, service_port):
-    check(nn_port != service_port, "NameNode and fixture service ports must differ")
-    for number in (nn_port, service_port):
+def check_ports(*ports):
+    check(len(ports) == len(set(ports)), "fixture ports must differ")
+    for number in ports:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             try:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -100,11 +105,18 @@ def check_ports(nn_port, service_port):
                 raise FixtureError(f"loopback port {number} is unavailable: {error.strerror}") from error
 
 
-def verify_publication(state, nn_port, service_port):
+def verify_publication(state, *ports):
     published = {key: value for key, value in state["NetworkSettings"]["Ports"].items() if value}
     expected = {f"{number}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(number)}]
-        for number in (nn_port, service_port)}
-    check(published == expected, "expected only the two fixture ports on loopback")
+        for number in ports}
+    check(published == expected, "expected only the fixture ports on loopback")
+
+
+def kerberos_settings(args, secure_data):
+    settings = {"protection": args.protection or "privacy", "ticketEnctype": args.enctype or 20}
+    if secure_data:
+        settings["dataProfile"] = args.data_protection or "token-privacy"
+    return settings
 
 
 def up(docker, args, run_id):
@@ -112,18 +124,31 @@ def up(docker, args, run_id):
     image = json.loads(docker.run("image", "inspect", IMAGE).stdout)[0]
     check(image["Id"] == IMAGE and image["Os"] == "linux" and image["Architecture"] == "arm64",
         "the cached Hadoop image differs from the pinned ARM64 runtime")
-    if docker.profile == KERBEROS:
+    secure_data = docker.profile == KERBEROS_DATA
+    check(args.data_protection is None or secure_data,
+          "data protection selects the kerberos-data profile")
+    options = ()
+    if docker.profile in KERBEROS_PROFILES:
         service_port = args.kdc_port
-        profile_args = (args.protection or "privacy", str(args.enctype or 20))
+        settings = kerberos_settings(args, secure_data)
+        profile_args = (settings["protection"], str(settings["ticketEnctype"]))
         options = ("--hostname", "namenode.prisena.test")
     else:
         check(args.protection is None and args.enctype is None, "protection and enctype select a Kerberos fixture")
-        check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
-            "the tracked Parquet oracle differs")
         service_port = args.dn_port
         profile_args = ()
-        options = ("--mount", f"type=bind,src={ORACLE},dst=/oracle.parquet,readonly")
-    check_ports(args.nn_port, service_port)
+    ports = (args.nn_port, service_port)
+    if secure_data:
+        ports += (args.dn_port,)
+        profile_args += ("--data-node-port", str(args.dn_port),
+                         "--data-protection", settings["dataProfile"])
+    if docker.profile != KERBEROS:
+        check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
+            "the tracked Parquet oracle differs")
+        options += ("--mount", f"type=bind,src={ORACLE},dst=/oracle.parquet,readonly")
+    check_ports(*ports)
+    publication = [item for number in ports for item in
+                   ("--publish", f"127.0.0.1:{number}:{number}/tcp")]
     print(f"Starting stock HDFS {docker.profile} on 127.0.0.1:{args.nn_port}", flush=True)
     result = docker.run("run", "--detach", "--name", docker.name,
         "--label", f"{LABEL}={docker.profile}", "--label", f"{RUN_LABEL}={run_id}",
@@ -132,9 +157,7 @@ def up(docker, args, run_id):
         "--tmpfs", "/state:rw,nosuid,nodev,noexec,size=402653184,mode=0700",
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=134217728",
         "--mount", f"type=bind,src={HERE / 'container'},dst=/fixture,readonly",
-        *options,
-        "--publish", f"127.0.0.1:{args.nn_port}:{args.nn_port}/tcp",
-        "--publish", f"127.0.0.1:{service_port}:{service_port}/tcp",
+        *options, *publication,
         "--entrypoint", docker.program[0], IMAGE, *docker.program[1:], "serve", str(args.nn_port), str(service_port), *profile_args)
     container = result.stdout.strip()
     deadline = time.monotonic() + 150
@@ -144,7 +167,7 @@ def up(docker, args, run_id):
             log = docker.run("logs", "--tail", "100", container, checked=False)
             raise FixtureError(f"stock fixture exited during setup\n{(log.stdout + log.stderr)[-14_000:]}")
         if docker.run("exec", container, "test", "-f", "/state/ready.json", checked=False).returncode == 0:
-            verify_publication(state, args.nn_port, service_port)
+            verify_publication(state, *ports)
             return container
         time.sleep(1)
     raise FixtureError("stock fixture setup timed out")
@@ -162,9 +185,14 @@ def require_running(docker, container=None, run_id=None):
 def verify(docker, container=None, run_id=None):
     state = require_running(docker, container, run_id)
     proof = docker.fixture(state["Id"], "verify")
-    check(proof["authentication"] == docker.profile, "the fixture profile differs")
-    service_port = proof["kdcPort"] if docker.profile == KERBEROS else proof["dataNodePort"]
-    verify_publication(state, proof["nameNodePort"], service_port)
+    kerberos = docker.profile in KERBEROS_PROFILES
+    check(proof["authentication"] == (KERBEROS if kerberos else PROFILE), "the fixture authentication differs")
+    ports = (proof["nameNodePort"], proof["kdcPort"]) if kerberos else (proof["nameNodePort"], proof["dataNodePort"])
+    if docker.profile == KERBEROS_DATA:
+        check(proof.get("dataProfile") in DATA_PROFILES and proof.get("oracleSha256") == ORACLE_SHA,
+              "the secure DataNode oracle proof differs")
+        ports += (proof["dataNodePort"],)
+    verify_publication(state, *ports)
     print(json.dumps(proof, indent=2), flush=True)
     return proof
 
@@ -188,6 +216,8 @@ def down(docker, run_id=None, container=None):
 
 
 def tests(docker, proof, container, run_id):
+    if docker.profile == KERBEROS_DATA:
+        return
     if docker.profile == KERBEROS:
         require_running(docker, container, run_id)
         with tempfile.TemporaryDirectory(prefix="prisena-stock-kerberos-") as directory:
@@ -244,12 +274,43 @@ def run_kerberos_test(package, features, name, environment, keytab):
     check(result.returncode == 0, "stock Kerberos fixture tests failed")
 
 
+def test_token_transfer(docker, proof, container, run_id):
+    require_running(docker, container, run_id)
+    with tempfile.TemporaryDirectory(prefix="prisena-stock-token-") as directory:
+        keytab = Path(directory) / "client.keytab"
+        docker.export_client_keytab(container, keytab)
+        environment = {
+            **os.environ,
+            "PRISENA_TEST_KDC_ADDRESS": f"127.0.0.1:{proof['kdcPort']}",
+            "PRISENA_TEST_NAMENODE_ADDRESS": f"127.0.0.1:{proof['nameNodePort']}",
+            "PRISENA_TEST_KDC_KEYTABS": directory,
+            "PRISENA_TEST_DATANODE_TOKEN_MODE": proof["dataProfile"],
+            "PRISENA_HDFS_FIXTURE_DN_PORT": str(proof["dataNodePort"]),
+            "PRISENA_HDFS_FIXTURE_PATH": proof["oracle"],
+        }
+        run_kerberos_test("prisena-hdfs-dn", "kerberos", "stock_token_ranges_match_the_local_oracle",
+                          environment, keytab.read_bytes())
+
+
 def run_all(docker, args):
     run_id = uuid.uuid4().hex
     container = None
     try:
+        transfer = getattr(args, "prisena_token_transfer", False)
+        if transfer:
+            check(docker.profile == KERBEROS_DATA
+                  and kerberos_settings(args, True)["dataProfile"] in TOKEN_TRANSFER_PROFILES,
+                  "the Prisena token test requires a token-auth, token-integrity or token-privacy fixture")
         container = up(docker, args, run_id)
-        tests(docker, verify(docker, container, run_id), container, run_id)
+        proof = verify(docker, container, run_id)
+        if docker.profile in KERBEROS_PROFILES:
+            expected = kerberos_settings(args, docker.profile == KERBEROS_DATA)
+            check(all(proof.get(key) == value for key, value in expected.items()),
+                  f"fixture proof differs from the requested settings {expected}")
+        if transfer:
+            test_token_transfer(docker, proof, container, run_id)
+        else:
+            tests(docker, proof, container, run_id)
     finally:
         exit_code = down(docker, run_id, container)
     check(exit_code == 0, "fixture service exited with an error")
@@ -267,6 +328,9 @@ def main():
         profile.add_argument("--profile", choices=PROFILES, default=PROFILE)
         profile.add_argument("--protection", choices=PROTECTIONS)
         profile.add_argument("--enctype", choices=ENCTYPES, type=int)
+        profile.add_argument("--data-protection", choices=DATA_PROFILES)
+        if name == "run":
+            profile.add_argument("--prisena-token-transfer", action="store_true")
     for name in ("verify", "status", "down"):
         sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
     mutation = sub.add_parser("mutate")

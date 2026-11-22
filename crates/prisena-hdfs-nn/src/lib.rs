@@ -13,6 +13,8 @@ pub use metadata::{
     BlockToken, DataNodeAddress, DirectoryListing, Entry, EntryKind, LocatedBlock, LocatedFile,
     ServerDefaults,
 };
+#[cfg(feature = "kerberos")]
+pub use operation::VerifiedSourceAllowance;
 pub use operation::{
     ByteReservation, Cancellation, Operation, OperationLimits, OperationScope, OperationUsage,
     ProtocolBudget, ProtocolBytes,
@@ -25,6 +27,14 @@ pub enum NameNodeProtection {
     Authentication = 1,
     Integrity = 2,
     Privacy = 4,
+}
+
+/// DataNode protection established on the stock block-transfer connection.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum DataNodeProtection {
+    Authentication,
+    Integrity,
+    TripleDesPrivacy,
 }
 
 /// Public authentication facts from a complete NameNode RPC.
@@ -139,7 +149,7 @@ impl std::fmt::Display for Failure {
                 write!(formatter, "unsupported HDFS source ({})", family.subject())
             }
             Self::ProtectionInsufficient => {
-                formatter.write_str("unprotected HDFS transport is below the required protection")
+                formatter.write_str("HDFS transport is below the required protection")
             }
             Self::KerberosProtectionInsufficient(protection) => {
                 write!(

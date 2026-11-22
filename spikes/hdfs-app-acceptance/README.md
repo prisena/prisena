@@ -108,3 +108,41 @@ The controller checks the captured test output for fixture key bytes and
 asserts that the runtime cache directory contains only the original input.
 Each `run` starts a fresh realm and removes its copied input and container.
 [Native metadata acceptance](../../docs/LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance)
+
+## Stock secure DataNode fixture
+
+The `kerberos-data` profile runs the pinned stock NameNode, DataNode and MIT
+KDC. It creates a disposable realm and a private TLS keystore for Hadoop's
+`HTTPS_ONLY` service startup. It publishes NameNode RPC, KDC TCP and DataNode
+transfer on host loopback. Hadoop's official client seeds
+`/browse/oracle.parquet` using 64 KiB blocks, then reads it as the fixture
+client and reports the verified SHA-256. Each `run` creates and removes one
+owned container and its temporary state.
+[Hadoop 3.5.0 secure DataNodes](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-common/SecureMode.html#Secure_DataNode)
+
+| `--data-protection` | Configured DataNode protection | Transfer encryption key | Configured payload cipher suite |
+| --- | --- | --- | --- |
+| `token-auth` | authentication | Off | SASL |
+| `token-integrity` | integrity | Off | SASL |
+| `token-privacy` | privacy | Off | SASL |
+| `token-aes` | privacy | Off | AES/CTR/NoPadding |
+| `key-3des` | privacy | On, 3DES | SASL |
+| `key-aes` | privacy | On, 3DES SASL handshake | AES/CTR/NoPadding |
+
+```sh
+for mode in token-auth token-integrity token-privacy token-aes key-3des key-aes; do
+  python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
+    run --profile kerberos-data --data-protection "$mode" || exit
+done
+```
+
+The default is NameNode privacy, ticket enctype 20, and `token-privacy` if
+the DataNode mode is omitted. The controller accepts `--nn-port`, `--kdc-port`
+and `--dn-port` before the subcommand. `up`, `verify`, `status` and `down`
+can also select `--profile kerberos-data`. Use `run` for one reproducible
+stock-client proof with automatic cleanup. Its proof records the configured
+mode and the Parquet digest. Add `--prisena-token-transfer` to exercise the
+opt-in Rust DataNode client on the three token SASL modes. The harness passes
+the private fixture keytab to the locked test and checks its captured output
+for key bytes. The native application gate is tracked in the DataNode stage.
+[#1093](https://github.com/prisena/prisena/issues/1093)

@@ -106,6 +106,25 @@ pub trait ByteReservation: Send {
     fn consumed(&mut self, bytes: u64) -> Result<()>;
 }
 
+/// The original operation's source allowance for one protected block segment.
+#[cfg(feature = "kerberos")]
+pub struct VerifiedSourceAllowance {
+    operation: Arc<()>,
+    remaining: u64,
+    reservation: Option<Box<dyn ByteReservation>>,
+}
+
+#[cfg(feature = "kerberos")]
+impl VerifiedSourceAllowance {
+    pub fn check(&self, bytes: u64) -> Result<()> {
+        if bytes > self.remaining {
+            Err(Failure::Limit(LimitReason::SourceBytes))
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// The Storage Access Layer supplies the live original budget and per-call
 /// usage destination. Each read or write reports actual bytes before yielding.
 pub trait ProtocolBudget: Send + Sync {
@@ -131,6 +150,10 @@ pub struct Operation {
     cancellation: Cancellation,
     usage: OperationUsage,
     name_node_exchange: Option<NameNodeExchange>,
+    #[cfg(feature = "kerberos")]
+    data_node_protection: Option<crate::DataNodeProtection>,
+    #[cfg(feature = "kerberos")]
+    verified_source_owner: Option<Arc<()>>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
 }
@@ -174,6 +197,10 @@ impl Operation {
             cancellation,
             usage: OperationUsage::default(),
             name_node_exchange: None,
+            #[cfg(feature = "kerberos")]
+            data_node_protection: None,
+            #[cfg(feature = "kerberos")]
+            verified_source_owner: None,
             request_deadline: None,
             request_attempts_left: 0,
         }
@@ -290,6 +317,62 @@ impl Operation {
     pub fn check_wire_bytes(&self, bytes: usize) -> Result<()> {
         drop(self.reserve(ProtocolBytes::Wire, bytes as u64)?);
         Ok(())
+    }
+
+    /// Reserve an aligned segment before its protected records can read ahead.
+    #[cfg(feature = "kerberos")]
+    pub fn reserve_verified_source(&mut self, bytes: u64) -> Result<VerifiedSourceAllowance> {
+        self.checkpoint_request()?;
+        let reservation = self.reserve(ProtocolBytes::Source, bytes)?;
+        let operation = self
+            .verified_source_owner
+            .get_or_insert_with(|| Arc::new(()));
+        Ok(VerifiedSourceAllowance {
+            operation: Arc::clone(operation),
+            remaining: bytes,
+            reservation,
+        })
+    }
+
+    /// Consume the source portion of a verified record within its segment.
+    #[cfg(feature = "kerberos")]
+    pub fn consume_verified_source(
+        &mut self,
+        allowance: &mut VerifiedSourceAllowance,
+        bytes: u64,
+    ) -> Result<()> {
+        self.checkpoint_request()?;
+        if !self
+            .verified_source_owner
+            .as_ref()
+            .is_some_and(|operation| Arc::ptr_eq(operation, &allowance.operation))
+        {
+            return Err(Failure::InvalidRequest);
+        }
+        allowance.check(bytes)?;
+        if matches!(self.budget, Budget::Standalone(_)) {
+            self.check_source_bytes(bytes)?;
+        }
+        if let Some(reservation) = &mut allowance.reservation {
+            reservation.consumed(bytes)?;
+        }
+        allowance.remaining -= bytes;
+        self.usage.source_bytes += bytes;
+        Ok(())
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub fn data_node_protection(&self) -> Option<crate::DataNodeProtection> {
+        self.data_node_protection
+    }
+
+    /// Preserve the weakest observed DataNode protection across this range.
+    #[cfg(feature = "kerberos")]
+    pub fn observe_data_node_protection(&mut self, observed: crate::DataNodeProtection) {
+        self.data_node_protection = Some(
+            self.data_node_protection
+                .map_or(observed, |current| current.min(observed)),
+        );
     }
 
     fn reserve(&self, kind: ProtocolBytes, bytes: u64) -> Result<Option<Box<dyn ByteReservation>>> {
@@ -540,6 +623,38 @@ async fn wait_live<T>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "kerberos")]
+    #[test]
+    fn source_allowance_cannot_charge_another_call_with_the_same_scope() {
+        use super::*;
+
+        let scope = OperationScope::default();
+        let limits = OperationLimits {
+            deadline: Instant::now() + Duration::from_secs(5),
+            logical_requests: 1,
+            physical_attempts: 1,
+            source_bytes: 16,
+            wire_bytes: 256,
+        };
+        let mut first = Operation::with_budget(
+            scope.clone(),
+            Budget::Standalone(limits),
+            Cancellation::default(),
+        );
+        let mut second =
+            Operation::with_budget(scope, Budget::Standalone(limits), Cancellation::default());
+        first.begin_logical_request().unwrap();
+        second.begin_logical_request().unwrap();
+        let mut original = first.reserve_verified_source(16).unwrap();
+        let _other = second.reserve_verified_source(16).unwrap();
+        assert_eq!(
+            second.consume_verified_source(&mut original, 8),
+            Err(Failure::InvalidRequest)
+        );
+        assert_eq!(second.usage().source_bytes, 0);
+        first.consume_verified_source(&mut original, 8).unwrap();
+        assert_eq!(first.usage().source_bytes, 8);
+    }
     use super::*;
     use tokio::net::TcpListener;
 

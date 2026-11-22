@@ -15,6 +15,15 @@ interfaces are still experimental.
 - Use the armed Delta development Worker limits for CDF model and validation
   scratch, with the original encoded-owner payment and reply gate.
 
+- Implement bounded stock HDFS DataNode block-token authentication, integrity
+  and 3DES privacy in the opt-in transfer client.
+
+- Add stock Hadoop fixture profiles for secure DataNode block tokens, AES/CTR,
+  and transfer encryption keys, verified against the fixed Parquet oracle.
+
+- Keep HDFS projection batches within Browser capacity when stock Hadoop
+  returns a full NameNode listing page.
+
 - Measure HDFS Browser first-window and paging behavior against stock Hadoop
   directories with 10,000, 100,000, and 1,000,000 entries.
 

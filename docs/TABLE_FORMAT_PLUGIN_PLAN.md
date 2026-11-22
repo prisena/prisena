@@ -33,8 +33,10 @@ The candidate was rebuilt byte-identically after integration at
 `27c25e905918df25dfc9bee37b04fb2e072e7d6e`. The first comparison used
 the same lockfile, named Delta memory-ceiling selection and Release flags
 for both Workers. The final integration adds a Host-only HDFS test dependency.
-Both Workers use Build Identity `3f3b87f09d2bb980), Rust 1.98.1 and
-arm64 macOS 27.0.1 (26A434).
+Both Workers use Build Identity `3f3b87f09d2bb980`, Rust 1.98.1 and
+arm64 macOS 27.0.1 (26A434). The delivery merge adds HDFS NameNode and
+DataNode dependency edges and rebuilds the named Delta Worker to the same
+bytes.
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -42,6 +44,7 @@ arm64 macOS 27.0.1 (26A434).
 | Candidate Release Worker | `7f12a5690c66bd88e1fd84685b8ec6733f41093fa7f65e3dedcf82b97942ced1` |
 | Original paired lockfile | `beb1fe86111ba7de0cbcfde6a69e32213356a4ab59c9933634c59c750c4228dd` |
 | Integrated lockfile | `bf82916510ae9db8ec1243aeae307e4f1a04ce92b1999c828513814354f139bc` |
+| Delivery lockfile | `69efb3703073e709918123f50691ee84a16ed490e716c2b37cffadcf8271b093` |
 | Signed native Host at `777553c73ef3496596f9725cd3d9fdd795402dd5` | `10fcb3301b108cad985bd21a92ace0b52196b0f04ff0a6219d95d8aef9a9bd62` |
 | Its signed Release sidecar | `b0c655e6796895df6592acb41bd25b9a85d12996af069d3630af3dfffb6b4d77` |
 | 101-member fixture, Version 1 JSON log | `71263628db0fe43a3bceea4b19980079239e8e077b37bcbc247c5d5d63266e51` |

@@ -1,3 +1,4 @@
+import argparse
 import base64
 from contextlib import redirect_stdout
 import io
@@ -93,6 +94,64 @@ class KerberosFixtureTests(unittest.TestCase):
                 kdc = (conf / "kdc.conf").read_text()
                 for algorithm in kerberos.ALGORITHMS.values():
                     self.assertIn(algorithm + ":normal", kdc)
+
+    def test_data_profiles_publish_stock_protection_configuration(self):
+        self.assertEqual(tuple(kerberos.DATA_PROFILES), acceptance.DATA_PROFILES)
+        for profile, (qop, key_mode, aes) in kerberos.DATA_PROFILES.items():
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                conf = Path(directory) / "conf"
+                with patch.object(kerberos, "CONF", conf), patch.object(kerberos, "LOGS", Path(directory) / "logs"):
+                    kerberos.write_configuration(18020, 18088, "privacy", 20, 19866, profile)
+                props = {item.findtext("name"): item.findtext("value")
+                         for item in ET.parse(conf / "hdfs-site.xml").getroot()}
+                self.assertEqual(props["dfs.http.policy"], "HTTPS_ONLY")
+                self.assertEqual(props["dfs.data.transfer.protection"], qop)
+                self.assertEqual(props["dfs.datanode.kerberos.principal"], kerberos.DATA_SERVICE)
+                self.assertEqual(props["dfs.block.access.token.enable"], "true")
+                self.assertEqual(props["dfs.encrypt.data.transfer"], str(key_mode).lower())
+                self.assertEqual(props.get("dfs.encrypt.data.transfer.algorithm"), "3des" if key_mode else None)
+                self.assertEqual(props.get("dfs.encrypt.data.transfer.cipher.suites"), "AES/CTR/NoPadding" if aes else None)
+                self.assertNotIn("dfs.datanode.ignore.secure.ports.for.testing", props)
+
+    def test_secure_data_proof_requires_the_pinned_oracle_and_loopback(self):
+        docker = acceptance.Docker("docker", acceptance.KERBEROS_DATA)
+        ports = (18020, 18088, 19866)
+        state = {"Id": "secure-owned", "NetworkSettings": {"Ports": {
+            f"{port}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}] for port in ports
+        }}}
+        proof = {"authentication": "kerberos", "dataProfile": "token-aes",
+                 "nameNodePort": 18020, "kdcPort": 18088, "dataNodePort": 19866,
+                 "oracleSha256": acceptance.ORACLE_SHA}
+        with (
+            patch.object(acceptance, "require_running", return_value=state),
+            patch.object(docker, "fixture", return_value=proof),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(acceptance.verify(docker), proof)
+            state["NetworkSettings"]["Ports"]["19866/tcp"][0]["HostIp"] = "0.0.0.0"
+            with self.assertRaisesRegex(acceptance.FixtureError, "loopback"):
+                acceptance.verify(docker)
+            proof["oracleSha256"] = "different"
+            with self.assertRaisesRegex(acceptance.FixtureError, "oracle proof differs"):
+                acceptance.verify(docker)
+
+    def test_managed_run_refuses_any_mismatched_requested_protection(self):
+        docker = acceptance.Docker("docker", acceptance.KERBEROS_DATA)
+        args = argparse.Namespace(protection=None, enctype=None, data_protection="key-aes")
+        expected = {"protection": "privacy", "ticketEnctype": 20, "dataProfile": "key-aes"}
+        for key, wrong in (("protection", "authentication"), ("ticketEnctype", 18),
+                           ("dataProfile", "token-privacy")):
+            with (
+                self.subTest(field=key),
+                patch.object(acceptance, "up", return_value="secure-owned") as up,
+                patch.object(acceptance, "verify", return_value={**expected, key: wrong}),
+                patch.object(acceptance, "tests") as tests,
+                patch.object(acceptance, "down", return_value=0) as down,
+            ):
+                with self.assertRaisesRegex(acceptance.FixtureError, "requested settings"):
+                    acceptance.run_all(docker, args)
+                tests.assert_not_called()
+                down.assert_called_once_with(docker, up.call_args.args[2], "secure-owned")
 
 
 if __name__ == "__main__":

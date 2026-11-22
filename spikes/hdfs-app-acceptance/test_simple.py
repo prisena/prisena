@@ -33,7 +33,7 @@ class FixtureTests(unittest.TestCase):
         invoked.assert_called_once_with("container", "inspect", acceptance.NAME, checked=False)
 
     def test_run_removes_its_own_container_when_tests_fail(self):
-        docker = object()
+        docker = acceptance.Docker("docker")
         failure = subprocess.CalledProcessError(1, ["cargo", "test"])
         with patch.object(acceptance, "up", return_value="our-container") as up, patch.object(acceptance, "verify", return_value={}), \
                 patch.object(acceptance, "tests", side_effect=failure), patch.object(acceptance, "down", return_value=0) as down:

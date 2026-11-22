@@ -7,6 +7,7 @@ use krb5::{
 use prisena_hdfs_contract::MinimumProtectionV2;
 use tokio::net::TcpStream;
 use tokio::time::Instant;
+use zeroize::Zeroizing;
 
 use super::{SaslFailure, SaslLayer, select_kerberos_offer, select_layer};
 use crate::{
@@ -143,7 +144,7 @@ pub(crate) async fn read_rpc(
         return parse_response(frame, 0, client, call);
     };
     let maximum = limits.receive_token + APPLICATION_FRAME_OVERHEAD;
-    let mut plaintext = Vec::new();
+    let mut plaintext = Zeroizing::new(Vec::new());
     loop {
         checkpoint(layer)?;
         let frame = read_frame(operation, stream, maximum).await?;
@@ -157,16 +158,19 @@ pub(crate) async fn read_rpc(
     }
 }
 
-fn append_reply_fragment(plaintext: &mut Vec<u8>, fragment: &[u8]) -> Result<bool> {
+fn append_reply_fragment(plaintext: &mut Zeroizing<Vec<u8>>, fragment: &[u8]) -> Result<bool> {
     let size = plaintext.len() + fragment.len();
     if size > MAX_FRAMED_REPLY {
         return Err(Failure::Limit(LimitReason::ProtocolInput));
     }
     if size > plaintext.capacity() {
         let capacity = (2 * plaintext.capacity()).max(size).min(MAX_FRAMED_REPLY);
-        plaintext
-            .try_reserve_exact(capacity - plaintext.len())
+        let mut grown = Zeroizing::new(Vec::new());
+        grown
+            .try_reserve_exact(capacity)
             .map_err(|_| Failure::Allocation)?;
+        grown.extend_from_slice(plaintext);
+        *plaintext = grown;
     }
     plaintext.extend_from_slice(fragment);
     let Some(prefix) = plaintext.first_chunk::<4>() else {
@@ -274,7 +278,7 @@ mod tests {
 
     #[test]
     fn reassembles_one_rpc_across_a_split_prefix_and_protected_records() {
-        let mut reply = Vec::new();
+        let mut reply = Zeroizing::new(Vec::new());
         assert_eq!(append_reply_fragment(&mut reply, &[0, 0]), Ok(false));
         assert_eq!(append_reply_fragment(&mut reply, &[0, 3, b'a']), Ok(false));
         assert_eq!(append_reply_fragment(&mut reply, b"bc"), Ok(true));
@@ -285,11 +289,14 @@ mod tests {
     fn refuses_oversized_and_trailing_application_frames() {
         let oversized = (proto::MAX_LOGICAL as u32 + 1).to_be_bytes();
         assert_eq!(
-            append_reply_fragment(&mut Vec::new(), &oversized),
+            append_reply_fragment(&mut Zeroizing::new(Vec::new()), &oversized),
             Err(Failure::Limit(LimitReason::ProtocolInput))
         );
         assert_eq!(
-            append_reply_fragment(&mut Vec::new(), &[0, 0, 0, 2, b'a', b'b', b'c']),
+            append_reply_fragment(
+                &mut Zeroizing::new(Vec::new()),
+                &[0, 0, 0, 2, b'a', b'b', b'c'],
+            ),
             Err(Failure::Protocol)
         );
     }

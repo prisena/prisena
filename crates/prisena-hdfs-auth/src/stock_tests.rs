@@ -562,7 +562,10 @@ fn assert_sasl_layers(
         assert_eq!(verified.seq, send + 1);
         assert_eq!(verified.message, sent);
         assert_eq!(reply.len(), limits.receive_token);
-        assert_eq!(layer.unwrap(&reply, now).unwrap(), received);
+        assert_eq!(
+            layer.unwrap(&reply, now).unwrap().as_slice(),
+            received.as_slice()
+        );
         if protection == NameNodeProtection::Integrity {
             let mut oversized = reply;
             oversized.push(0);
