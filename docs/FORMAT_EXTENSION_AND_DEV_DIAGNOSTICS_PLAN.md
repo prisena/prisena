@@ -85,7 +85,7 @@ next branch from updated `main`.
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | [Generated inventory and drift gate](#o6-failure-code-inventory) and [default product copy](#o6-default-product-failure-copy) |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Measurements recorded. [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) accepted by the owner on 2026-11-22 for the Delta development trial. |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | [Verified epoch hard limit and footprint supervision](#m1-delta-development-worker-memory-ceiling) in the explicit Delta development selection |
-| M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
+| M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | [Verified cooperative refusal and Session recovery](#m2-cooperative-worker-memory-checkpoints) |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
 | M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
 | K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Catalog, evidence routes and documentation gate](#k1-format-guides-and-documentation-checks) |
@@ -1541,6 +1541,41 @@ graph checks passed on both macOS targets, all 114 wire schemas match their
 generated outputs, and the failure-cause ledger has zero legacy sites.
 The 40-selection Worker gate passed 6,303 tests across 73 executions and
 all-target Clippy with warnings denied.
+
+### M2 cooperative Worker memory checkpoints
+
+The paired checks at `ef455a99e086dddd5bbb2867e7744dd0f98c0616` used
+Build Identity `3f3b87f09d2bb980` on arm64 macOS 27.0.1 (26A434).
+The Release Workers were built from `c5507e8b81f89e7081213993584fb2bffffe6238`.
+The later revision supplies the paired test fixture and authoring edits.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Release `delta-memory-ceiling-development` Worker | `42ec67dee88cfb08d2149e0e760740229c71a4ad3ca6aaa99cb3f3329ef253bd` |
+| Release `delta-development` Worker | `363d5bf9caa03cad530a84ae47fb631f9e82005e8a89ba2f13e792eab6fe6adc` |
+| Ad hoc signed native App Host, dev profile | `ddc6c736b283f9de8935f95647ac28e8c535392feea8a84921e1f7051a51d0be` |
+| App's ad hoc signed Release pilot Worker | `f1c72f97cb87a077387a42af4643dd5936e40893729bbe0be98567719af368de` |
+
+Five confined runs each refused a gradually growing Query at its work
+checkpoint. With another Query holding the threshold, the retained CDF
+projection and Preview each returned `operationMemoryLimit (rust-requests)`
+at their own checkpoints. The same Session then delivered the original
+CDF bytes and the ordinary 601-row Query. The C footprint and sudden
+Rust allocation probes continued to retire their epochs with
+`workerMemoryLimit`. The unconfigured pilot and 13 existing ordinary
+Delta confined checks passed.
+
+The signed App showed the cooperative failure in Failure details and
+logged it under the same ready epoch, with a 48.7 MiB reported Rust peak.
+The next Query returned 601 from the same open Session. The unconfigured
+performance comparison reused M1's paired workloads and measured a maximum
+median increase of 0.63% CPU and 1.16% elapsed time.
+[Native smoke steps](LOCAL_ACCEPTANCE.md#delta-development-worker-memory-ceiling)
+
+Runtime and allocator tests, 201 SDK tests and 2,577 Bun tests passed.
+The 40-selection Worker gate passed 6,303 tests across 73 executions
+and warnings-denied all-target Clippy. The Host graph, wire, generated
+registration and failure-code and cause checks also passed.
 
 ## Verification and risks
 
