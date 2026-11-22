@@ -19,7 +19,8 @@ use datafusion::arrow::buffer::Buffer;
 use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::arrow::ipc::{Buffer as IpcBuffer, FieldNode, writer::EncodedData};
 use datafusion::arrow::record_batch::RecordBatch;
-use prisena_format_worker_runtime::AdapterFailure;
+use datafusion::execution::TaskContext;
+use prisena_format_worker_runtime::{AdapterFailure, LiveReadResultReceiver, LiveReadResultWriter};
 use prisena_model::document::{
     DOCUMENT_ROWS_SCHEMA_V1, DocumentRowsColumn, MAX_LABEL_BYTES, MAX_ROWS_NOTES, MAX_TEXT_BYTES,
     MAX_WARNINGS,
@@ -28,7 +29,10 @@ use prisena_model::document::{
 use crate::document_support::{
     ROWS_CELL_CHARACTERS, RowsWindow, encode_rows_frame_from_iter_to_writer,
 };
-use crate::query_funding::{FundingError, QueryWorkingOwner, working_control_bytes};
+use crate::query_funding::{
+    FundingError, QueryEncodingScope, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
+    working_control_bytes,
+};
 use crate::rows_annotation_funding;
 
 /// The shared first profile's maximum flat columns. This is an admission
@@ -463,6 +467,68 @@ fn typed_batch(batch: &RecordBatch, schema: &Schema) -> bool {
             _ => false,
         })
 }
+
+/// Closed flat Rows encoder for an actual LocalLiveRead. Its scratch values
+/// die inside `write`; source aliases and the fixed writer keep their own
+/// original permissions and payments.
+pub struct LocalFlatRowsFrame<'a> {
+    schema: SchemaRef,
+    window: RowsWindow<'a>,
+    work: Option<(QueryWorkingOwner, FlatRowsFrameQuote)>,
+}
+
+impl<'a> LocalFlatRowsFrame<'a> {
+    /// Prepare an ADR-0296 qualified operation before stream construction.
+    /// Admission uses the exact flat quote in either mode. An epoch with an
+    /// unset ceiling must also admit the original W for encoder scratch.
+    pub fn prepare(
+        receiver: &LiveReadResultReceiver,
+        schema: SchemaRef,
+        window: RowsWindow<'a>,
+        planning: &QueryPlanningOwner,
+        task: &Arc<TaskContext>,
+        refuse: impl Fn(&'static str) -> AdapterFailure,
+    ) -> Result<Self, AdapterFailure> {
+        let quote =
+            flat_rows_frame_quote(&schema, &window).map_err(|_| refuse("encoding-quote"))?;
+        let work = if receiver.worker_memory_ceiling_active() {
+            None
+        } else {
+            let mut scope = QueryEncodingScope::bind(planning, task, quote.working_bytes())
+                .map_err(|_| refuse("encoding-scope"))?;
+            let work = scope
+                .enter(planning, task)
+                .map_err(|_| refuse("encoding-working"))?;
+            Some((work, quote))
+        };
+        Ok(Self {
+            schema,
+            window,
+            work,
+        })
+    }
+
+    pub fn write(
+        self,
+        batches: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+        payload_limit_bytes: u64,
+        writer: &mut LiveReadResultWriter,
+    ) -> Result<(), AdapterFailure> {
+        let _payment = self
+            .work
+            .as_ref()
+            .map(|(work, quote)| reserve_scratch(work, *quote))
+            .transpose()?;
+        encode_checked(
+            self.schema,
+            batches,
+            self.window,
+            payload_limit_bytes,
+            writer,
+        )
+    }
+}
+
 /// Reserve the entire source invoice BEFORE asking the iterator for a batch,
 /// then call the ONE existing direct encoder. Its temporary retainer, models,
 /// truncation buffers, measurements, FlatBuffers and final IPC scratch drop
@@ -486,10 +552,27 @@ pub fn encode_rows_frame_with_source_funding(
         AdapterFailure::new("unsupported", "rows-encoding-profile")
             .with_static_developer_detail(error.message())
     })?;
-    let _payment = work.reserve(quote.scratch_bytes()).map_err(|error| {
+    let _payment = reserve_scratch(work, quote)?;
+    encode_checked(schema, batches, window, payload_limit_bytes, writer)
+}
+
+fn reserve_scratch(
+    work: &QueryWorkingOwner,
+    quote: FlatRowsFrameQuote,
+) -> Result<WorkingLease, AdapterFailure> {
+    work.reserve(quote.scratch_bytes()).map_err(|error| {
         AdapterFailure::new("resourceLimit", "rows-encoding")
             .with_static_developer_detail(error.message())
-    })?;
+    })
+}
+
+fn encode_checked(
+    schema: SchemaRef,
+    batches: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+    window: RowsWindow<'_>,
+    payload_limit_bytes: u64,
+    writer: &mut impl std::io::Write,
+) -> Result<(), AdapterFailure> {
     let checked = batches.map(|batch| {
         let batch = batch?;
         if !typed_batch(&batch, &schema) {

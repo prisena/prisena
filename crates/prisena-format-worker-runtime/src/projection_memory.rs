@@ -38,6 +38,15 @@ impl fmt::Display for PayloadMemoryError {
 }
 impl std::error::Error for PayloadMemoryError {}
 
+fn worker_memory_ceiling_active() -> bool {
+    #[cfg(feature = "worker-memory-ceiling")]
+    {
+        prisena_worker_diagnostics::worker_memory::allocator::active()
+    }
+    #[cfg(not(feature = "worker-memory-ceiling"))]
+    false
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PayloadMemoryUsage {
     pub reserved: u64,
@@ -443,12 +452,7 @@ impl RetainedProjectionContext {
     }
     /// Whether this callback runs in an epoch with the admitted allocator ceiling.
     pub fn worker_memory_ceiling_active(&self) -> bool {
-        #[cfg(feature = "worker-memory-ceiling")]
-        {
-            prisena_worker_diagnostics::worker_memory::allocator::active()
-        }
-        #[cfg(not(feature = "worker-memory-ceiling"))]
-        false
+        worker_memory_ceiling_active()
     }
     pub fn reserve(&self, bytes: u64) -> Result<RetainedProjectionPermit, PayloadMemoryError> {
         self.operation
