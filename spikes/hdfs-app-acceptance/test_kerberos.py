@@ -12,6 +12,17 @@ from container import kerberos
 
 
 class KerberosFixtureTests(unittest.TestCase):
+    def test_database_setup_timeout_does_not_report_credentials(self):
+        secret = "disposable-test-secret"
+        timeout = subprocess.TimeoutExpired(["kdb5_util", "-P", secret], 60)
+        with patch.object(kerberos.secrets, "token_hex", return_value=secret), \
+                patch.object(kerberos.subprocess, "run", side_effect=timeout) as attempted:
+            with self.assertRaisesRegex(kerberos.FixtureError, "^kdb5_util timed out$") as caught:
+                kerberos.create_principals(20)
+        self.assertNotIn(secret, str(caught.exception))
+        self.assertNotIn(secret, attempted.call_args.args[0])
+        self.assertEqual(attempted.call_args.kwargs["input"], (secret.encode("ascii") + b"\n") * 2)
+
     def test_kerberos_profile_rejects_the_simple_container(self):
         docker = acceptance.Docker("docker", acceptance.KERBEROS)
         state = {"Name": "/" + acceptance.NAME, "Image": acceptance.IMAGE,

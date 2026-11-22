@@ -91,7 +91,9 @@ def check_ports(nn_port, service_port):
     for number in (nn_port, service_port):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             try:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind(("127.0.0.1", number))
+                listener.listen(1)
             except OSError as error:
                 raise FixtureError(f"loopback port {number} is unavailable: {error.strerror}") from error
 

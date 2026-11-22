@@ -115,16 +115,24 @@ def environment():
     return env
 
 
-def run(*command, env=None):
-    result = subprocess.run(command, env=environment() if env is None else env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+def run(*command, env=None, input_data=None):
+    name = Path(command[0]).name
+    try:
+        result = subprocess.run(command, env=environment() if env is None else env,
+            stdin=subprocess.DEVNULL if input_data is None else None, input=input_data,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise FixtureError(f"{name} timed out") from None
     if result.returncode:
-        raise FixtureError(f"{Path(command[0]).name} failed: {result.stderr.decode('utf-8', 'replace')[-600:]}")
+        if input_data is not None:
+            raise FixtureError(f"{name} failed while creating the fixture database")
+        raise FixtureError(f"{name} failed: {result.stderr.decode('utf-8', 'replace')[-600:]}")
     return result.stdout
 
 
 def create_principals(enctype):
-    run("/usr/sbin/kdb5_util", "-r", REALM, "create", "-s", "-P", secrets.token_hex(24))
+    password = secrets.token_hex(24).encode("ascii")
+    run("/usr/sbin/kdb5_util", "-r", REALM, "create", "-s", input_data=(password + b"\n") * 2)
     algorithm = ALGORITHMS[enctype]
     for principal, keytab in ((CLIENT, CLIENT_KEYTAB), (SERVICE, SERVER_KEYTAB), (SPNEGO, SERVER_KEYTAB)):
         run("/usr/sbin/kadmin.local", "-r", REALM, "-q", f"addprinc -randkey +requires_preauth -e {algorithm}:normal {principal}")
