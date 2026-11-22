@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable protected stock Kerberos HDFS Open, Preview and SQL from native
+  Explorer. Show observed DataNode protection and cipher for file reads.
+
 - Carry stock Kerberos HDFS reads and their observed DataNode protection
   through the Host Range Channel. Verify paired Parquet reads in a confined Worker.
 

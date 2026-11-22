@@ -145,7 +145,7 @@ fn keytab_request(revision: u64, mutation: Value) -> ConnectionMutationRequest {
 
 #[cfg(feature = "hdfs-kerberos")]
 #[test]
-fn kerberos_mount_advertises_metadata_without_file_open() {
+fn kerberos_mount_advertises_protected_file_open() {
     use crate::workspace_root::{
         HdfsWorkspaceMount, RemoteRootFileOpen, RemoteRootTransport, SelectedWorkspaceRegistry,
     };
@@ -176,7 +176,7 @@ fn kerberos_mount_advertises_metadata_without_file_open() {
         .unwrap();
     let facts = summary.remote.unwrap();
     assert_eq!(facts.transport, RemoteRootTransport::HdfsKerberos);
-    assert_eq!(facts.file_open, RemoteRootFileOpen::None);
+    assert_eq!(facts.file_open, RemoteRootFileOpen::Direct);
     assert_eq!(
         facts.connection_revision,
         created.registry.connections[0].connection_revision

@@ -1,7 +1,7 @@
 # Format Worker adapter and resources
 
 > The default catalog reads local filesystem sources. The opt-in development
-> catalog serves SIMPLE HDFS Parquet through the Host Range Channel.
+> catalog serves stock HDFS Parquet through the Host Range Channel.
 > Earlier S3 and Reader records describe the paused branch.
 > [Remote range sources](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
 

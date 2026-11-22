@@ -184,7 +184,7 @@ async fn stock_fixture_kerberos_browser_checks_reuses_and_locks_the_bound_sessio
     source.examine_public_bytes(&serde_json::to_vec(&summary).unwrap());
     let remote = summary.remote.unwrap();
     assert_eq!(remote.transport, RemoteRootTransport::HdfsKerberos);
-    assert_eq!(remote.file_open, RemoteRootFileOpen::None);
+    assert_eq!(remote.file_open, RemoteRootFileOpen::Direct);
 
     let checked = mount
         .connection

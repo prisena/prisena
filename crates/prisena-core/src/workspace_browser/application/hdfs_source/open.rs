@@ -8,7 +8,7 @@ use crate::{
     workspace_root::SelectedWorkspaceRegistry,
 };
 use prisena_hdfs_contract::HdfsAbsolutePath;
-use prisena_storage_access::{LimitAxis, StorageFailure, hdfs::HdfsBackend};
+use prisena_storage_access::{LimitAxis, StorageFailure};
 
 impl BrowserOpenSource {
     pub(crate) fn hdfs_range_selection(
@@ -22,7 +22,7 @@ impl BrowserOpenSource {
         if entry.binding.as_ref().map(storage_key).as_ref() != Some(&mount.connection.key) {
             return Err(range_error(StorageFailure::Revoked));
         }
-        if mount.connection.uses_kerberos() {
+        if mount.connection.uses_kerberos() && !cfg!(feature = "hdfs-kerberos") {
             return Err(range_error(StorageFailure::UnsupportedDataProtection));
         }
         let unsupported = || range_error(StorageFailure::PermissionDenied);
@@ -53,8 +53,7 @@ impl BrowserOpenSource {
         Ok(RemoteRangeSelection {
             session_key: mount.connection.key.clone(),
             resolve_session: Box::new(move |storage, key| {
-                let backend = HdfsBackend::new(&configuration)?;
-                storage.session(key.clone(), || backend)
+                storage.hdfs_metadata_session(key.clone(), &configuration)
             }),
             locator: remote_locator(&path).map_err(|_| unsupported())?,
             picked_file,

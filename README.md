@@ -195,13 +195,14 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 
 The Explorer uses the bounded Storage Browser for directories selected through
 the macOS filesystem picker. The opt-in `loopback-development.json` selection
-also supports SIMPLE HDFS with one NameNode and unprotected transfer. Add a
+also supports single-NameNode SIMPLE and Kerberos HDFS, including stock
+protected DataNode transfer. Add a
 Connection and mounted path, check and browse the directory, then use **Open**
 or **Open As** on an ordinary replicated Parquet file. It supports Preview,
 Page detail, Page bytes and single-file read-only SQL. The automated fixture
 uses stock Hadoop 3.5.0. Paired native acceptance is tracked in the run-sheet.
 [HDFS Connections](docs/HDFS_CONNECTIONS.md) ·
-[Native run-sheet](docs/LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)
+[Native run-sheets](docs/LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance)
 
 ## Current limitations
 
@@ -210,8 +211,8 @@ uses stock Hadoop 3.5.0. Paired native acceptance is tracked in the run-sheet.
 - Parquet is the only default format. CSV is a development format without
   recorded native UI acceptance; the other formats removed under ADR-0155 are
   not on the current roadmap.
-- The default build uses local files and directories. Kerberos, protected
-  HDFS transfer and HA, other remote protocols and remote table formats are
+- The default build uses local files and directories. HDFS HA, other remote
+  protocols and remote table formats are
   deferred. [Remote reading scope](docs/HDFS_REMOTE_READING.md#reading-scope)
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's

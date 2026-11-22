@@ -37,9 +37,9 @@ the operation reports the observed protection and withholds the range.
 The operation exposes the protection common to the completed calls.
 The managed fixture covers the six ordinary token, AES/CTR and transfer-key
 modes through the Host and a confined Parquet Worker. The native Explorer
-activation and acceptance are tracked by the next work package.
+uses the same protected Host read path.
 [#1193](https://github.com/prisena/prisena/issues/1193) ·
-[#1194](https://github.com/prisena/prisena/issues/1194)
+[Native acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance)
 
 ## Open an observed HDFS file
 
@@ -93,9 +93,8 @@ connections.
 
 | Status | Scope |
 | --- | --- |
-| Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE with unprotected transfer. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
-| Implemented in the Host and confined test harness | Kerberos stock transfer for replicated Parquet through Storage Access and the Range Channel, including SASL and AES/CTR. |
-| Decided for later stages | Native Kerberos file activation and acceptance, HA and multi-node qualification. Remote table access will have its own design. |
+| Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE or stock Kerberos with its selected DataNode protection, including SASL and AES/CTR. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
+| Decided for later stages | HA and multi-node qualification. Remote table access will have its own design. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
 The automated stock Hadoop 3.5.0 fixture compares the remote and local Parquet

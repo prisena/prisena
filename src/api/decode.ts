@@ -1,6 +1,7 @@
 import type { WorkspaceRootSummary } from "../generated/wire/types";
 import { validateWorkspaceRootSummary } from "../generated/wire/validators";
 import { BUILD_REMOTE_SOURCES } from "../buildSelection";
+import { isStockHdfsTransport } from "../workbench/sourceAccessPresentation";
 import { validateWire } from "./wire";
 
 export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
@@ -8,7 +9,7 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   if (root.kind === "localDirectory" && root.remote === undefined) return root;
   if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory" && root.remote) {
     const { transport, fileOpen } = root.remote;
-    if ((transport === "hdfsSimple" && fileOpen.kind === "direct")
+    if ((isStockHdfsTransport(transport) && fileOpen.kind === "direct")
       || (transport === "hdfsKerberos" && fileOpen.kind === "none")) return root;
   }
   throw new Error("Workspace Root has an unavailable source");

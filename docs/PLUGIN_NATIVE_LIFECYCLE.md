@@ -1,7 +1,7 @@
 # Format Worker native lifecycle
 
 > The default catalog reads local filesystem sources. The opt-in development
-> catalog serves SIMPLE HDFS Parquet through the Host Range Channel.
+> catalog serves stock HDFS Parquet through the Host Range Channel.
 > Earlier S3 and Reader records describe the paused branch.
 > [Remote range sources](#remote-range-sources)
 
@@ -727,7 +727,7 @@ readiness and supply. The Worker owns its endpoint for each reading Job and
 retains the observed facts with its Open Session. The Host's range service
 uses the Storage Access Layer, and Core checks the witness before publishing.
 The v12 declaration, SDK and Parquet backing support loopback and stock
-SIMPLE HDFS in the remote development selection. The contract comes from
+SIMPLE and Kerberos HDFS in the remote development selection. The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).
@@ -1020,6 +1020,12 @@ without a Worker observation. A diagnostic has a closed `stage` (`planning`, `ex
 `projection`), `message` and `truncated`. Its message is at most 2 KiB of UTF-8;
 truncation ends at a character boundary. Controls other than tab, CR and LF
 refuse detail. Omitted detail and present detail cannot coexist.
+
+A native HDFS minimum-protection refusal can carry the Host's observed link
+categories and supported DataNode cipher. ADR-0297 item 6 supplies this
+public evidence through the bounded ADR-0164 diagnostic. The Host formats
+the fixed protection and cipher values from its original Storage operation.
+[HDFS protection boundary](ARCHITECTURE.md#storage-access-layer)
 
 The failure-code inventory records codes, statically readable subjects,
 producer crates and constructor categories. Its separate unresolved list

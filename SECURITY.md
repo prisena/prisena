@@ -161,6 +161,9 @@ minimum admits the 3DES and AES/CTR privacy modes.
 The privileged-port rule follows the NameNode's advertised port for a
 DataNode, including a configured mapping. Each connection uses its mapped,
 allowed endpoint and a plaintext transfer must meet the Connection minimum.
+The development app reports observed link categories and their cipher when
+minimum protection refuses a file read. That diagnostic uses only the
+bounded protection and cipher values.
 [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) ·
 [Protocol dependency approval](https://github.com/prisena/prisena/issues/1093#issuecomment-7073914761) ·
 [Historical HDFS security policy](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary)

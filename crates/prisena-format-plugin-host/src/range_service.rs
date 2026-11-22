@@ -5,13 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use prisena_format_plugin_contract::OperationFailureV1;
 use prisena_format_plugin_contract::range_channel::{
     Failure, FailureCode, HEADER_BYTES, Header, Kind, LimitAxis, MAX_UNANSWERED_READS, Request,
 };
+use prisena_format_plugin_contract::{
+    OperationDiagnosticV1, OperationFailureStage, OperationFailureV1,
+};
 use prisena_storage_access::{
-    BoundFile, LimitAxis as StorageLimit, RangeReply, ReadRangeRequest, RequestScope,
-    StorageAccess, StorageError, StorageFailure,
+    BoundFile, DataNodeCipher, LimitAxis as StorageLimit, NegotiatedProtection, Protection,
+    RangeReply, ReadRangeRequest, RequestScope, StorageAccess, StorageError, StorageFailure,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, watch};
@@ -469,6 +471,39 @@ pub fn range_job_failure(reason: &StorageFailure) -> OperationFailureV1 {
     OperationFailureV1 {
         code: code.into(),
         subject: subject.into(),
+        diagnostic: match reason {
+            ProtectionInsufficient(Some(facts)) => protection_diagnostic(facts),
+            _ => None,
+        },
         ..Default::default()
     }
+}
+
+fn protection_diagnostic(facts: &NegotiatedProtection) -> Option<OperationDiagnosticV1> {
+    fn label(protection: Protection) -> &'static str {
+        match protection {
+            Protection::None => "unprotected",
+            Protection::Authentication => "authentication",
+            Protection::Integrity => "integrity",
+            Protection::Privacy => "privacy",
+        }
+    }
+
+    // Report only the bounded link categories and supported ciphers.
+    let mut message = format!(
+        "Observed NameNode protection was {}.",
+        label(facts.name_node)
+    );
+    if let Some(data_node) = facts.data_node {
+        let cipher = match facts.data_node_cipher {
+            Some(DataNodeCipher::TripleDes) => " with 3DES",
+            Some(DataNodeCipher::AesCtr) => " with AES/CTR",
+            None => "",
+        };
+        message.push_str(&format!(
+            "\nObserved DataNode protection was {}{cipher}.",
+            label(data_node)
+        ));
+    }
+    OperationDiagnosticV1::public_message(OperationFailureStage::Execution, &message)
 }

@@ -40,7 +40,8 @@ Deletion revokes the Connection's sessions. The Check path and
 protection outcomes are documented in [HDFS Connections](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
 An explicit HDFS refresh checks current Storage Access admission. A successful
 Connection Check can therefore recover an existing `Unauthorized` lease.
-Kerberos Roots publish their own transport and a metadata-only file profile.
+Kerberos Roots publish their own transport and direct Parquet file Open
+when the development selection enables protected reads.
 
 ### Observation contract and earlier implementations
 

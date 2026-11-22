@@ -170,10 +170,16 @@ impl HdfsWorkspaceMount {
     }
 
     fn summary(&self, root_id: String) -> WorkspaceRootSummary {
-        let (transport, file_open) = if self.connection.uses_kerberos() {
-            (RemoteRootTransport::HdfsKerberos, RemoteRootFileOpen::None)
+        let kerberos = self.connection.uses_kerberos();
+        let transport = if kerberos {
+            RemoteRootTransport::HdfsKerberos
         } else {
-            (RemoteRootTransport::HdfsSimple, RemoteRootFileOpen::Direct)
+            RemoteRootTransport::HdfsSimple
+        };
+        let file_open = if kerberos && !cfg!(feature = "hdfs-kerberos") {
+            RemoteRootFileOpen::None
+        } else {
+            RemoteRootFileOpen::Direct
         };
         WorkspaceRootSummary {
             kind: WorkspaceRootKind::RemoteDirectory,

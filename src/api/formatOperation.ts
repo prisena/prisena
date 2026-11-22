@@ -177,11 +177,12 @@ export type FormatJobChannelFactory = () => FormatJobChannel;
 /** The native factory: one Tauri IPC Channel per dispatch. */
 export const tauriJobChannel: FormatJobChannelFactory = () => new Channel<unknown>();
 
-const RESOURCE_FAILURE_MESSAGES = new Map<string, string>([
+const PUBLIC_FAILURE_MESSAGES = new Map<string, string>([
   ["queryExecutionBudgetExceeded", en["operationFailure.queryExecutionBudgetExceeded"]],
   ["queryResourcePolicyDraining", en["operationFailure.queryResourcePolicyDraining"]],
   ["queryMemoryOvercommitted", en["operationFailure.queryMemoryOvercommitted"]],
   ["queryMemoryExhausted", en["operationFailure.queryMemoryExhausted"]],
+  ["sourceProtectionInsufficient", en["operationFailure.sourceProtectionInsufficient"]],
 ]);
 
 /** A Job that ended without a claimable result, named by the fixed code the Host pushed. */
@@ -205,7 +206,7 @@ export class FormatJobFailure extends Error {
       "origin" | "developerDetail" | "developerDetailOmitted" | "worker"> = {}) {
     const summary = state === "canceled" ? "The Worker Job was canceled"
       : code === null ? "The Worker Job failed"
-      : RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`;
+      : PUBLIC_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`;
     super(state === "canceled" || code === null ? summary : failureMessage(summary, diagnostic, detailOmitted));
     this.summary = summary;
     this.name = "FormatJobFailure";
@@ -267,7 +268,7 @@ function decodeHostError(text: string) {
 }
 
 export function formatFailureIdentity(code: string, subject: string | null): string {
-  return RESOURCE_FAILURE_MESSAGES.get(code) ?? (subject === null ? code : `${code} (${subject})`);
+  return PUBLIC_FAILURE_MESSAGES.get(code) ?? (subject === null ? code : `${code} (${subject})`);
 }
 
 /**
