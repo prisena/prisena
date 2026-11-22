@@ -68,6 +68,24 @@ counter in the child. The paired confined test
 Release binaries and reads the same saved frames.
 [Native Preview workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-preview-memory-trial)
 
+## Delta Query pilot fixture
+
+Export the ordinary 601-row fixture with
+`export_ordinary_delta_rows_for_native_acceptance`. Run
+`delta_query_pilot_preserves_residual_rows_and_original_account` on
+the strict source with `PRISENA_NORMAL_DELTA_CHILD_ROOT` set to that
+exact table directory. Point `PRISENA_DELTA_QUERY_FRAME_EVIDENCE` at an
+empty directory, and `PRISENA_DELTA_QUERY_ACCOUNT_EVIDENCE` at a new file.
+Reuse the exact table directory for candidate comparisons so the source
+Revision stays bound to its original file identities. Set
+`PRISENA_DELTA_CDF_FIXTURE_CEILING=1` to arm the test counter.
+
+`spawned_workers_match_delta_query_trial_frames` takes the same frame
+directory and table export plus `PRISENA_QUERY_STRICT_WORKER` and
+`PRISENA_SMOKE_WORKER`. The paired cost check for this profile is
+`spawned_worker_compares_delta_query_pilot_cost`.
+[Native Query workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-query-memory-trial)
+
 ### Document
 
 | Normalized ID suffix | Assertion |

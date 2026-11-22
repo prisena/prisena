@@ -2677,6 +2677,9 @@ the supervised epoch. Cleanup and Retry use that same epoch boundary.
 Delta Preview in this selection uses the ceiling for its operation-local
 Rows encoder scratch. The runtime joins the work, seals the original
 LiveRead account at zero and retires it before returning capacity.
+Delta Query uses the ceiling for its temporary filter decisions. The
+original Query pool and retained value payments govern source reads
+and Results encoding.
 [Worker memory supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
 
 Read-only table extensions cover a subtree at process scope, rather than only
