@@ -253,7 +253,7 @@ impl<'a> Model<'a> {
             .map_err(|e| AdapterFailure::new("invalidDocument", e.code))?;
         // serde's CompactFormatter streams these derived immutable model
         // primitives to Write; this length pass creates no output Vec/String.
-        let mut count = super::footer_document::EncodedLength(0);
+        let mut count = EncodedLength(0);
         serde_json::to_writer(&mut count, &result).map_err(|_| refusal())?;
         if count.0 > OUTPUT {
             return Err(AdapterFailure::new("resultTooLarge", "delta-page"));
@@ -274,10 +274,7 @@ impl<'a> Model<'a> {
         }
         let permit = context.reserve(bytes as u64).map_err(memory)?;
         context.validate_permit(&permit).map_err(memory)?;
-        let mut writer = FixedJson {
-            bytes: Vec::new(),
-            capacity: count.0,
-        };
+        let mut writer = FixedJson { bytes: Vec::new() };
         writer
             .bytes
             .try_reserve_exact(count.0)
@@ -298,13 +295,26 @@ impl<'a> Model<'a> {
         })))
     }
 }
+pub(super) struct EncodedLength(pub(super) usize);
+impl io::Write for EncodedLength {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or(io::ErrorKind::FileTooLarge)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 struct FixedJson {
     bytes: Vec<u8>,
-    capacity: usize,
 }
 impl io::Write for FixedJson {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > self.capacity - self.bytes.len() {
+        if bytes.len() > self.bytes.capacity() - self.bytes.len() {
             return Err(io::ErrorKind::WriteZero.into());
         }
         self.bytes.extend_from_slice(bytes);
