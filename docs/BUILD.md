@@ -28,8 +28,9 @@ with default features disabled. The [HDFS authentication guide](../crates/prisen
 records the source and locked checks. The Host adapter exercises all four AES
 types with a borrowed keytab, the original Credential Binding and bounded TCP
 in the isolated MIT KDC fixture. The remote development selection uses stock
-SIMPLE HDFS and single-NameNode Kerberos Check and browsing. File reads use
-the SIMPLE profile.
+SIMPLE HDFS and single-NameNode Kerberos Check, browsing and protected
+Parquet range reads.
+[Native protected HDFS run-sheet](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance)
 
 ### HDFS pure Rust client route — staged implementation
 

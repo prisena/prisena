@@ -299,6 +299,53 @@ and copied input. The paired AppKit and SQLCipher acceptance above used
 privacy and AES20. [Managed fixture](../spikes/hdfs-app-acceptance/README.md) ·
 [Matrix PR](https://github.com/prisena/prisena/pull/1186)
 
+## Stock Kerberos HDFS native file acceptance
+
+Use the paired remote development selection and a dedicated app identifier.
+The fixture uses stock Hadoop 3.5.0, NameNode privacy with AES20 and the
+DataNode transfer-key mode with AES/CTR.
+[Pinned fixture](../spikes/hdfs-app-acceptance/README.md#stock-secure-datanode-fixture)
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
+  up --profile kerberos-data --data-protection key-aes
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py verify --profile kerberos-data
+test_keytab_dir=$(mktemp -d /private/tmp/prisena-key-aes.XXXXXX)
+(umask 077
+ docker exec prisena-hdfs-kerberos-data-acceptance /bin/cat /state/client.keytab \
+   > "$test_keytab_dir/client.keytab")
+acceptance_id="app.prisena.hdfs-key-aes-$(uuidgen | tr '[:upper:]' '[:lower:]')"
+PRISENA_BUILD_CONFIG=build-configs/loopback-development.json \
+  ./run-dev.sh --config "{\"identifier\":\"$acceptance_id\"}"
+```
+
+1. Create a Kerberos HDFS Connection in the isolated profile. Use
+   `PRISENA.TEST`, `client@PRISENA.TEST`, the fixture NameNode and KDC
+   ports, `hdfs/namenode.prisena.test@PRISENA.TEST`, **Hostname** for
+   the DataNode address and **Require privacy**. Import the temporary keytab
+   through the native Vault flow.
+2. Run **Check Connection** and **Check Path** for `/browse`. Both show the
+   observed NameNode privacy, service and enctype 20. The DataNode is
+   **Unobserved** on these calls. Open the Root in Explorer and connect.
+3. Open `oracle.parquet`. The Session shows Kerberos, NameNode privacy,
+   DataNode privacy and **AES/CTR**. Compare Open and Preview with the local
+   oracle. Run the aggregate from the SIMPLE native run-sheet against both.
+4. Open `mutable.parquet` and replace it with the fixture's identical
+   Parquet contents using `acceptance.py mutate rewrite --profile kerberos-data`.
+   The old Session's next live read reports a source change. **Open Latest**
+   reads the fresh Revision.
+5. Cancel a held SQL Run on the current protected Session. Verify its
+   canceled state and run the aggregate in a new Job.
+6. Use **Require integrity** on a separate test Connection to the same
+   fixture. NameNode Check and Path Check succeed. Opening the file refuses
+   the DataNode transfer and reports the observed AES/CTR mode.
+
+Remove the test Connections, quit the isolated app and stop the fixture with
+`acceptance.py down --profile kerberos-data`. Remove the owned profile and
+private keytab directory. Record the app commit, selection, paired Worker,
+fixture configuration and observed native results.
+[#1194](https://github.com/prisena/prisena/issues/1194)
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app

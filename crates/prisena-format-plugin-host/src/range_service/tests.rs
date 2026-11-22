@@ -283,6 +283,29 @@ async fn host_fences_fail_every_read_then_join_and_close() {
     }
 }
 
+#[test]
+fn protection_refusal_diagnostic_reports_only_observed_links() {
+    let reason = StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
+        authentication: AuthenticationMethod::Kerberos,
+        service_principal: Some("hdfs/internal.example@EXAMPLE".into()),
+        ticket_encryption_type: Some(20),
+        name_node: Protection::Privacy,
+        data_node: Some(Protection::Privacy),
+        data_node_cipher: Some(prisena_storage_access::DataNodeCipher::AesCtr),
+    }));
+    let public = range_job_failure(&reason);
+    assert_eq!(public.code, "sourceProtectionInsufficient");
+    assert_eq!(
+        public.diagnostic.unwrap().message,
+        "Observed NameNode protection was privacy.\nObserved DataNode protection was privacy with AES/CTR."
+    );
+    assert!(
+        range_job_failure(&StorageFailure::ProtectionInsufficient(None))
+            .diagnostic
+            .is_none()
+    );
+}
+
 #[tokio::test]
 async fn invalid_request_closes_the_lane_and_fails_the_admitted_read() {
     let mut fixture = Fixture::new(OPEN_ENVELOPE, None, true, 1024);

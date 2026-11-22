@@ -3,7 +3,7 @@
 Prisena is a macOS data engineering application under development. Its current
 default product is local Parquet inspection, read-only SQL and Parquet
 test-data generation. The opt-in remote development selection adds stock
-SIMPLE HDFS through the Host Storage Access Layer.
+SIMPLE and Kerberos HDFS through the Host Storage Access Layer.
 [Architecture](ARCHITECTURE.md) ·
 [Remote storage restart plan](research/remote-storage-restart-plan-20261119.md)
 
@@ -28,14 +28,14 @@ the complete `parquet` plugin, the only Parquet plugin; explicit
 [build configurations](../build-configs) add development selections. The [format catalog](FORMAT_CATALOG.md) links the development profiles.
 
 The product assumes one trusted local user. In the opt-in
-`loopback-development.json` build, a SIMPLE Connection with one NameNode has
-Connection and Path Checks and mounted-directory browsing. Regular closed
-replicated Parquet files with unprotected transfer support Open, Open As,
+`loopback-development.json` build, a single-NameNode SIMPLE or Kerberos
+Connection has Connection and Path Checks and mounted-directory browsing.
+Regular closed replicated Parquet files support Open, Open As,
 Preview, Page detail, Page bytes and single-file read-only SQL. The app shows
 the authentication and protection it observed. Stock Hadoop 3.5.0 has automated fixture
 evidence. The owner run-sheet tracks the paired native gate.
 [HDFS Connections](HDFS_CONNECTIONS.md) ·
-[Native run-sheet](LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)
+[Native run-sheet](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance)
 
 ## Current user journey
 
@@ -326,9 +326,9 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
-- The remote development selection uses Kerberos Storage Sessions for Check
-  and directory browsing and imports keytabs into the native Vault. Protected
-  DataNode transfer and HA are accepted stages for HDFS. Erasure-coded files,
+- The remote development selection uses Kerberos Storage Sessions for Check,
+  browsing and protected range reads, with keytabs in the native Vault.
+  HA is an accepted later stage for HDFS. Erasure-coded files,
   encryption-zone files, symlinks and under-construction files are refused.
   ViewFS, WebHDFS and writes are outside the HDFS scope.
   [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)

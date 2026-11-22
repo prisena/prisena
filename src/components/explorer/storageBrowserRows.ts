@@ -31,6 +31,7 @@ import type {
 import type { MessageKey } from "../../i18n";
 import type { WorkspaceRoot } from "../../types";
 import { formatLabelKey, presentedPluginManifests, remoteRangeFileFormats } from "../../formats/frontend/targetPresentation";
+import { isStockHdfsTransport } from "../../workbench/sourceAccessPresentation";
 import type { FormatId } from "../../formats/frontend/catalog";
 import {
   childDirectoryKey,
@@ -138,7 +139,8 @@ export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
 /** Presentation eligibility only; native still admits the source and consent. */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
   if (!root.remote) return true;
-  if (root.remote.transport === "hdfsGssapiPrivacy" || root.remote.transport === "hdfsKerberos") return false;
+  if (root.remote.transport === "hdfsGssapiPrivacy") return false;
+  if (isStockHdfsTransport(root.remote.transport)) return root.remote.fileOpen.kind === "direct";
   return root.remote.fileOpen.kind === "direct"
     || (root.remote.fileOpen.kind === "copy" && storageBrowserProtocol(root) !== undefined);
 }
@@ -167,7 +169,7 @@ export function storageBrowserFileAction(
   }[] = presentedPluginManifests(),
 ): StorageBrowserFileAction | null {
   if (!storageBrowserOpensFiles(root)) return null;
-  if (root.remote?.transport === "hdfsSimple") {
+  if (isStockHdfsTransport(root.remote?.transport)) {
     if (entry.kind !== "file") return null;
     const hints = remoteRangeFileFormats(entry.name.display);
     return hints.length === 1 ? { kind: "direct", disabled: false, formatId: hints[0].formatId } : null;
