@@ -1111,6 +1111,12 @@ impl Scope {
         }
         self.retain_planning_request(PlanningKind::Scan, bytes)
     }
+    fn reserve_planning(&self, bytes: usize) -> Result<PlanningLease> {
+        self.planning
+            .reserve(bytes)
+            .map_err(|cause| self.typed_error(cause))
+    }
+
     fn retain_planning_request(&self, kind: PlanningKind, bytes: usize) -> Result<()> {
         self.retain_planning_request_with(kind, |_| Ok(bytes))
     }
@@ -1131,12 +1137,15 @@ impl Scope {
         // Quote and publish the next actual call under the same lock. A
         // concurrent partition cannot reuse an earlier metric-growth ordinal.
         let bytes = quote(count + 1)?;
-        let fee = self
-            .planning
-            .reserve(bytes)
-            .map_err(|cause| self.typed_error(cause))?;
+        // The optimizer drops these enum decisions before preparing the Query.
+        // Every invocation still consumes its original mechanism slot.
+        let job = &self.input.fixture.control.job;
+        if !matches!(kind, PlanningKind::FilterDecisions)
+            || !job.worker_memory_ceiling_active_for_query()
+        {
+            owners.values.push(self.reserve_planning(bytes)?);
+        }
         owners.counts[kind as usize] = count + 1;
-        owners.values.push(fee);
         Ok(())
     }
 }
@@ -1163,17 +1172,15 @@ impl TableProvider for CheckedProvider {
         filters: &[&deltalake_core::datafusion::logical_expr::Expr],
     ) -> Result<Vec<deltalake_core::datafusion::logical_expr::TableProviderFilterPushDown>> {
         use deltalake_core::datafusion::logical_expr::TableProviderFilterPushDown;
-        if !filters.is_empty() {
-            let bytes = std::alloc::Layout::array::<TableProviderFilterPushDown>(filters.len())
+        let count = filters.len();
+        if count > 0 {
+            let bytes = std::alloc::Layout::array::<TableProviderFilterPushDown>(count)
                 .map_err(|_| self.scope.error("filter decision Layout overflow"))?
                 .size();
             self.scope
                 .retain_planning_request(PlanningKind::FilterDecisions, bytes)?;
         }
-        Ok(vec![
-            TableProviderFilterPushDown::Unsupported;
-            filters.len()
-        ])
+        Ok(vec![TableProviderFilterPushDown::Unsupported; count])
     }
     fn scan<'a, 'b, 'c, 'd, 'async_trait>(
         &'a self,
@@ -1245,10 +1252,7 @@ impl DeltaReadContext for Scope {
         self.checkpoint()?;
         let bytes = MetadataActivityPayment::bytes()
             .map_err(|_| self.error("metadata activity header Layout overflow"))?;
-        let lease = self
-            .planning
-            .reserve(bytes)
-            .map_err(|cause| self.typed_error(cause))?;
+        let lease = self.reserve_planning(bytes)?;
         let payment = Arc::new(MetadataActivityPayment {
             _scope: self.payment.clone(),
             _lease: lease,
@@ -1623,14 +1627,9 @@ impl FileSource for CheckedFileSource {
             .self_weak
             .upgrade()
             .ok_or_else(|| self.scope.error("checked source owner ended"))?;
-        let fee = self
-            .scope
-            .planning
-            .reserve(
-                native_layout::arc_bytes::<Opener>()
-                    .map_err(|cause| self.scope.typed_error(cause))?,
-            )
-            .map_err(|cause| self.scope.typed_error(cause))?;
+        let bytes =
+            native_layout::arc_bytes::<Opener>().map_err(|cause| self.scope.typed_error(cause))?;
+        let fee = self.scope.reserve_planning(bytes)?;
         Ok(Arc::new(Opener { source, _fee: fee }))
     }
     fn table_schema(&self) -> &TableSchema {
@@ -1791,12 +1790,9 @@ impl FileOpener for Opener {
         // One opener can visit multiple files. Independently prepay every
         // actual file's first terminal error before its SDK/helper prefix;
         // simultaneous failed streams cannot borrow another file's payment.
-        let error_fee = scope
-            .planning
-            .reserve(
-                FileErrorPayment::bytes().map_err(|cause| scope.typed_error(cause.into_cause()))?,
-            )
-            .map_err(|cause| scope.typed_error(cause))?;
+        let bytes =
+            FileErrorPayment::bytes().map_err(|cause| scope.typed_error(cause.into_cause()))?;
+        let error_fee = scope.reserve_planning(bytes)?;
         let errors = Arc::new(FileErrorPayment {
             _original_c: scope.payment._original_c.clone(),
             _lease: error_fee,

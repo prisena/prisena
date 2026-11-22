@@ -1,6 +1,6 @@
 use super::*;
 
-const FILTERED_AGGREGATE: &str = "SELECT COUNT(*) AS pairs, SUM((a.id + b.value) % 17) AS total FROM data a CROSS JOIN generate_series(0, 20000) b(value) WHERE a.id >= 0 AND a.id <= 600";
+use super::super::ordinary_fixture::{FILTERED_AGGREGATE, RESIDUAL_ROWS};
 
 #[test]
 fn delta_query_pilot_preserves_residual_rows_and_original_account() {
@@ -46,12 +46,7 @@ fn delta_query_pilot_preserves_residual_rows_and_original_account() {
     assert_eq!(result.plan_phases().len(), 4);
     zero(&observations);
 
-    let filtered = h.claim_function_query_with(
-        "delta.query",
-        &session,
-        "SELECT id, label FROM data WHERE id >= 100 AND id < 150 ORDER BY id",
-        "off",
-    );
+    let filtered = h.claim_function_query_with("delta.query", &session, RESIDUAL_ROWS, "off");
     assert_eq!(
         values(&decode_frame(&filtered.frame).2, 0),
         (100..150).collect::<Vec<_>>()

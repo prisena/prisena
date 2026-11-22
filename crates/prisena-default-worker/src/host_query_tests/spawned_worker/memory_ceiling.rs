@@ -17,6 +17,7 @@ use super::*;
 
 mod cdf_pilot;
 mod preview_pilot;
+mod query_pilot;
 
 const DELTA_OPEN: &str = "delta.open.v1";
 const DELTA_QUERY: &str = "delta.query";
