@@ -779,9 +779,11 @@ fn storage_failure(error: Failure) -> StorageFailure {
     match error {
         Failure::Canceled => StorageFailure::Canceled,
         Failure::Deadline => StorageFailure::Deadline,
-        Failure::Connect | Failure::Io | Failure::Eof | Failure::ReplicaUnavailable => {
-            StorageFailure::EndpointUnavailable
-        }
+        Failure::Connect
+        | Failure::Io
+        | Failure::Eof
+        | Failure::Standby
+        | Failure::ReplicaUnavailable => StorageFailure::EndpointUnavailable,
         Failure::PermissionDenied => StorageFailure::PermissionDenied,
         Failure::CredentialUnavailable => StorageFailure::CredentialUnavailable,
         Failure::CredentialExpired | Failure::DataEncryptionKeyExpired => {

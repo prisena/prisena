@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add bounded NameNode failover to the HDFS client for correlated Standby
+  responses and connection failures, preserving the original protection.
+
 - Add a stock two-NameNode, three-DataNode Hadoop fixture with verified
   NameNode failover and replicated Parquet reads after a DataNode stops.
 

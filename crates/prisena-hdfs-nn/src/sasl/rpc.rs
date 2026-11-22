@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use super::{SaslFailure, SaslLayer, select_kerberos_offer, select_layer};
 use crate::{
-    Failure, LimitReason, Operation, Result,
+    Failure, LimitReason, NameNodeProtection, Operation, Result,
     client::{Response, SASL_CALL_ID, append_frame, parse_response, read_frame, request_header},
     proto::{self, Budget, Builder, Message},
 };
@@ -34,6 +34,7 @@ pub(crate) async fn open(
     client: &prisena_hdfs_contract::Principal,
     service: &prisena_hdfs_contract::Principal,
     minimum: MinimumProtectionV2,
+    record_offer: impl FnOnce(NameNodeProtection),
 ) -> Result<SaslLayer> {
     let mut components = service.components();
     let protocol = components.next().ok_or(Failure::InvalidRequest)?;
@@ -90,6 +91,9 @@ pub(crate) async fn open(
         wall_clock()?,
     )
     .map_err(sasl_failure)?;
+    // Once the signed offer is verified, a lost socket cannot allow an
+    // alternate NameNode to lower this operation's protection.
+    record_offer(selection.protection());
     send(operation, stream, tickets, RESPONSE, Some(&reply), None).await?;
 
     let success = receive_control(operation, stream, tickets).await?;

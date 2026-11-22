@@ -1,13 +1,25 @@
 # HDFS NameNode client
 
-The client consumes the shared `HdfsConnectionConfigV2` with one NameNode.
-It uses Hadoop IPC version 9 and keeps one correlated RPC in flight per
-connection. The four methods are `getListing`, `getFileInfo`,
-`getLocatedFileInfo` and `getServerDefaults`. SIMPLE sends the configured user
-context. With the `kerberos` feature, `for_kerberos_session` uses the Host's
-opaque tickets to authenticate the configured client and NameNode service and
-negotiates SASL on that connection. A mismatched authentication method has a
-fixed refusal.
+The client consumes the ordered NameNodes of one nameservice from the shared
+`HdfsConnectionConfigV2`. It uses Hadoop IPC version 9 and keeps one correlated
+RPC in flight per connection. The read methods are `getListing`, `getFileInfo`,
+`getLocatedFileInfo` and `getServerDefaults`, plus `getDataEncryptionKey` for
+the Kerberos transfer-key path. SIMPLE sends the configured user context.
+With the `kerberos` feature the Host supplies an opaque ticket for the exact
+service of each configured NameNode, in the same order, under the admitted
+Credential Generation. `for_kerberos_session` is the single-NameNode entry
+point. A mismatched authentication method has a fixed refusal.
+
+Start with the operation's loan, the session's clean idle socket, or the first
+configured endpoint, in that order. An exact correlated Hadoop
+`org.apache.hadoop.ipc.StandbyException` application error or a transport
+failure before accepting the reply can move to the next configured NameNode.
+The alternatives share the same request deadline, attempt allowance and
+frozen endpoints. A failed socket is discarded. The operation retains the
+strongest verified SASL offer as its minimum for later attempts. A clean
+operation returns only its exact successful socket to its session. The
+first expiry across the original tickets bounds any candidate and the entire
+file read. [ADR-0297](../../docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)
 
 The SASL layer checks the signed offer and chooses the strongest offered
 protection in order of privacy, integrity and authentication. It applies the
@@ -63,6 +75,15 @@ Host Storage Access Layer and H7 owns stock-cluster application acceptance.
 cargo test --locked -p prisena-hdfs-nn --no-default-features
 cargo test --locked -p prisena-hdfs-nn --features kerberos
 cargo clippy --locked -p prisena-hdfs-nn --all-targets --all-features -- -D warnings
+```
+
+Use the [stock HA fixture](../../spikes/hdfs-app-acceptance/README.md#stock-ha-and-replica-fixture)
+with `nn2` Active to exercise the actual Standby reply and reuse of the
+successful peer. Set `PRISENA_TEST_HA_NAME_NODES` to the ordered loopback
+endpoints, for example `127.0.0.1:18020,127.0.0.1:18021`.
+
+```sh
+cargo test --locked -p prisena-hdfs-nn stock_ha_fixture_uses_the_active_peer -- --ignored
 ```
 
 `stock_name_node_serves_negotiated_sasl_rpcs` uses an isolated stock Hadoop

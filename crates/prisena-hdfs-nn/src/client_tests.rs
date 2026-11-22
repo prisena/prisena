@@ -14,18 +14,33 @@ use tokio::{
 };
 
 fn simple(address: SocketAddr, minimum: MinimumProtectionV2) -> HdfsConnectionConfigV2 {
-    let host = address.ip().to_string();
+    simple_nameservice(&[address], minimum)
+}
+
+fn simple_nameservice(
+    addresses: &[SocketAddr],
+    minimum: MinimumProtectionV2,
+) -> HdfsConnectionConfigV2 {
+    let hosts: Vec<_> = addresses
+        .iter()
+        .map(|address| address.ip().to_string())
+        .collect();
+    let nodes: Vec<_> = addresses
+        .iter()
+        .zip(&hosts)
+        .map(|(address, host)| NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host,
+                port: address.port(),
+            },
+            service_principal: None,
+        })
+        .collect();
     HdfsConnectionConfigV2::new(
         HdfsAuthenticationInputV2::Simple {
             user_name: "reader",
         },
-        &[NameNodeInputV2 {
-            endpoint: EndpointInput {
-                host: &host,
-                port: address.port(),
-            },
-            service_principal: None,
-        }],
+        &nodes,
         minimum,
         DataNodeAddressModeV2::Ip,
         None,
@@ -133,6 +148,16 @@ fn success_for(client: &[u8; 16], call: u64, body: &[u8]) -> Vec<u8> {
     header.bytes(7, client).unwrap();
     header.sint32(8, 0).unwrap();
     reply(header.finish(), Some(body))
+}
+
+fn application_error(client: &[u8; 16], call: u64, class: &str) -> Vec<u8> {
+    let mut header = Builder::new();
+    header.uint(1, call).unwrap();
+    header.uint(2, 1).unwrap();
+    header.text(4, class).unwrap();
+    header.uint(6, 1).unwrap();
+    header.bytes(7, client).unwrap();
+    reply(header.finish(), None)
 }
 
 fn status(name: &str, kind: u64, length: u64, flags: u64, locations: Option<&[u8]>) -> Vec<u8> {
@@ -292,8 +317,12 @@ async fn refuse_reply(
     make_reply: impl FnOnce([u8; 16]) -> Vec<u8> + Send + 'static,
 ) -> (Failure, crate::OperationUsage) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config = simple(
-        listener.local_addr().unwrap(),
+    let alternate = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple_nameservice(
+        &[
+            listener.local_addr().unwrap(),
+            alternate.local_addr().unwrap(),
+        ],
         MinimumProtectionV2::FollowCluster,
     );
     let server = tokio::spawn(async move {
@@ -391,8 +420,12 @@ fn sasl_envelopes_cannot_publish_hadoop_application_failures() {
 #[tokio::test]
 async fn cancellation_of_a_waiting_rpc_keeps_the_attempt_and_sent_bytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config = simple(
-        listener.local_addr().unwrap(),
+    let alternate = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple_nameservice(
+        &[
+            listener.local_addr().unwrap(),
+            alternate.local_addr().unwrap(),
+        ],
         MinimumProtectionV2::FollowCluster,
     );
     let cancellation = Cancellation::default();
@@ -627,4 +660,211 @@ async fn each_operation_keeps_its_connection_and_a_draining_loan_cannot_be_repla
         Err(Failure::CredentialUnavailable)
     );
     original.scope().retire(false);
+}
+
+#[tokio::test]
+async fn a_standby_reply_replaces_the_original_socket_and_reuses_the_active_peer() {
+    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple_nameservice(
+        &[first.local_addr().unwrap(), second.local_addr().unwrap()],
+        MinimumProtectionV2::FollowCluster,
+    );
+    let original_peer = tokio::spawn(async move {
+        let (mut stream, _) = first.accept().await.unwrap();
+        let request = request(&mut stream).await;
+        let body = response_body(&status("", 2, 128, 0, None));
+        stream
+            .write_all(&success(&request.client, &body))
+            .await
+            .unwrap();
+        read_call(&mut stream, request.client, 2, 0).await;
+        stream
+            .write_all(&application_error(&request.client, 2, STANDBY_EXCEPTION))
+            .await
+            .unwrap();
+        assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+    });
+    let active_peer = tokio::spawn(async move {
+        let (mut stream, _) = second.accept().await.unwrap();
+        let request = request(&mut stream).await;
+        let body = response_body(&status("", 2, 256, 0, None));
+        stream
+            .write_all(&success(&request.client, &body))
+            .await
+            .unwrap();
+        for call in 2..=3 {
+            read_call(&mut stream, request.client, call, 0).await;
+            stream
+                .write_all(&success_for(&request.client, u64::from(call), &body))
+                .await
+                .unwrap();
+        }
+    });
+    let client = NameNodeClient::for_storage_session(&config).unwrap();
+    let path = HdfsAbsolutePath::new("/oracle.parquet").unwrap();
+    let mut original = operation(Cancellation::default());
+    assert_eq!(
+        client
+            .get_file_info(&mut original, &path)
+            .await
+            .unwrap()
+            .length,
+        128
+    );
+    original.scope().retire(true);
+
+    let mut switched = operation(Cancellation::default());
+    assert_eq!(
+        client
+            .get_file_info(&mut switched, &path)
+            .await
+            .unwrap()
+            .length,
+        256
+    );
+    assert_eq!(switched.usage().logical_requests, 1);
+    assert_eq!(switched.usage().physical_attempts, 2);
+    assert_eq!(
+        client
+            .get_file_info(&mut switched, &path)
+            .await
+            .unwrap()
+            .length,
+        256
+    );
+    switched.scope().retire(true);
+
+    let mut next = operation(Cancellation::default());
+    assert_eq!(
+        client.get_file_info(&mut next, &path).await.unwrap().length,
+        256
+    );
+    assert_eq!(next.usage().physical_attempts, 1);
+    original_peer.await.unwrap();
+    active_peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_connection_failure_spends_the_same_request_allowance_on_the_other_namenode() {
+    let unavailable = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let active = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple_nameservice(
+        &[
+            unavailable.local_addr().unwrap(),
+            active.local_addr().unwrap(),
+        ],
+        MinimumProtectionV2::FollowCluster,
+    );
+    drop(unavailable);
+    let peer = tokio::spawn(async move {
+        let (mut stream, _) = active.accept().await.unwrap();
+        let request = request(&mut stream).await;
+        let body = response_body(&status("", 2, 128, 0, None));
+        stream
+            .write_all(&success(&request.client, &body))
+            .await
+            .unwrap();
+    });
+    let client = NameNodeClient::new(&config).unwrap();
+    let path = HdfsAbsolutePath::new("/oracle.parquet").unwrap();
+    let mut operation = operation(Cancellation::default());
+    assert_eq!(
+        client
+            .get_file_info(&mut operation, &path)
+            .await
+            .unwrap()
+            .length,
+        128
+    );
+    assert_eq!(operation.usage().logical_requests, 1);
+    assert_eq!(operation.usage().physical_attempts, 2);
+    peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn permission_refusal_and_unrecognized_standby_lookalikes_do_not_switch_peers() {
+    for (class, expected) in [
+        (
+            "org.apache.hadoop.security.AccessControlException",
+            Failure::PermissionDenied,
+        ),
+        ("example.StandbyException", Failure::Remote),
+    ] {
+        let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = simple_nameservice(
+            &[first.local_addr().unwrap(), second.local_addr().unwrap()],
+            MinimumProtectionV2::FollowCluster,
+        );
+        let peer = tokio::spawn(async move {
+            let (mut stream, _) = first.accept().await.unwrap();
+            let request = request(&mut stream).await;
+            stream
+                .write_all(&application_error(&request.client, 1, class))
+                .await
+                .unwrap();
+        });
+        let client = NameNodeClient::for_storage_session(&config).unwrap();
+        let path = HdfsAbsolutePath::new("/oracle.parquet").unwrap();
+        let mut operation = operation(Cancellation::default());
+        assert_eq!(
+            client.get_file_info(&mut operation, &path).await,
+            Err(expected)
+        );
+        assert_eq!(operation.usage().physical_attempts, 1);
+        peer.await.unwrap();
+    }
+}
+
+#[cfg(feature = "kerberos")]
+#[test]
+fn the_operation_retains_the_strongest_verified_namenode_protection() {
+    let loan = NameNodeLoan::default();
+    let minimum = MinimumProtectionV2::FollowCluster;
+    loan.record_protection(NameNodeProtection::Integrity);
+    assert_eq!(
+        loan.required_protection(minimum),
+        MinimumProtectionV2::IntegrityRequired
+    );
+    loan.record_protection(NameNodeProtection::Privacy);
+    loan.record_protection(NameNodeProtection::Authentication);
+    assert_eq!(
+        loan.required_protection(minimum),
+        MinimumProtectionV2::PrivacyRequired
+    );
+}
+
+#[tokio::test]
+#[ignore = "uses the owned stock HA fixture with nn2 Active"]
+async fn stock_ha_fixture_uses_the_active_peer_after_an_exact_standby_reply() {
+    let endpoints = std::env::var("PRISENA_TEST_HA_NAME_NODES").unwrap();
+    let addresses: Vec<SocketAddr> = endpoints
+        .split(',')
+        .map(|endpoint| endpoint.parse().unwrap())
+        .collect();
+    assert_eq!(addresses.len(), 2);
+    let path = HdfsAbsolutePath::new("/browse/oracle.parquet").unwrap();
+    let standby =
+        NameNodeClient::new(&simple(addresses[0], MinimumProtectionV2::FollowCluster)).unwrap();
+    assert_eq!(
+        standby
+            .get_file_info(&mut operation(Cancellation::default()), &path)
+            .await,
+        Err(Failure::Standby)
+    );
+
+    let client = NameNodeClient::for_storage_session(&simple_nameservice(
+        &addresses,
+        MinimumProtectionV2::FollowCluster,
+    ))
+    .unwrap();
+    let mut requests = operation(Cancellation::default());
+    let file = client.get_file_info(&mut requests, &path).await.unwrap();
+    assert_eq!(file.kind, EntryKind::File);
+    assert_eq!(requests.usage().physical_attempts, 2);
+    requests.scope().retire(true);
+    let mut next = operation(Cancellation::default());
+    assert_eq!(client.get_file_info(&mut next, &path).await.unwrap(), file);
+    assert_eq!(next.usage().physical_attempts, 1);
 }
