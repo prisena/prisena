@@ -270,6 +270,35 @@ keytabs and fixture container were removed.
 [Acceptance PR](https://github.com/prisena/prisena/pull/1182) ·
 [HDFS Connections](HDFS_CONNECTIONS.md)
 
+### Managed Kerberos fixture matrix
+
+```sh
+for protection in authentication integrity privacy; do
+  for enctype in 18 20; do
+    python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
+      run --profile kerberos --protection "$protection" --enctype "$enctype"
+  done
+done
+```
+
+The 2026-11-22 automated run at `c04df1203` used Hadoop 3.5.0 and the
+isolated MIT KDC from the pinned ARM64 fixture image. The Core test used
+`hdfs-kerberos` with an in-memory fixture keytab source. All six combinations
+passed Connection Check, Path Check and the 20 distinct Explorer expansions.
+Each run read one credential and acquired one TGT and service ticket before
+lock. An admitted operation finished with its original loan while the Vault
+was locked, and a new Path Check was refused. After unlock the KDC counters
+showed two TGTs and two service tickets in total. The NameNode audit counted
+20 distinct child directories in every run.
+
+The tests inspected Settings mirrors, Browser payloads and captured application
+stdout and stderr for the known fixture key material. The private runtime
+directory held only the original keytab input. Runtime tickets stay in the
+Host's opaque, in-memory ticket owner. Each run removed the fixture container
+and copied input. The paired AppKit and SQLCipher acceptance above used
+privacy and AES20. [Managed fixture](../spikes/hdfs-app-acceptance/README.md) ·
+[Matrix PR](https://github.com/prisena/prisena/pull/1186)
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app
