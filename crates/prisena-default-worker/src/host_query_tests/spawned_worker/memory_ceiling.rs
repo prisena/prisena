@@ -16,6 +16,7 @@ use crate::plugin_host_tests::plugin_delta::{fixtures::Source, ordinary_fixture}
 use super::*;
 
 mod cdf_pilot;
+mod preview_pilot;
 
 const DELTA_OPEN: &str = "delta.open.v1";
 const DELTA_QUERY: &str = "delta.query";

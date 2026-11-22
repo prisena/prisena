@@ -16,8 +16,8 @@ use prisena_format_plugin_contract::{
     grpc_wire::{JobState, OwnerReference},
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionHandle,
-    RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterPayload, AdapterResult, JobExecutionContext,
+    LocalExecutionHandle, PayloadMemoryUsage, RetainedProjectionRequest,
 };
 use prisena_model::document::{Block, OpenDocumentResultV1};
 use prisena_plugin_harness::{decode_frame, state};
@@ -76,6 +76,8 @@ struct Observations {
         )>,
     >,
     pause: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
+    preview_payload: Mutex<Option<mpsc::Sender<AdapterPayload>>>,
+    payload_usage: Mutex<Option<mpsc::Sender<PayloadMemoryUsage>>>,
 }
 struct Observe {
     inner: Arc<dyn DefaultFormatAdapter>,
@@ -96,6 +98,11 @@ impl DefaultFormatAdapter for Observe {
         &self,
         r: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
+        if let Some(observer) = self.observations.payload_usage.lock().unwrap().take() {
+            observer
+                .send(r.memory.as_ref().unwrap().memory_usage())
+                .unwrap();
+        }
         self.inner.project_retained(r)
     }
     fn local_live_read_profile(&self, key: &str) -> Option<LocalLiveReadProfile> {
@@ -122,7 +129,11 @@ impl DefaultFormatAdapter for Observe {
             entered.send(()).unwrap();
             released.recv_timeout(Duration::from_secs(30)).unwrap();
         }
-        self.inner.execute_local_live_read(j, c, a)
+        let result = self.inner.execute_local_live_read(j, c, a)?;
+        if let Some(observer) = self.observations.preview_payload.lock().unwrap().take() {
+            observer.send(result.private_result.clone()).unwrap();
+        }
+        Ok(result)
     }
     fn table_provider(
         &self,
@@ -644,3 +655,5 @@ fn delta_normal_real_decoder_error_and_missing_active_member_never_fallback_then
 }
 #[path = "metadata_table_tests.rs"]
 mod metadata_table_tests;
+#[path = "preview_pilot_tests.rs"]
+mod preview_pilot_tests;

@@ -53,6 +53,21 @@ actions across Versions 0 and 1. Version 1 action 4 spans two original byte
 windows. The export manifest records the fixture member hashes.
 [Native Actions workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-retained-actions-memory-trial)
 
+## Delta Preview pilot fixture
+
+Run `delta_preview_pilot_preserves_frames_local_slot_and_result_aliases`
+with the same locked feature selection. On the strict source, give
+`PRISENA_DELTA_PREVIEW_FRAME_EVIDENCE` a new empty directory. The test
+writes the five frames and the ordered refusals there. Reuse that directory
+on the candidate to compare the original bytes.
+`PRISENA_DELTA_PREVIEW_ACCOUNT_EVIDENCE` saves the per-Job peak reservations.
+Set `PRISENA_DELTA_CDF_FIXTURE_CEILING=1` to arm the existing test fixture
+counter in the child. The paired confined test
+`spawned_workers_match_delta_preview_trial_frames` uses
+`PRISENA_PREVIEW_STRICT_WORKER` and `PRISENA_SMOKE_WORKER` to select the
+Release binaries and reads the same saved frames.
+[Native Preview workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-preview-memory-trial)
+
 ### Document
 
 | Normalized ID suffix | Assertion |

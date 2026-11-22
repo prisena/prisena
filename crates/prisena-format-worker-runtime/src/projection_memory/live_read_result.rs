@@ -41,6 +41,10 @@ impl LiveReadResultReceiver {
     pub fn frozen_bounds(&self) -> AdapterResultPolicy {
         self.bounds
     }
+    /// Whether this actual LiveRead runs with the admitted process allocator ceiling.
+    pub fn worker_memory_ceiling_active(&self) -> bool {
+        super::worker_memory_ceiling_active()
+    }
     pub fn checkpoint(&self) -> Result<(), PayloadMemoryError> {
         self.operation.checkpoint()
     }

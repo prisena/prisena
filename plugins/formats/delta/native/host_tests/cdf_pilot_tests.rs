@@ -26,7 +26,7 @@ const ACTIONS_LIST: &[u8] = br#"{"version":"1"}"#;
 #[path = "actions_paired_probe.rs"]
 mod actions_paired_probe;
 
-fn arm_fixture_ceiling() {
+pub(in super::super) fn arm_fixture_ceiling() {
     if std::env::var_os("PRISENA_DELTA_CDF_FIXTURE_CEILING").is_none() {
         return;
     }

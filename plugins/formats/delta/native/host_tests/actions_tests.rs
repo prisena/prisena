@@ -15,7 +15,7 @@ use super::fixtures::{Source, open_table, projected, value};
 use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
 
 #[path = "cdf_pilot_tests.rs"]
-mod cdf_pilot;
+pub(super) mod cdf_pilot;
 
 fn rows(page: &Page) -> &Vec<Vec<Value>> {
     page.blocks
