@@ -8,8 +8,9 @@ use prisena_hdfs_contract::{
     HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2,
 };
 use prisena_hdfs_nn::{
-    Cancellation, EntryKind, Failure, KerberosNameNodeFacts, NameNodeClient, NameNodeObservation,
-    NameNodeProtection, Operation, OperationLimits,
+    ByteReservation, Cancellation, EntryKind, Failure, KerberosNameNodeFacts, NameNodeClient,
+    NameNodeObservation, NameNodeProtection, Operation, OperationLimits, OperationScope,
+    ProtocolBudget, ProtocolBytes,
 };
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -25,6 +26,24 @@ fn config(
     node: SocketAddr,
     minimum: MinimumProtectionV2,
 ) -> HdfsConnectionConfigV2 {
+    config_with_nodes(kdc, &[name_node(node, SERVICE)], minimum)
+}
+
+fn name_node(node: SocketAddr, service: &str) -> NameNodeInputV2<'_> {
+    NameNodeInputV2 {
+        endpoint: EndpointInput {
+            host: "127.0.0.1",
+            port: node.port(),
+        },
+        service_principal: Some(service),
+    }
+}
+
+fn config_with_nodes(
+    kdc: SocketAddr,
+    nodes: &[NameNodeInputV2<'_>],
+    minimum: MinimumProtectionV2,
+) -> HdfsConnectionConfigV2 {
     HdfsConnectionConfigV2::new(
         HdfsAuthenticationInputV2::Kerberos {
             realm: REALM,
@@ -34,13 +53,7 @@ fn config(
                 port: kdc.port(),
             }],
         },
-        &[NameNodeInputV2 {
-            endpoint: EndpointInput {
-                host: "127.0.0.1",
-                port: node.port(),
-            },
-            service_principal: Some(SERVICE),
-        }],
+        nodes,
         minimum,
         DataNodeAddressModeV2::Ip,
         None,
@@ -60,6 +73,32 @@ fn operation(cancellation: Cancellation) -> Operation {
         },
         cancellation,
     )
+}
+
+struct FixtureAllowance;
+
+impl ByteReservation for FixtureAllowance {
+    fn consumed(&mut self, _: u64) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+impl ProtocolBudget for FixtureAllowance {
+    fn checkpoint(&self) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn request(&self) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn attempt(&self) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn reserve(&self, _: ProtocolBytes, _: u64) -> Result<Box<dyn ByteReservation>, Failure> {
+        Ok(Box::new(Self))
+    }
 }
 
 fn endpoint(variable: &str) -> SocketAddr {
@@ -101,6 +140,123 @@ fn connection_to(node: SocketAddr) -> Option<String> {
     let connection = connections.next().map(str::to_owned);
     assert!(connections.next().is_none());
     connection
+}
+
+#[tokio::test]
+#[ignore = "uses a stock Kerberos NameNode and a second test service in its owned KDC"]
+async fn stock_namenode_failover_authenticates_the_configured_service_and_honors_the_minimum() {
+    let kdc = endpoint("PRISENA_TEST_KDC_ADDRESS");
+    let live = endpoint("PRISENA_TEST_NAMENODE_ADDRESS");
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let unavailable = closed.local_addr().unwrap();
+    drop(closed);
+
+    let first = name_node(unavailable, "hdfs/unavailable.prisena.test@PRISENA.TEST");
+    let second = name_node(live, SERVICE);
+    let keytabs = PathBuf::from(std::env::var_os("PRISENA_TEST_KDC_KEYTABS").unwrap());
+    let keytab = std::fs::read(keytabs.join("client.keytab")).unwrap();
+    let binding = "fixture.ha-namenode";
+    let minimum = MinimumProtectionV2::FollowCluster;
+    let mut login = operation(Cancellation::default());
+    let first_tickets = acquire(
+        &config_with_nodes(kdc, &[first], minimum),
+        binding,
+        BoundKeytab {
+            binding_id: binding,
+            bytes: &keytab,
+        },
+        &mut login,
+        Duration::from_secs(60),
+    )
+    .await
+    .unwrap();
+    let live_tickets = acquire(
+        &config(kdc, live, minimum),
+        binding,
+        BoundKeytab {
+            binding_id: binding,
+            bytes: &keytab,
+        },
+        &mut login,
+        Duration::from_secs(600),
+    )
+    .await
+    .unwrap();
+    assert!(first_tickets.tickets().expires_at() < live_tickets.tickets().expires_at());
+
+    let client = NameNodeClient::for_kerberos_nameservice(
+        &config_with_nodes(kdc, &[first, second], minimum),
+        vec![first_tickets.share_tickets(), live_tickets.share_tickets()],
+    )
+    .unwrap();
+    let path = HdfsAbsolutePath::new("/browse").unwrap();
+    let expected = match std::env::var("PRISENA_TEST_NAMENODE_PROTECTION")
+        .unwrap()
+        .as_str()
+    {
+        "integrity" => NameNodeProtection::Integrity,
+        "privacy" => NameNodeProtection::Privacy,
+        other => panic!("unexpected fixture protection {other}"),
+    };
+    let facts = KerberosNameNodeFacts {
+        service_principal: SERVICE.to_owned(),
+        ticket_encryption_type: u16::try_from(live_tickets.tickets().service_enctype()).unwrap(),
+        protection: expected,
+    };
+    let scope = OperationScope::default();
+    let mut rpc = Operation::for_storage(
+        scope.clone(),
+        Instant::now() + Duration::from_secs(15),
+        FixtureAllowance,
+        3,
+    );
+    assert_eq!(scope.read_ticket_deadline().unwrap(), None);
+    assert_eq!(
+        client.get_file_info(&mut rpc, &path).await.unwrap().kind,
+        EntryKind::Directory
+    );
+    assert_eq!(rpc.usage().logical_requests, 1);
+    assert_eq!(rpc.usage().physical_attempts, 2);
+    let deadline = scope
+        .read_ticket_deadline()
+        .unwrap()
+        .expect("metadata must pin the original generation");
+    assert!(deadline <= Instant::now() + Duration::from_secs(60));
+    assert_eq!(
+        rpc.name_node_observation(),
+        Some(&NameNodeObservation::Kerberos(facts.clone()))
+    );
+    scope.retire(true);
+    client.drain();
+
+    let mut rpc = operation(Cancellation::default());
+    let wrong_service = NameNodeClient::for_kerberos_nameservice(
+        &config_with_nodes(kdc, &[second, first], minimum),
+        vec![first_tickets.share_tickets(), live_tickets.share_tickets()],
+    )
+    .unwrap();
+    assert_eq!(
+        wrong_service.get_file_info(&mut rpc, &path).await,
+        Err(Failure::Protocol)
+    );
+    assert_eq!(rpc.usage().physical_attempts, 1);
+    assert!(rpc.name_node_observation().is_none());
+
+    if expected == NameNodeProtection::Integrity {
+        let config = config_with_nodes(kdc, &[second, first], MinimumProtectionV2::PrivacyRequired);
+        let client = NameNodeClient::for_kerberos_nameservice(
+            &config,
+            vec![live_tickets.share_tickets(), first_tickets.share_tickets()],
+        )
+        .unwrap();
+        let mut rpc = operation(Cancellation::default());
+        assert_eq!(
+            client.get_file_info(&mut rpc, &path).await,
+            Err(Failure::KerberosProtectionInsufficient(expected))
+        );
+        assert_eq!(rpc.usage().physical_attempts, 1);
+        assert_eq!(rpc.name_node_minimum_refusal(), Some(&facts));
+    }
 }
 
 #[tokio::test]
