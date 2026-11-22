@@ -190,6 +190,20 @@ impl StorageAccess {
             .and_then(hdfs::OperationState::protection))
     }
 
+    /// Read the live expiry of the ticket group pinned by the original file
+    /// observation, including while a Worker holds no active range call.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn hdfs_operation_read_ticket_deadline(
+        &self,
+        scope: RequestScope,
+    ) -> Result<Option<std::time::Instant>, StorageError> {
+        let operation = self.sessions.operation(scope)?;
+        match operation.hdfs.get() {
+            Some(state) => state.read_ticket_deadline().map_err(StorageError::from),
+            None => Ok(None),
+        }
+    }
+
     pub async fn list(&self, request: ListRequest) -> Result<ListReply, StorageError> {
         self.list_with_admission(request, None).await
     }

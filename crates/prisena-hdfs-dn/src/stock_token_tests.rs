@@ -284,7 +284,8 @@ async fn stock_transfer_ranges_match_the_local_oracle() {
             source.read(&mut read, start, count).await,
             Err(Failure::ProtectionInsufficient)
         );
-        assert_eq!(read.data_node_protection(), Some(wanted));
+        assert_eq!(read.data_node_protection_refusal(), Some(wanted));
+        assert_eq!(read.data_node_protection(), None);
         assert_eq!(read.usage().source_bytes, 0);
     }
     println!("Verified stock DataNode {wanted:?}, cross-block data and bounds");

@@ -25,7 +25,8 @@ The `hdfs-kerberos` Storage Access feature can bind a stock Kerberos file for
 the Host Range Channel. The admitted operation keeps the original ticket
 expiry, closed-file witness and NameNode-issued read plan. A scoped transfer
 key is prepared only when the server defaults select key mode. The original
-expiry also bounds DataNode socket waits and the final NameNode observation.
+expiry bounds DataNode socket waits, Worker computation between range calls
+and the final NameNode observation.
 A Vault Lock stops new operations. A previously admitted operation can finish
 with its existing read plan, within its original credential and operation
 deadlines.

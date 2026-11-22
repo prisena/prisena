@@ -109,7 +109,7 @@ impl RetryFloor {
         Ok(())
     }
 
-    fn confirm(&mut self, observed: DataNodeProtection) -> Result<()> {
+    pub(super) fn confirm(&mut self, observed: DataNodeProtection) -> Result<()> {
         if let Some(earlier) = self.confirmed {
             let integrity_lost = earlier.satisfies(MinimumProtectionV2::IntegrityRequired)
                 && !observed.satisfies(MinimumProtectionV2::IntegrityRequired);
@@ -175,7 +175,6 @@ async fn negotiate_live(
         (None, None) => (protection.observed(), Layer::Authentication),
         (None, Some(_)) => return Err(Failure::Protocol),
     };
-    floor.confirm(observed)?;
     Ok((observed, layer))
 }
 

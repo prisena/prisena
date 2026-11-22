@@ -654,6 +654,68 @@ impl Drop for Operation {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RangeCompletionDeadline {
+    at: Instant,
+    ticket_expiry: bool,
+}
+
+impl RangeCompletionDeadline {
+    fn new(operation: Instant, ticket: Option<Instant>) -> Self {
+        match ticket.filter(|ticket| *ticket < operation) {
+            Some(at) => Self {
+                at,
+                ticket_expiry: true,
+            },
+            None => Self {
+                at: operation,
+                ticket_expiry: false,
+            },
+        }
+    }
+
+    fn reason(self) -> StorageFailure {
+        if self.ticket_expiry {
+            StorageFailure::CredentialExpired
+        } else {
+            StorageFailure::Deadline
+        }
+    }
+
+    fn expired(self) -> Option<StorageFailure> {
+        (Instant::now() >= self.at).then(|| self.reason())
+    }
+
+    async fn wait(self) -> StorageFailure {
+        tokio::time::sleep_until(self.at.into()).await;
+        self.reason()
+    }
+}
+
+#[cfg(test)]
+mod completion_deadline_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_worker_wait_without_io_observes_the_pinned_ticket_cutoff() {
+        let start = Instant::now();
+        let ticket = RangeCompletionDeadline::new(
+            start + Duration::from_secs(5),
+            Some(start + Duration::from_millis(20)),
+        );
+        let outcome = tokio::select! {
+            reason = ticket.wait() => reason,
+            reason = std::future::pending::<StorageFailure>() => reason,
+        };
+        assert_eq!(outcome, StorageFailure::CredentialExpired);
+        let operation = RangeCompletionDeadline::new(
+            start + Duration::from_millis(20),
+            Some(start + Duration::from_secs(5)),
+        );
+        assert_eq!(operation.wait().await, StorageFailure::Deadline);
+    }
+}
+
 impl WatchState {
     async fn wake_on_stop(&self) -> Stop {
         let mut authority = self.source.identity.fence.subscribe();
@@ -844,14 +906,29 @@ impl WatchState {
             result = tokio::time::timeout_at(before_supply.into(), self.source.observe(scope)) =>
                 result.unwrap_or(Err(StorageFailure::Deadline)),
         };
+        #[cfg(feature = "hdfs-kerberos")]
+        let ticket = if self.source.identity.selection.protocol == "hdfs" {
+            match storage.hdfs_operation_read_ticket_deadline(scope) {
+                Ok(ticket) => ticket,
+                Err(error) => return Stop::Fail(error.reason),
+            }
+        } else {
+            None
+        };
+        #[cfg(not(feature = "hdfs-kerberos"))]
+        let ticket = None;
+        let completion_deadline = RangeCompletionDeadline::new(scope.operation.deadline(), ticket);
         match job.current() {
             Ok(Some(snapshot)) if snapshot.credential_request.as_ref() == Some(&ready) => {}
             Ok(_) => {
                 return self
-                    .await_unsupplied_terminal(job, updates, scope.operation.deadline())
+                    .await_unsupplied_terminal(job, updates, completion_deadline)
                     .await;
             }
             Err(_) => return Stop::WorkerLost,
+        }
+        if let Some(reason) = completion_deadline.expired() {
+            return Stop::Fail(reason);
         }
         if Instant::now() >= before_supply {
             return Stop::Fail(StorageFailure::Deadline);
@@ -869,8 +946,9 @@ impl WatchState {
         };
         let supply_job = job.clone();
         let owner_released = self.owner_released.clone();
+        let supply_deadline = before_supply.min(completion_deadline.at);
         let result = tokio::task::spawn_blocking(move || {
-            if Instant::now() >= before_supply {
+            if Instant::now() >= supply_deadline {
                 return Err(WorkerConnectionError::ControlTimeout);
             }
             supply_job.supply_ranges(&ready, facts, storage, scope, file, owner_released)
@@ -880,7 +958,7 @@ impl WatchState {
             Ok(Ok(Some(channel))) => Arc::new(channel),
             Ok(Ok(None)) => {
                 return self
-                    .await_unsupplied_terminal(job, updates, scope.operation.deadline())
+                    .await_unsupplied_terminal(job, updates, completion_deadline)
                     .await;
             }
             Ok(Err(WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure)) => {
@@ -888,11 +966,15 @@ impl WatchState {
             }
             Ok(Err(_)) if self.canceled.is_cancelled() => return Stop::Cancel,
             Ok(Err(_)) if self.owner_released.is_cancelled() => return Stop::Release,
-            Ok(Err(WorkerConnectionError::ControlTimeout)) if Instant::now() >= before_supply => {
-                return Stop::Fail(StorageFailure::Deadline);
+            Ok(Err(WorkerConnectionError::ControlTimeout)) if Instant::now() >= supply_deadline => {
+                return Stop::Fail(
+                    completion_deadline
+                        .expired()
+                        .unwrap_or(StorageFailure::Deadline),
+                );
             }
-            _ if Instant::now() >= scope.operation.deadline() => {
-                return Stop::Fail(StorageFailure::Deadline);
+            _ if Instant::now() >= completion_deadline.at => {
+                return Stop::Fail(completion_deadline.reason());
             }
             _ => return Stop::Fail(StorageFailure::EndpointUnavailable),
         };
@@ -900,6 +982,9 @@ impl WatchState {
 
         let mut ended = None;
         loop {
+            if let Some(reason) = completion_deadline.expired() {
+                return Stop::Fail(reason);
+            }
             match job.current() {
                 Ok(Some(snapshot)) if snapshot.state == JobState::Succeeded as i32 => break,
                 Ok(Some(snapshot)) if terminal(&snapshot) => return Stop::WorkerEnd,
@@ -913,8 +998,8 @@ impl WatchState {
                     if let RangeServiceEnd::Failed(reason) = outcome { return Stop::Fail(reason); }
                     ended = Some(outcome);
                 }
-                _ = tokio::time::sleep_until(scope.operation.deadline().into()) => {
-                    return Stop::Fail(StorageFailure::Deadline);
+                reason = completion_deadline.wait() => {
+                    return Stop::Fail(reason);
                 }
                 change = updates.changed() => {
                     if change.is_err() { return Stop::WorkerLost; }
@@ -932,14 +1017,15 @@ impl WatchState {
         let observation = tokio::select! {
             biased;
             stop = self.wake_on_stop() => return stop,
+            reason = completion_deadline.wait() => return Stop::Fail(reason),
             result = final_read => result,
         };
 
         if job.current().is_err() {
             return Stop::WorkerLost;
         }
-        if Instant::now() >= scope.operation.deadline() {
-            return Stop::Fail(StorageFailure::Deadline);
+        if let Some(reason) = completion_deadline.expired() {
+            return Stop::Fail(reason);
         }
         match observation.and_then(|file| {
             self.source.verify_observation(&file, false, None)?;
@@ -956,7 +1042,9 @@ impl WatchState {
             }
             Ok(())
         }) {
-            Ok(()) => Stop::Verified,
+            Ok(()) => completion_deadline
+                .expired()
+                .map_or(Stop::Verified, Stop::Fail),
             Err(reason) => Stop::Fail(reason),
         }
     }
@@ -965,7 +1053,7 @@ impl WatchState {
         &self,
         job: &HostChannelJob,
         updates: &mut watch::Receiver<u64>,
-        deadline: Instant,
+        deadline: RangeCompletionDeadline,
     ) -> Stop {
         loop {
             match job.current() {
@@ -979,7 +1067,7 @@ impl WatchState {
             tokio::select! {
                 biased;
                 stop = self.wake_on_stop() => return stop,
-                _ = tokio::time::sleep_until(deadline.into()) => return Stop::Fail(StorageFailure::Deadline),
+                reason = deadline.wait() => return Stop::Fail(reason),
                 change = updates.changed() => {
                     if change.is_err() { return Stop::WorkerLost; }
                 }

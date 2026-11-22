@@ -115,6 +115,24 @@ impl OperationScope {
             unix_seconds,
         });
     }
+
+    /// The original read generation's live monotonic deadline, if pinned.
+    #[cfg(feature = "kerberos")]
+    pub fn read_ticket_deadline(&self) -> Result<Option<Instant>> {
+        self.0
+            .read_ticket
+            .get()
+            .map(|ticket| {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| Failure::Protocol)?;
+                if Instant::now() >= ticket.monotonic || now.as_secs() >= ticket.unix_seconds {
+                    return Err(Failure::CredentialExpired);
+                }
+                Ok(ticket.monotonic)
+            })
+            .transpose()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +193,8 @@ pub struct Operation {
     #[cfg(feature = "kerberos")]
     data_node_protection: Option<crate::DataNodeProtection>,
     #[cfg(feature = "kerberos")]
+    data_node_protection_refusal: Option<crate::DataNodeProtection>,
+    #[cfg(feature = "kerberos")]
     verified_source_owner: Option<Arc<()>>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
@@ -221,6 +241,8 @@ impl Operation {
             name_node_exchange: None,
             #[cfg(feature = "kerberos")]
             data_node_protection: None,
+            #[cfg(feature = "kerberos")]
+            data_node_protection_refusal: None,
             #[cfg(feature = "kerberos")]
             verified_source_owner: None,
             request_deadline: None,
@@ -279,14 +301,7 @@ impl Operation {
         }
         check_live(self.deadline(), &self.cancellation)?;
         #[cfg(feature = "kerberos")]
-        if let Some(ticket) = self.scope.0.read_ticket.get() {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| Failure::Protocol)?;
-            if Instant::now() >= ticket.monotonic || now.as_secs() >= ticket.unix_seconds {
-                return Err(Failure::CredentialExpired);
-            }
-        }
+        self.scope.read_ticket_deadline()?;
         Ok(())
     }
 
@@ -405,6 +420,17 @@ impl Operation {
     #[cfg(feature = "kerberos")]
     pub fn data_node_protection(&self) -> Option<crate::DataNodeProtection> {
         self.data_node_protection
+    }
+
+    /// Facts from the link that failed its protection admission.
+    #[cfg(feature = "kerberos")]
+    pub fn data_node_protection_refusal(&self) -> Option<crate::DataNodeProtection> {
+        self.data_node_protection_refusal
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub fn refuse_data_node_protection(&mut self, observed: crate::DataNodeProtection) {
+        self.data_node_protection_refusal = Some(observed);
     }
 
     /// Preserve the protection common to the DataNode transfers in this range.
@@ -664,6 +690,34 @@ async fn wait_live<T>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "kerberos")]
+    #[test]
+    fn data_node_refusal_is_distinct_from_successful_segment_facts() {
+        use super::*;
+        use crate::DataNodeProtection;
+
+        let mut operation = Operation::new(
+            OperationLimits {
+                deadline: Instant::now() + Duration::from_secs(5),
+                logical_requests: 2,
+                physical_attempts: 2,
+                source_bytes: 16,
+                wire_bytes: 256,
+            },
+            Cancellation::default(),
+        );
+        operation.observe_data_node_protection(DataNodeProtection::TripleDesPrivacy);
+        assert_eq!(operation.data_node_protection_refusal(), None);
+        operation.refuse_data_node_protection(DataNodeProtection::AesCtrPrivacy);
+        assert_eq!(
+            operation.data_node_protection(),
+            Some(DataNodeProtection::TripleDesPrivacy)
+        );
+        assert_eq!(
+            operation.data_node_protection_refusal(),
+            Some(DataNodeProtection::AesCtrPrivacy)
+        );
+    }
     #[cfg(feature = "kerberos")]
     #[tokio::test]
     async fn a_range_wait_ends_at_its_original_scoped_ticket_expiry() {

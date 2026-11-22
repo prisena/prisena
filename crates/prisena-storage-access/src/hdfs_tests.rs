@@ -178,7 +178,7 @@ fn file(replicas: &[u16], generation: u64) -> Vec<u8> {
     message(|out| blob(out, 1, &status("", 2, len, 23_456, Some(&locations))))
 }
 
-fn server_defaults() -> Vec<u8> {
+fn server_defaults(encrypted: bool) -> Vec<u8> {
     message(|out| {
         blob(
             out,
@@ -187,9 +187,81 @@ fn server_defaults() -> Vec<u8> {
                 for (tag, value) in [(1, 512), (2, 512), (3, 65536), (4, 1), (5, 4096)] {
                     number(defaults, tag, value);
                 }
+                if encrypted {
+                    number(defaults, 6, 1);
+                }
             }),
         )
     })
+}
+
+#[tokio::test]
+async fn simple_encrypted_transfer_is_refused_without_a_key_rpc_or_data_connection() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = configuration("127.0.0.1", nn.local_addr().unwrap().port(), "reader");
+    let port = dn.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = nn.accept().await.unwrap();
+        let client = setup(&mut stream).await;
+        exchange(
+            &mut stream,
+            &client,
+            1,
+            "getLocatedFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            &file(&[port], 12),
+        )
+        .await;
+        exchange(
+            &mut stream,
+            &client,
+            2,
+            "getServerDefaults",
+            None,
+            None,
+            &server_defaults(true),
+        )
+        .await;
+    });
+    let storage = StorageAccess::new().unwrap();
+    let session = session(&storage, &config);
+    let operation = storage
+        .begin_operation(
+            session,
+            OPEN_ENVELOPE,
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(3)),
+        )
+        .unwrap();
+    let scope = RequestScope { session, operation };
+    let locator = locator("warehouse/events.parquet");
+    let observed = storage
+        .stat(StatRequest {
+            scope,
+            locator: locator.clone(),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap();
+    assert_eq!(observed.usage.logical_requests, 2);
+    let failed = storage
+        .read_range(ReadRangeRequest {
+            scope,
+            file: BoundFile {
+                locator,
+                witness: observed.value.witness.unwrap(),
+            },
+            offset: 0,
+            length: 4,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(failed.reason, StorageFailure::UnsupportedDataProtection);
+    assert_eq!(failed.usage.physical_attempts, 0);
+    assert_eq!(failed.usage.wire_bytes, 0);
+    storage.finish_operation(operation);
+    server.await.unwrap();
 }
 
 fn take_varint(bytes: &mut &[u8]) -> u64 {
@@ -321,7 +393,7 @@ async fn serve_namenode(listener: TcpListener, a: u16, b: u16) {
             None,
             file(&[a, b], 12),
         ),
-        ("getServerDefaults", None, None, server_defaults()),
+        ("getServerDefaults", None, None, server_defaults(false)),
         (
             "getLocatedFileInfo",
             Some("/warehouse/events.parquet"),
@@ -340,7 +412,7 @@ async fn serve_namenode(listener: TcpListener, a: u16, b: u16) {
             None,
             file(&[a, b], 12),
         ),
-        ("getServerDefaults", None, None, server_defaults()),
+        ("getServerDefaults", None, None, server_defaults(false)),
     ];
     for (index, (method, path, after, response)) in catalog.into_iter().enumerate() {
         exchange(
@@ -1121,7 +1193,7 @@ async fn only_a_successful_check_replaces_the_active_session() {
     let server = tokio::spawn(async move {
         let path = Some("/warehouse/events.parquet");
         let info = message(|out| blob(out, 1, &status("", 2, 512, 23_456, None)));
-        let defaults = server_defaults();
+        let defaults = server_defaults(false);
         let (mut active, _) = nn.accept().await.unwrap();
         let original = setup(&mut active).await;
         exchange(&mut active, &original, 1, "getFileInfo", path, None, &info).await;

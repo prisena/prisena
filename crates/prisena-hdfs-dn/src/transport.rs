@@ -404,10 +404,11 @@ impl BlockStream<'_> {
             }
             (DataNodeProtection::Plaintext, sasl::Layer::Authentication)
         };
-        self.operation.observe_data_node_protection(observed);
-        if !observed.satisfies(minimum) {
+        if !observed.satisfies(minimum) || floor.confirm(observed).is_err() {
+            self.operation.refuse_data_node_protection(observed);
             return Err(Failure::ProtectionInsufficient);
         }
+        self.operation.observe_data_node_protection(observed);
         self.protection = match layer {
             sasl::Layer::Authentication => None,
             sasl::Layer::Aes(layer) => Some(ProtectedStream::Aes(layer)),
