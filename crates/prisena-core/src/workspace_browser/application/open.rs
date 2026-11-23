@@ -18,11 +18,23 @@ enum OpenBacking {
     Local(Arc<RootHandle>),
     #[cfg(feature = "hdfs")]
     Hdfs,
+    #[cfg(feature = "s3")]
+    S3,
+}
+
+#[cfg(any(feature = "hdfs", feature = "s3"))]
+pub(crate) struct BrowserRangeOpen {
+    pub selection: crate::RemoteRangeSelection,
+    #[cfg(feature = "s3")]
+    pub s3_credential_source: Option<crate::application_settings::CredentialSource>,
 }
 
 #[cfg(feature = "hdfs")]
 #[path = "hdfs_source/open.rs"]
 mod hdfs;
+#[cfg(feature = "s3")]
+#[path = "s3_source/open.rs"]
+mod s3;
 
 impl BrowserOpenSource {
     pub fn is_directory(&self) -> bool {
@@ -34,19 +46,49 @@ impl BrowserOpenSource {
             OpenBacking::Local(_) => false,
             #[cfg(feature = "hdfs")]
             OpenBacking::Hdfs => true,
+            #[cfg(feature = "s3")]
+            OpenBacking::S3 => true,
         }
+    }
+
+    #[cfg(feature = "s3")]
+    pub fn is_s3(&self) -> bool {
+        matches!(self.backing, OpenBacking::S3)
+    }
+
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
+    pub(crate) fn range_selection(
+        &self,
+        workspace: &crate::workspace_root::SelectedWorkspaceRegistry,
+    ) -> Result<BrowserRangeOpen, SelectedHostError> {
+        match self.backing {
+            #[cfg(feature = "hdfs")]
+            OpenBacking::Hdfs => Ok(BrowserRangeOpen {
+                selection: self.hdfs_range_selection(workspace)?,
+                #[cfg(feature = "s3")]
+                s3_credential_source: None,
+            }),
+            #[cfg(feature = "s3")]
+            OpenBacking::S3 => self.s3_range_selection(workspace),
+            OpenBacking::Local(_) => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),
+        }
+    }
+
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
+    pub(crate) fn retained_owner(&self) -> Arc<dyn Send + Sync> {
+        self.entry.retained_owner()
     }
 
     pub(crate) fn delegated(
         &self,
         reference: String,
     ) -> Result<DelegatedSource, SelectedHostError> {
-        #[cfg(not(feature = "hdfs"))]
+        #[cfg(not(any(feature = "hdfs", feature = "s3")))]
         let OpenBacking::Local(local) = &self.backing;
-        #[cfg(feature = "hdfs")]
+        #[cfg(any(feature = "hdfs", feature = "s3"))]
         let local = match &self.backing {
             OpenBacking::Local(root) => root,
-            OpenBacking::Hdfs => {
+            _ => {
                 return Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding));
             }
         };
@@ -118,6 +160,8 @@ impl ApplicationBrowser {
             }
             #[cfg(feature = "hdfs")]
             Engine::Hdfs(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
+            #[cfg(feature = "s3")]
+            Engine::S3(_) if entry.native.kind == BrowserEntryKind::File => (OpenBacking::S3, 0),
             #[cfg(feature = "s3")]
             Engine::S3(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
         };

@@ -142,7 +142,7 @@ impl S3WorkspaceMount {
                 connection_name: self.connection.display_name.clone(),
                 connection_revision: self.connection.key.connection_revision.clone(),
                 transport: self.connection.configuration.transport.into(),
-                file_open: RemoteRootFileOpen::None,
+                file_open: RemoteRootFileOpen::Direct,
             }),
         }
     }

@@ -23,7 +23,7 @@ const APPLICATION_SETTINGS_CHANGED_EVENT: &str = "prisena://application-settings
 #[derive(Clone)]
 pub(crate) struct ApplicationSettingsState {
     directory: Option<PathBuf>,
-    startup: Arc<Mutex<Option<SettingsStartup>>>,
+    pub(crate) startup: Arc<Mutex<Option<SettingsStartup>>>,
     #[cfg(prisena_remote_sources)]
     pub(crate) hdfs_checks: connections::hdfs::Checks,
 }

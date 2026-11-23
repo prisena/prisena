@@ -6,6 +6,14 @@ export function isStockHdfsTransport(transport: RemoteRootFacts["transport"] | u
   return transport === "hdfsSimple" || transport === "hdfsKerberos";
 }
 
+export function isS3Transport(transport: RemoteRootFacts["transport"] | undefined): transport is "httpCleartext" | "httpsSystemTrust" {
+  return transport === "httpCleartext" || transport === "httpsSystemTrust";
+}
+
+export function isHostRangeTransport(transport: RemoteRootFacts["transport"] | undefined): boolean {
+  return isStockHdfsTransport(transport) || isS3Transport(transport);
+}
+
 /** These labels describe a typed Host copy, never a path or Revision heuristic. */
 export const COPY_ACCESS_LABELS = {
   sftp: "storageBrowser.copy.accessSftp",

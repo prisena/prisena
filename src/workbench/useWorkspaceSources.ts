@@ -55,7 +55,7 @@ import { runStateIsPending } from "./runRecords";
 import { browserOpenFailureKey, openCopyFailureKey } from "../components/explorer/storageBrowserRows";
 import { FormatJobFailure, hostRefusalCode } from "../api/formatOperation";
 import { openCopyFailureCode } from "../api/openCopyFailure";
-import { capturedCopyServer, isRemoteLiveSource, isStockHdfsTransport } from "./sourceAccessPresentation";
+import { capturedCopyServer, isHostRangeTransport, isRemoteLiveSource } from "./sourceAccessPresentation";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
 
 export function useWorkspaceSources({
@@ -370,7 +370,7 @@ export function useWorkspaceSources({
       ...EMPTY_OPENING_TARGET,
       sourceName: options.sourceName ?? null,
       targetKind: options.targetKind ?? null,
-      remote: isStockHdfsTransport(workspaceRef.current.workspaceRoot?.root.remote?.transport),
+      remote: isHostRangeTransport(workspaceRef.current.workspaceRoot?.root.remote?.transport),
       ...(options.copy ? { copyServer: options.copyServer ?? "" } : {}),
       replay: { kind: "browserSelection", selection, options },
     }, placement);

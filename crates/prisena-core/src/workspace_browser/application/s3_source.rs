@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn saved_s3_prefix_lists_through_storage_access_and_grants_no_open() {
+    async fn saved_s3_prefix_requires_explicit_open_to_bind_one_file() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
@@ -304,7 +304,7 @@ mod tests {
         let root = workbench.workspace().bind_s3(mount).unwrap();
         assert_eq!(
             root.remote.unwrap().file_open,
-            crate::workspace_root::RemoteRootFileOpen::None
+            crate::workspace_root::RemoteRootFileOpen::Direct
         );
 
         let browser = service();
@@ -398,13 +398,51 @@ mod tests {
         })
         .await
         .unwrap_or_else(|error| panic!("S3 listing did not arrive: {error}; server finished: {}; observed: {observed:?}", server.is_finished()));
-        assert!(matches!(
-            browser.prepare_open(
+        let opened = browser
+            .prepare_open(
                 &document,
-                &BrowserOpenSelection::CurrentNameBinding { view, display_id }
+                &BrowserOpenSelection::CurrentNameBinding { view, display_id },
             )
-            , Err(error) if error == unavailable(BrowserErrorCode::UnsupportedPath)
-        ));
+            .unwrap();
+        opened
+            .verify_s3_open(workbench.workspace(), settings.snapshot())
+            .unwrap();
+        let range = opened
+            .range_selection(workbench.workspace())
+            .unwrap()
+            .selection;
+        assert_eq!(
+            range.locator.as_s3().unwrap().object_key(),
+            Some(b"oracle/sample.parquet".as_slice())
+        );
+        assert_eq!(range.source_path, "s3://owner/oracle/sample.parquet");
+        let prior_config = settings.snapshot().connections()[0]
+            .access
+            .s3()
+            .unwrap()
+            .clone();
+        apply_connection_mutation(
+            &mut settings,
+            ConnectionMutationRequest {
+                expected_document_revision: mounted.registry.document_revision,
+                mutation: ConnectionMutation::UpdateS3Connection {
+                    connection_id: range.session_key.connection_id,
+                    expected_connection_revision: range.session_key.connection_revision,
+                    display_name: "S3 fixture".into(),
+                    config: S3ConnectionAccess {
+                        addressing: Addressing::VirtualHostedStyle,
+                        ..prior_config
+                    },
+                    credential: S3CredentialChange::KeepCurrent,
+                },
+            },
+        )
+        .unwrap();
+        assert!(
+            opened
+                .verify_s3_open(workbench.workspace(), settings.snapshot())
+                .is_err()
+        );
         browser.close();
         server.await.unwrap();
     }

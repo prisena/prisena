@@ -56,6 +56,7 @@ ERROR_CODES = {
 }
 RESPONSE_KINDS = {"hold-headers", "hold-body", "status", "malformed", "oversized", "truncate-body"}
 MODIFIER_KINDS = {"no-echo", "bad-encoding", "raw-bytes", "chunked", "page-cap"}
+RULE_OPERATIONS = ("list", "head", "get-object", "head-object", "any")
 MALFORMED = {"truncated", "wrong-root", "doctype", "bad-truncated", "token-mismatch"}
 
 
@@ -220,8 +221,8 @@ class Rule:
             raise ValueError(f"malformed variant must be one of {sorted(MALFORMED)}")
         if kind == "page-cap" and not (isinstance(spec.get("max"), int) and spec["max"] > 0):
             raise ValueError("page-cap needs a positive max")
-        if spec.get("op", "list") not in ("list", "head", "any"):
-            raise ValueError("op must be list, head or any")
+        if spec.get("op", "list") not in RULE_OPERATIONS:
+            raise ValueError("op must be list, head, get-object, head-object or any")
         count = spec.get("count")
         if count is not None and (not isinstance(count, int) or count < 1):
             raise ValueError("count must be a positive integer")
@@ -262,9 +263,11 @@ class Rule:
 
 
 class State:
-    def __init__(self, log_path, wp3_delay):
+    def __init__(self, log_path, wp3_delay, *, allow_oracle_rewrite=False):
         self.lock = threading.Condition()
         self.buckets = dataset()
+        self.allow_oracle_rewrite = allow_oracle_rewrite
+        self.oracle_rewritten = False
         self.sorted = {name: sorted(objects) for name, objects in self.buckets.items()}
         self.rules = []
         self.next_rule = 1
@@ -372,6 +375,23 @@ class State:
             return waiting
 
     # -- objects -------------------------------------------------------
+    def rewrite_oracle(self):
+        """Replace the in-memory test object with a different fixed revision."""
+        with self.lock:
+            if not self.allow_oracle_rewrite:
+                raise ValueError("the built-in Parquet oracle is immutable")
+            if self.oracle_rewritten:
+                raise ValueError("the test oracle is already rewritten")
+            objects = self.buckets["owner"]
+            original = objects[ORACLE_KEY]
+            body = original.body
+            assert body is not None
+            replacement = body[:4] + bytes([body[4] ^ 1]) + body[5:]
+            modified = original.modified + datetime.timedelta(seconds=1)
+            objects[ORACLE_KEY] = Obj(ORACLE_KEY, original.size, modified, body=replacement)
+            self.oracle_rewritten = True
+            return {"rewritten": True, "size": original.size}
+
     def edit(self, request):
         op = request.get("op")
         bucket = request.get("bucket", "owner")
@@ -522,7 +542,7 @@ class S3Handler(BaseHTTPRequestHandler):
                 "ifUnmodifiedSince": "If-Unmodified-Since" in self.headers} if object_path else {}),
         })
         self.seq = entry["seq"]
-        plan, rules = self.state.plan("list" if op == "list" else "head" if op == "head" else "other", bucket, prefix)
+        plan, rules = self.state.plan(op, bucket, prefix)
         if rules:
             entry["rules"] = rules
         log_line(f"#{entry['seq']} {entry['method']} {op} {bucket or '-'} prefix={entry['prefix']!r}"
@@ -1020,6 +1040,10 @@ class ControlHandler(BaseHTTPRequestHandler):
                 self.reply(200, {"outage": on})
             elif self.path == "/objects":
                 self.reply(200, state.edit(request))
+            elif self.path == "/oracle/rewrite":
+                if request != {}:
+                    raise ValueError("the test oracle rewrite takes an empty object")
+                self.reply(200, state.rewrite_oracle())
             elif self.path == "/mark":
                 entry = state.record({"mark": str(request.get("label", ""))[:200]})
                 log_line(f"mark #{entry['seq']} {entry['mark']!r}")
@@ -1041,7 +1065,8 @@ def serve(args):
         check_port(port)
     if len(set(ports)) != len(ports):
         raise SystemExit("the S3, control and stall ports must differ")
-    state = State(pathlib.Path(args.log).resolve(), args.wp3_delay)
+    state = State(pathlib.Path(args.log).resolve(), args.wp3_delay,
+                  allow_oracle_rewrite=args.allow_oracle_rewrite)
     state.record({"mark": f"serve on {HOST}:{args.port}, control {args.control_port}, stall {args.stall_port}"})
     data = DataServer(state, args.port)
     data.start()
@@ -1104,6 +1129,8 @@ def ctl(args):
         result = call(args, "POST", "/rules/clear", {})
     elif command == "release":
         result = call(args, "POST", "/release", {})
+    elif command == "rewrite-oracle":
+        result = call(args, "POST", "/oracle/rewrite", {})
     elif command == "outage":
         result = call(args, "POST", "/outage", {"on": args.switch == "on"})
     elif command in ("put", "delete"):
@@ -1135,6 +1162,8 @@ def main():
     s.add_argument("--log", default=str(HERE / "work" / "requests.jsonl"), help="JSON-lines request log")
     s.add_argument("--wp3-delay", type=float, default=10.0,
                    help="seconds a wp3 listing under slow/ waits, as the WP3 smoke server (default 10)")
+    s.add_argument("--allow-oracle-rewrite", action="store_true",
+                   help="allow one in-memory rewrite of the fixed test object")
     c = sub.add_parser("ctl", help="drive a running endpoint")
     c.add_argument("--control-port", type=int, default=19085)
     cs = c.add_subparsers(dest="command", required=True)
@@ -1143,7 +1172,7 @@ def main():
     add.add_argument("kind", choices=sorted(RESPONSE_KINDS | MODIFIER_KINDS))
     add.add_argument("--bucket")
     add.add_argument("--prefix", help="match requests whose prefix starts with this")
-    add.add_argument("--op", choices=["list", "head", "any"])
+    add.add_argument("--op", choices=RULE_OPERATIONS)
     add.add_argument("--count", type=int, help="apply to this many matching requests (default: until cleared)")
     add.add_argument("--seconds", type=float, help="hold time (hold-headers, hold-body); omit to hold until release")
     add.add_argument("--code", type=int, help="HTTP status (status)")
@@ -1154,6 +1183,7 @@ def main():
     add.add_argument("--max", type=int, help="largest page (page-cap)")
     cs.add_parser("clear", help="remove every rule")
     cs.add_parser("release", help="release every held response")
+    cs.add_parser("rewrite-oracle", help="replace the test oracle once when the running fixture opts in")
     p = cs.add_parser("outage", help="on closes the S3 port (connections refused); off binds it again")
     p.add_argument("switch", choices=["on", "off"])
     for name in ("put", "delete"):

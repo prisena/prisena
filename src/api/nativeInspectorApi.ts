@@ -151,7 +151,7 @@ import {
   type PublishedGenerationBinding,
 } from "./formatOperation";
 import { operationFailureFromError } from "./operationFailure";
-import { isStockHdfsTransport } from "../workbench/sourceAccessPresentation";
+import { isHostRangeTransport, isStockHdfsTransport } from "../workbench/sourceAccessPresentation";
 import {
   QueryCanceledError,
   QueryFailedWithEvidence,
@@ -1166,9 +1166,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
       if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
       if (root.remote?.fileOpen.kind === "none") throw new Error("storageBrowserOpenUnavailable");
-      const hdfs = isStockHdfsTransport(root.remote?.transport);
+      const hostRange = isHostRangeTransport(root.remote?.transport);
       let formatId: FormatId;
-      if (hdfs) {
+      if (hostRange) {
         if (target.entry.kind !== "file" || copy) throw new Error("storageBrowserOpenUnavailable");
         const candidates = remoteRangeFileFormats(explicitFormatId === undefined ? target.entry.name.display : undefined);
         const selected = explicitFormatId === undefined ? (candidates.length === 1 ? candidates[0] : undefined)
@@ -1188,7 +1188,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
         const manifest = selectedManifestForPlugin(descriptor.pluginId);
         // Metadata-file pickers need an additional held-entry selection seam.
-        if (!manifest || manifest.open.picker === "tableWithMetadata" || (hdfs && !opensRemoteRangeFile(manifest))) {
+        if (!manifest || manifest.open.picker === "tableWithMetadata" || (hostRange && !opensRemoteRangeFile(manifest))) {
           throw new Error("storageBrowserOpenUnavailable");
         }
         await acceptTypedNativeSource(opening, () => host("accept_browser_entry_source", {

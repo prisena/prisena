@@ -62,10 +62,6 @@ impl BrowserOpenSource {
             source_path,
         })
     }
-
-    pub(crate) fn retained_owner(&self) -> Arc<dyn Send + Sync> {
-        self.entry.retained_owner()
-    }
 }
 
 fn display_path(endpoint: &str, path: &HdfsAbsolutePath) -> Result<String, SelectedHostError> {

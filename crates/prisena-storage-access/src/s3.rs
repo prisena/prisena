@@ -77,6 +77,28 @@ impl StorageAccess {
         scope: RequestScope,
         use_vault: bool,
     ) -> Result<Option<SystemTime>, StorageError> {
+        self.prepare_s3_authority(scope, use_vault, RevisionCheck::Current)
+            .await
+    }
+
+    /// For a file bound by the native Open owner. Later reading operations
+    /// retain the opened Revision and borrow the same still-live Binding.
+    pub async fn prepare_opened_s3_source(
+        &self,
+        scope: RequestScope,
+        use_vault: bool,
+    ) -> Result<(), StorageError> {
+        self.prepare_s3_authority(scope, use_vault, RevisionCheck::OpenedSource)
+            .await
+            .map(|_| ())
+    }
+
+    async fn prepare_s3_authority(
+        &self,
+        scope: RequestScope,
+        use_vault: bool,
+        revision_check: RevisionCheck,
+    ) -> Result<Option<SystemTime>, StorageError> {
         let operation = self.sessions.operation(scope)?;
         let source = self
             .s3_credentials
@@ -86,7 +108,10 @@ impl StorageAccess {
         let reply = self
             .dispatch(operation, None, move |_, io| async move {
                 crate::execute_call(&io, async {
-                    let credential = io.s3_state().authorize(&io, &source, use_vault).await?;
+                    let credential = io
+                        .s3_state()
+                        .authorize(&io, &source, use_vault, Some(revision_check))
+                        .await?;
                     if let Some(credential) = credential {
                         credential.check_expiry()?;
                         Ok(credential.expires_at)
@@ -101,7 +126,15 @@ impl StorageAccess {
             .as_ref()
             .is_err_and(|error| error.reason == StorageFailure::Revoked)
         {
-            self.revoke_session(scope.session);
+            match revision_check {
+                RevisionCheck::Current => {
+                    // A superseded browse must retire without revoking a
+                    // file already opened under the original live Binding.
+                    self.drain_session(scope.session);
+                    self.cancel_operation(scope.operation);
+                }
+                RevisionCheck::OpenedSource => self.revoke_session(scope.session),
+            }
         }
         Ok(reply?.value)
     }
@@ -153,6 +186,20 @@ pub trait S3CredentialSource: Send + Sync + 'static {
         &self,
         key: &StorageSessionKey,
     ) -> Result<S3StaticCredential, StorageFailure>;
+
+    fn authorize_opened_anonymous_s3(
+        &self,
+        _key: &StorageSessionKey,
+    ) -> Result<(), StorageFailure> {
+        Err(StorageFailure::Revoked)
+    }
+
+    fn read_opened_s3_credentials(
+        &self,
+        _key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        Err(StorageFailure::Revoked)
+    }
 }
 
 pub struct S3StaticCredential {
@@ -162,6 +209,17 @@ pub struct S3StaticCredential {
     session_token: Option<Zeroizing<String>>,
     expires_at: Option<SystemTime>,
     expiry_deadline: Option<Instant>,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RevisionCheck {
+    Current,
+    OpenedSource,
+}
+
+struct S3OperationAuthority {
+    revision_check: RevisionCheck,
+    credential: Option<S3StaticCredential>,
 }
 
 impl S3StaticCredential {
@@ -233,7 +291,7 @@ pub struct S3Backend {
 
 #[derive(Default)]
 pub(crate) struct OperationState {
-    authorized: OnceLock<Result<Option<S3StaticCredential>, StorageFailure>>,
+    authorized: OnceLock<Result<S3OperationAuthority, StorageFailure>>,
     acquisition: Mutex<()>,
     clients: Mutex<Vec<OriginClient>>,
     file: tokio::sync::Mutex<Option<S3ObjectWitness>>,
@@ -271,8 +329,10 @@ impl S3Backend {
         let state = io.s3_state();
         let credential = match &self.authentication {
             S3Authentication::Anonymous => None,
-            S3Authentication::SavedAnonymous(source) => state.authorize(io, source, false).await?,
-            S3Authentication::Static(source) => state.authorize(io, source, true).await?,
+            S3Authentication::SavedAnonymous(source) => {
+                state.authorize(io, source, false, None).await?
+            }
+            S3Authentication::Static(source) => state.authorize(io, source, true, None).await?,
         };
         // An exclusive client loan prevents a second call taking a connection
         // before the first call has validated the complete exchange.
@@ -579,12 +639,14 @@ impl OperationState {
         io: &IoContext,
         source: &Arc<dyn S3CredentialSource>,
         use_vault: bool,
+        revision_check: Option<RevisionCheck>,
     ) -> Result<Option<&S3StaticCredential>, StorageFailure> {
         if self.authorized.get().is_none() {
             let source = Arc::clone(source);
+            let check = revision_check.unwrap_or(RevisionCheck::Current);
             io.run_blocking(move |io| {
                 io.s3_state()
-                    .load_authority(&io, source.as_ref(), use_vault)
+                    .load_authority(&io, source.as_ref(), use_vault, check)
             })
             .await?;
         }
@@ -594,10 +656,12 @@ impl OperationState {
             .ok_or(StorageFailure::Internal)?
             .as_ref()
             .map_err(Clone::clone)?;
-        if result.is_some() != use_vault {
+        if result.credential.is_some() != use_vault
+            || revision_check.is_some_and(|check| check != result.revision_check)
+        {
             return Err(StorageFailure::PermissionDenied);
         }
-        Ok(result.as_ref())
+        Ok(result.credential.as_ref())
     }
 
     fn load_authority(
@@ -605,6 +669,7 @@ impl OperationState {
         io: &IoContext,
         source: &dyn S3CredentialSource,
         use_vault: bool,
+        revision_check: RevisionCheck,
     ) -> Result<(), StorageFailure> {
         // The blocking task finishes the one acquisition even when its caller
         // drops the future. The session gate is never held over a Vault read.
@@ -614,15 +679,30 @@ impl OperationState {
         }
         let read = io.authorize_s3_credential(|| Ok(())).and_then(|()| {
             let key = io.session_key();
-            if !use_vault {
-                source.authorize_anonymous_s3(key)?;
-                return Ok(None);
-            }
-            let credential = source.read_s3_credentials(key)?;
-            if credential.binding_id != key.credential_binding {
+            let credential = match (use_vault, revision_check) {
+                (false, RevisionCheck::Current) => {
+                    source.authorize_anonymous_s3(key)?;
+                    None
+                }
+                (false, RevisionCheck::OpenedSource) => {
+                    source.authorize_opened_anonymous_s3(key)?;
+                    None
+                }
+                (true, RevisionCheck::Current) => Some(source.read_s3_credentials(key)?),
+                (true, RevisionCheck::OpenedSource) => {
+                    Some(source.read_opened_s3_credentials(key)?)
+                }
+            };
+            if credential
+                .as_ref()
+                .is_some_and(|value| value.binding_id != key.credential_binding)
+            {
                 return Err(StorageFailure::CredentialUnavailable);
             }
-            Ok(Some(credential))
+            Ok(S3OperationAuthority {
+                revision_check,
+                credential,
+            })
         });
         let publish = io.authorize_s3_credential(|| {
             self.authorized

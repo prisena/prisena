@@ -66,6 +66,11 @@ witness for later live reads.
 [Native HDFS reading](HDFS_REMOTE_READING.md) ·
 [S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection)
 
+The remote development selection can open an explicitly selected S3
+Parquet object and run bounded Preview, Page reads and read-only SQL
+through the same Host Range Channel.
+[Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
+
 ## Inspection and query evidence
 
 | Surface | Current behavior | Evidence boundary |
@@ -308,8 +313,7 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- S3 Parquet Open and read-only SQL through the Host Range Channel, and SFTP
-  and FTPS browsing and captured copies through the Storage Access Layer.
+- SFTP and FTPS browsing and captured copies through the Storage Access Layer.
   [Remote storage stages](research/remote-storage-restart-plan-20261119.md#7-分阶段计划)
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,

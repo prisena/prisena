@@ -1156,9 +1156,11 @@ responses, raw headers and framing inside the request deadline and
 cancellation scope. Range buffers use the existing Job and process
 limits. Draining a session fences the initial Vault acquisition and its
 publication. An operation that acquired its credential can finish with it.
-The remote development selection uses it for saved S3 Connections and
-Explorer prefix browsing. A browsing Slice borrows its own credential and
-the exact Connection Revision. S3 Parquet acceptance is tracked separately.
+The remote development selection uses it for saved S3 Connections,
+Explorer prefix browsing, and Parquet range reads. A browsing Slice
+checks the exact saved Connection Revision. An explicit Open holds that
+Revision and observes one file. Later Jobs borrow its still-live Binding
+and validate the original witness.
 [S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection) ·
 [S3 restart](https://github.com/prisena/prisena/issues/1095)
 

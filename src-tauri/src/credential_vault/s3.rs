@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use prisena_core::application_settings::{NativeSettings, SettingsSnapshot, SettingsStartup};
+use prisena_core::application_settings::{
+    CredentialSource, NativeSettings, SettingsSnapshot, SettingsStartup,
+};
 use prisena_core::connection_registry::{
     ConnectionMutationResponse, PreparedS3CredentialMutation, S3_CREDENTIAL_BINDING_PREFIX,
     parse_s3_credential_expiry,
@@ -141,7 +143,8 @@ impl VaultS3Credentials {
     fn with_saved_binding<T>(
         &self,
         key: &StorageSessionKey,
-        use_vault: bool,
+        expected_source: CredentialSource,
+        revision: RevisionAccess,
         use_binding: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
         let settings = self
@@ -156,23 +159,22 @@ impl VaultS3Credentials {
         }
         let current = S3ConnectionBinding::select(settings.snapshot(), &key.connection_id)
             .map_err(|_| StorageFailure::Revoked)?;
-        if current.key != *key || current.uses_vault() != use_vault {
+        if current.key.credential_binding != key.credential_binding
+            || current.key.trust_epoch != key.trust_epoch
+            || current.credential != expected_source
+            || (revision == RevisionAccess::Current
+                && current.key.connection_revision != key.connection_revision)
+        {
             return Err(StorageFailure::Revoked);
         }
         use_binding()
     }
-}
-
-impl S3CredentialSource for VaultS3Credentials {
-    fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
-        self.with_saved_binding(key, false, || Ok(()))
-    }
-
-    fn read_s3_credentials(
+    fn read_static(
         &self,
         key: &StorageSessionKey,
+        revision: RevisionAccess,
     ) -> Result<S3StaticCredential, StorageFailure> {
-        self.with_saved_binding(key, true, || {
+        self.with_saved_binding(key, CredentialSource::VaultStatic {}, revision, || {
             let vault = self
                 .vault
                 .upgrade()
@@ -192,6 +194,46 @@ impl S3CredentialSource for VaultS3Credentials {
                 .ok_or(StorageFailure::CredentialUnavailable)?;
             NativeS3Credential::decode(&payload)?.for_binding(key.credential_binding.clone())
         })
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RevisionAccess {
+    Current,
+    OpenedSource,
+}
+
+impl S3CredentialSource for VaultS3Credentials {
+    fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        self.with_saved_binding(
+            key,
+            CredentialSource::Anonymous {},
+            RevisionAccess::Current,
+            || Ok(()),
+        )
+    }
+
+    fn read_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        self.read_static(key, RevisionAccess::Current)
+    }
+
+    fn authorize_opened_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        self.with_saved_binding(
+            key,
+            CredentialSource::Anonymous {},
+            RevisionAccess::OpenedSource,
+            || Ok(()),
+        )
+    }
+
+    fn read_opened_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        self.read_static(key, RevisionAccess::OpenedSource)
     }
 }
 
@@ -454,7 +496,27 @@ mod tests {
             source.authorize_anonymous_s3(&key),
             Err(StorageFailure::Revoked)
         );
+        assert!(source.authorize_opened_anonymous_s3(&key).is_ok());
         assert!(source.authorize_anonymous_s3(&new).is_ok());
+        {
+            let mut startup = vault.settings.blocking_lock();
+            let settings = ready_settings(&mut startup).unwrap();
+            apply_connection_mutation(
+                settings,
+                ConnectionMutationRequest {
+                    expected_document_revision: settings.snapshot().document_revision(),
+                    mutation: ConnectionMutation::DeleteConnection {
+                        connection_id: new.connection_id,
+                        expected_connection_revision: new.connection_revision,
+                    },
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            source.authorize_opened_anonymous_s3(&key),
+            Err(StorageFailure::Revoked)
+        );
     }
 
     #[test]
