@@ -2238,9 +2238,9 @@ impl Workbench {
             .opening_route_provider(ProviderOperation::verified(selection))?;
         let reference = mint_private_identity("source")?;
         // Descriptor-relative opening is outside all Root/Window state locks.
-        #[cfg(feature = "hdfs")]
+        #[cfg(any(feature = "hdfs", feature = "s3"))]
         let delegated = if source.is_remote_range() {
-            let selection = source.hdfs_range_selection(&self.workspace)?;
+            let selection = source.range_selection(&self.workspace)?;
             DelegatedSource::remote_range(
                 reference.clone(),
                 lock(&self.process.range_sources)?.bind(selection)?,
@@ -2249,7 +2249,7 @@ impl Workbench {
         } else {
             source.delegated(reference.clone())?
         };
-        #[cfg(not(feature = "hdfs"))]
+        #[cfg(not(any(feature = "hdfs", feature = "s3")))]
         let delegated = source.delegated(reference.clone())?;
         let browser = self.storage_browser().map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "browser-owner")

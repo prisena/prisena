@@ -1,7 +1,7 @@
 import type { WorkspaceRootSummary } from "../generated/wire/types";
 import { validateWorkspaceRootSummary } from "../generated/wire/validators";
 import { BUILD_REMOTE_SOURCES } from "../buildSelection";
-import { isStockHdfsTransport } from "../workbench/sourceAccessPresentation";
+import { isS3Transport, isStockHdfsTransport } from "../workbench/sourceAccessPresentation";
 import { validateWire } from "./wire";
 
 export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
@@ -9,7 +9,7 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   if (root.kind === "localDirectory" && root.remote === undefined) return root;
   if (BUILD_REMOTE_SOURCES && root.kind === "objectStore" && root.remote) {
     const { transport, fileOpen } = root.remote;
-    if ((transport === "httpsSystemTrust" || transport === "httpCleartext") && fileOpen.kind === "none") return root;
+    if (isS3Transport(transport) && (fileOpen.kind === "direct" || fileOpen.kind === "none")) return root;
   }
   if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory" && root.remote) {
     const { transport, fileOpen } = root.remote;

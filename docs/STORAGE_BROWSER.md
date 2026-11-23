@@ -65,9 +65,10 @@ outside the qualified scope.
 An edit retains the Window's Root when the saved path is unchanged and
 requires a fresh browsing gesture under the updated Binding. Replacing
 credentials revokes old Binding instances. Vault Lock fences new operations
-and in-progress credential acquisition. Explorer listings carry metadata and
-no object-body read authority. The explicit file Open stage is tracked in
-[#1236](https://github.com/prisena/prisena/issues/1236).
+and in-progress credential acquisition. Explorer listings carry metadata.
+An explicit Parquet Open checks the retained object row against the saved
+Mount and binds the literal key for conditional Host reads.
+[Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
 
 ### Observation contract and earlier implementations
 

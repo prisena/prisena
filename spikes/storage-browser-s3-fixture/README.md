@@ -100,6 +100,12 @@ partNumber requests return 400. Other conditional/caching features are absent.
 Control refuses put/delete/rename of the oracle or rename onto its key. No
 control request supplies a source path or body. Every other object, including
 all synthetic `.parquet` names, stays metadata-only and GET/HEAD returns 404.
+For the source-change smoke, start a disposable fixture with
+`serve --allow-oracle-rewrite`. Its `ctl rewrite-oracle` command replaces the
+in-memory oracle once. It changes one byte and the HTTP revision validators.
+Restarting the fixture restores the original tracked bytes. The original
+file and the default immutable fixture remain suitable for parity and
+throughput checks.
 For WP14 layout hints, ordinary metadata-only `ctl put` objects beneath
 `t/_delta_log/`, `t/metadata/`, `t/schema/` and `t/.hoodie/` remain sufficient;
 these names do not gain read or table-Open authority.
@@ -114,6 +120,7 @@ these names do not gain read or table-Open authority.
 | `add KIND [options]` | add a rule (below) |
 | `clear` | remove every rule |
 | `release` | release every held response, the `wp3` delay included |
+| `rewrite-oracle` | replace the in-memory oracle once in an opted-in fixture |
 | `outage on` / `outage off` | close the S3 port (connections refused) / bind it again; data, rules and log stay |
 | `put KEY [--size N]`, `delete KEY`, `rename KEY NEWKEY` (`--bucket`, default `owner`) | change objects; `put` on an existing key changes its size, ETag and LastModified |
 | `mark [LABEL]` | write a marker into the log and print its sequence number |
@@ -126,9 +133,10 @@ The same operations are JSON over HTTP on the control port (`GET /state`,
 
 ## Rules
 
-A rule applies to matching LIST requests (`--op head` or `--op any` widens
-it) until `--count` runs out or `clear`. `head` selects HeadBucket; object
-reads match only `--op any`. `--bucket` and `--prefix` (the
+A rule applies to matching LIST requests by default until `--count` runs out
+or `clear`. `--op head` selects HeadBucket. `--op get-object` and
+`--op head-object` select the corresponding object operations, and
+`--op any` includes all operations. `--bucket` and `--prefix` (the
 request's prefix starts with it) narrow it. Every response kind forms one
 family and each modifier its own; for a request, the newest matching rule of
 each family applies, and only an applied rule spends its count. Adding a rule

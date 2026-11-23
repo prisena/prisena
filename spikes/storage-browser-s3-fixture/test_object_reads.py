@@ -205,6 +205,33 @@ class ObjectHttpTests(unittest.TestCase):
             result = fixture.call(SimpleNamespace(control_port=self.port), "GET", "/state")
         self.assertEqual(result, {"direct": True})
 
+    def test_opt_in_rewrite_changes_the_live_object_and_refuses_its_old_validator(self):
+        with self.assertRaisesRegex(ValueError, "immutable"):
+            self.state.rewrite_oracle()
+        with mock.patch.object(self.state, "allow_oracle_rewrite", True):
+            try:
+                changed = self.state.rewrite_oracle()
+                self.assertEqual(changed, {"rewritten": True, "size": fixture.ORACLE_SIZE})
+                status, headers, _ = self.request("HEAD")
+                self.assertEqual(status, 200)
+                self.assertNotEqual(headers["etag"], self.etag)
+                self.assertEqual(self.request(headers=[("If-Match", self.etag), ("Range", "bytes=0-7")])[0], 412)
+                status, _, body = self.request(headers=[("If-Match", headers["etag"]), ("Range", "bytes=0-7")])
+                self.assertEqual(status, 206)
+                self.assertEqual(body, self.oracle.body[:4] + bytes([self.oracle.body[4] ^ 1]) + self.oracle.body[5:8])
+                with self.assertRaisesRegex(ValueError, "already rewritten"):
+                    self.state.rewrite_oracle()
+            finally:
+                with self.state.lock:
+                    self.state.buckets["owner"][fixture.ORACLE_KEY] = self.oracle
+                    self.state.oracle_rewritten = False
+
+    def test_get_object_fault_is_independent_of_head(self):
+        self.state.add_rule({"kind": "status", "code": 412, "op": "get-object", "bucket": "owner", "count": 1})
+        self.assertEqual(self.request("HEAD")[0], 200)
+        self.assertEqual(self.request(headers=[("If-Match", self.etag), ("Range", "bytes=0-7")])[0], 412)
+        self.assertEqual(self.request(headers=[("If-Match", self.etag), ("Range", "bytes=0-7")])[0], 206)
+
     def test_auth_and_condition_values_never_reach_logs(self):
         markers = ("AUTH_PRIVATE_MARKER", "TOKEN_PRIVATE_MARKER", "ETAG_PRIVATE_MARKER",
                    "DATE_PRIVATE_MARKER", "RANGE_PRIVATE_MARKER", "QUERY_PRIVATE_MARKER")

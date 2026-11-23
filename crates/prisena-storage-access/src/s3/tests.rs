@@ -52,11 +52,24 @@ impl S3CredentialSource for SavedAnonymousSource {
     ) -> Result<S3StaticCredential, StorageFailure> {
         Err(StorageFailure::CredentialUnavailable)
     }
+
+    fn authorize_opened_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        let current = lock(&self.0);
+        if current.connection_id == key.connection_id
+            && current.credential_binding == key.credential_binding
+            && current.trust_epoch == key.trust_epoch
+        {
+            Ok(())
+        } else {
+            Err(StorageFailure::Revoked)
+        }
+    }
 }
 
 #[tokio::test]
-async fn a_racing_old_anonymous_session_cannot_reacquire_saved_authority() {
-    let (_origin, url) = listener().await;
+async fn a_stale_browse_cannot_dispatch_or_revoke_an_already_opened_source() {
+    let (origin, url) = listener().await;
+    let server = tokio::spawn(serve(origin, vec![head_response("one", 6, "null")]));
     let key = StorageSessionKey {
         connection_id: "connection".into(),
         connection_revision: "previous".into(),
@@ -84,14 +97,33 @@ async fn a_racing_old_anonymous_session_cannot_reacquire_saved_authority() {
     let pending = scope(&access, original, LIST_DIRECTORY_ENVELOPE);
     access.prepare_s3_operation(pending, false).await.unwrap();
     lock(&source.0).connection_revision = "replacement".into();
-    access.revoke_credential_binding(&key.connection_id, &key.credential_binding);
+    access.drain_session_key(&key);
     let recreated = session();
     assert_ne!(recreated, original);
+    let opened = scope(&access, recreated, OPEN_ENVELOPE);
+    access
+        .prepare_opened_s3_source(opened, false)
+        .await
+        .unwrap();
     let stale = scope(&access, recreated, LIST_DIRECTORY_ENVELOPE);
     let refusal = access.prepare_s3_operation(stale, false).await.unwrap_err();
     assert_eq!(refusal.reason, StorageFailure::Revoked);
     assert_eq!(refusal.usage.physical_attempts, 0);
-    assert!(access.session_key(recreated).is_err());
+    assert!(
+        access
+            .begin_operation(recreated, LIST_DIRECTORY_ENVELOPE, None)
+            .is_err()
+    );
+    assert_eq!(
+        head(&access, opened, object(b"sample"))
+            .await
+            .witness
+            .file_len(),
+        6
+    );
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].starts_with("HEAD /owner/sample HTTP/1.1\r\n"));
 }
 
 struct ExpiringCredentials(SystemTime);

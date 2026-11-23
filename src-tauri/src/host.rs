@@ -1730,8 +1730,28 @@ async fn accept_browser_entry_source<R: Runtime>(
             },
         )?;
     }
+    #[cfg(prisena_remote_sources)]
+    let settings = window
+        .app_handle()
+        .state::<application_settings_runtime::ApplicationSettingsState>()
+        .startup
+        .clone();
     tauri::async_runtime::spawn_blocking(move || {
         guard.accept_source(|| {
+            #[cfg(prisena_remote_sources)]
+            let _settings_owner = if source.is_s3() {
+                let mut startup = settings.blocking_lock();
+                let settings = application_settings_runtime::ready_settings(&mut startup)?;
+                if settings.is_commit_indeterminate() {
+                    return Err("connectionCommitIndeterminate".to_owned());
+                }
+                source
+                    .verify_s3_open(workbench.workspace(), settings.snapshot())
+                    .map_err(command_error)?;
+                Some(startup)
+            } else {
+                None
+            };
             workbench
                 .accept_browser_source_qualified(&selected, &request.open_request_id, source)
                 .map(|reference| {

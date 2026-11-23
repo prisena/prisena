@@ -142,6 +142,7 @@ impl VaultS3Credentials {
         &self,
         key: &StorageSessionKey,
         use_vault: bool,
+        current_revision_only: bool,
         use_binding: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
         let settings = self
@@ -156,23 +157,21 @@ impl VaultS3Credentials {
         }
         let current = S3ConnectionBinding::select(settings.snapshot(), &key.connection_id)
             .map_err(|_| StorageFailure::Revoked)?;
-        if current.key != *key || current.uses_vault() != use_vault {
+        if current.key.credential_binding != key.credential_binding
+            || current.key.trust_epoch != key.trust_epoch
+            || current.uses_vault() != use_vault
+            || (current_revision_only && current.key.connection_revision != key.connection_revision)
+        {
             return Err(StorageFailure::Revoked);
         }
         use_binding()
     }
-}
-
-impl S3CredentialSource for VaultS3Credentials {
-    fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
-        self.with_saved_binding(key, false, || Ok(()))
-    }
-
-    fn read_s3_credentials(
+    fn read_static(
         &self,
         key: &StorageSessionKey,
+        current_revision_only: bool,
     ) -> Result<S3StaticCredential, StorageFailure> {
-        self.with_saved_binding(key, true, || {
+        self.with_saved_binding(key, true, current_revision_only, || {
             let vault = self
                 .vault
                 .upgrade()
@@ -192,6 +191,30 @@ impl S3CredentialSource for VaultS3Credentials {
                 .ok_or(StorageFailure::CredentialUnavailable)?;
             NativeS3Credential::decode(&payload)?.for_binding(key.credential_binding.clone())
         })
+    }
+}
+
+impl S3CredentialSource for VaultS3Credentials {
+    fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        self.with_saved_binding(key, false, true, || Ok(()))
+    }
+
+    fn read_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        self.read_static(key, true)
+    }
+
+    fn authorize_opened_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        self.with_saved_binding(key, false, false, || Ok(()))
+    }
+
+    fn read_opened_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        self.read_static(key, false)
     }
 }
 
@@ -454,7 +477,27 @@ mod tests {
             source.authorize_anonymous_s3(&key),
             Err(StorageFailure::Revoked)
         );
+        assert!(source.authorize_opened_anonymous_s3(&key).is_ok());
         assert!(source.authorize_anonymous_s3(&new).is_ok());
+        {
+            let mut startup = vault.settings.blocking_lock();
+            let settings = ready_settings(&mut startup).unwrap();
+            apply_connection_mutation(
+                settings,
+                ConnectionMutationRequest {
+                    expected_document_revision: settings.snapshot().document_revision(),
+                    mutation: ConnectionMutation::DeleteConnection {
+                        connection_id: new.connection_id,
+                        expected_connection_revision: new.connection_revision,
+                    },
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            source.authorize_opened_anonymous_s3(&key),
+            Err(StorageFailure::Revoked)
+        );
     }
 
     #[test]

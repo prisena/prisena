@@ -726,8 +726,8 @@ python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/
 readiness and supply. The Worker owns its endpoint for each reading Job and
 retains the observed facts with its Open Session. The Host's range service
 uses the Storage Access Layer, and Core checks the witness before publishing.
-The v12 declaration, SDK and Parquet backing support loopback and stock
-SIMPLE and Kerberos HDFS in the remote development selection. The contract comes from
+The v12 declaration, SDK and Parquet backing support loopback, stock
+SIMPLE and Kerberos HDFS, and S3 files in the remote development selection. The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).
@@ -771,7 +771,7 @@ Development Notes from that Worker, for its local Jobs too. Replacing that
 catalog condition with a per-Job one needs its own decision record.
 
 `remoteSources` enables the `remote-sources` Worker and Host features.
-Connections, HDFS Open and the A5 loopback entry share this build flag.
+Connections, HDFS and S3 Open, and the A5 loopback entry share this build flag.
 
 A4 leaves `OperationAuthorityKindV1::RemoteRead`, `SourceMode::RemoteProxy`,
 the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
@@ -789,6 +789,14 @@ described native Open and require its `remoteRange` file mode. Core binds
 the entry's native locator and observed identity before the existing range
 Job starts. The Worker performs format admission through the supplied
 channel. See [HDFS file Open](HDFS_REMOTE_READING.md#open-an-observed-hdfs-file).
+
+The S3 Browser uses the same declaration-owned file hints and explicit Open
+As. Open checks the retained row and the saved Mount while the native
+Settings owner is held. The accepted file keeps its original Connection
+Revision and literal object key. Each reading operation borrows its still-live
+Binding and observes the same object before it supplies the Range Channel.
+The Host closes the affected reads when the Binding is revoked. A source
+revision change refuses subsequent work before success is published.
 
 **Source scope.** Core holds the locator, Connection authority and Revision
 Witness. Private protobuf `SourceAuthority.scope` includes

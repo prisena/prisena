@@ -159,8 +159,11 @@ describe("build selection and the Query test controls", () => {
         },
       };
       assert.equal(decodeWorkspaceRoot(root).remote.fileOpen.kind, "none");
-      assert.throws(() => decodeWorkspaceRoot({
+      assert.equal(decodeWorkspaceRoot({
         ...root, remote: { ...root.remote, fileOpen: { kind: "direct" } },
+      }).remote.fileOpen.kind, "direct");
+      assert.throws(() => decodeWorkspaceRoot({
+        ...root, remote: { ...root.remote, fileOpen: { kind: "copy", limitBytes: 1024 } },
       }), /unavailable source/);
     `], { stdout: "pipe", stderr: "pipe" });
     expect(check.exitCode, check.stderr.toString()).toBe(0);

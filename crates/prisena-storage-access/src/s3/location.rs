@@ -77,6 +77,16 @@ impl S3Location {
     pub fn object_key(&self) -> Option<&[u8]> {
         (!self.is_prefix).then_some(&self.key)
     }
+
+    pub fn object_uri(&self) -> Option<String> {
+        self.object_key().map(|key| {
+            format!(
+                "s3://{}/{}",
+                self.bucket,
+                super::encoding::uri_encode(key, false)
+            )
+        })
+    }
 }
 
 fn valid_bucket(bucket: &str) -> bool {

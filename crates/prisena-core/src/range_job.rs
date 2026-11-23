@@ -38,6 +38,8 @@ pub struct RemoteRangeSelection {
     pub protocol: String,
     pub source_name: String,
     pub source_path: String,
+    #[cfg(feature = "s3")]
+    pub(crate) s3_credential_source: Option<crate::application_settings::CredentialSource>,
 }
 
 /// An opening's previously observed identity, checked once against the
@@ -469,6 +471,20 @@ impl RangeBinding {
         if let Some(reason) = self.current_failure() {
             return Err(reason);
         }
+        #[cfg(feature = "s3")]
+        if let Some(credential) = &self.identity.selection.s3_credential_source {
+            self.identity
+                .storage
+                .prepare_opened_s3_source(
+                    scope,
+                    matches!(
+                        credential,
+                        crate::application_settings::CredentialSource::VaultStatic {}
+                    ),
+                )
+                .await
+                .map_err(|error| error.reason)?;
+        }
         let locator = self.identity.selection.locator.clone();
         let reply = self
             .identity
@@ -533,11 +549,19 @@ impl RangeBinding {
             .and_then(|nanos| DateTime::from_timestamp(seconds, nanos))
             .ok_or(StorageFailure::Protocol)?
             .to_rfc3339_opts(SecondsFormat::AutoSi, true);
+        #[cfg(feature = "s3")]
+        let revision_kind = match witness {
+            RevisionWitness::S3(object) if object.version().is_some() => "version",
+            RevisionWitness::S3(_) => "etag",
+            _ => selection.protocol.as_str(),
+        };
+        #[cfg(not(feature = "s3"))]
+        let revision_kind = selection.protocol.as_str();
         Ok(RangeSourceFacts {
             source_length: Some(witness.file_len()),
             source_name: selection.source_name.clone(),
             source_path: selection.source_path.clone(),
-            source_revision: format!("{}-{}", selection.protocol, &hex[..24]),
+            source_revision: format!("{revision_kind}-{}", &hex[..24]),
             modified_at,
         })
     }
