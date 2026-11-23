@@ -317,12 +317,24 @@ fn stock_ha_refuses_both_unsupported_layouts_on_open_and_live_read() {
     }
     stock_fixture_control(&["replace-live-layouts"]);
     for (subject, handle, retained) in live {
-        for _ in 0..2 {
-            let refusal = hosted
-                .live_read("parquet.preview.v1", &handle, preview.clone())
-                .unwrap_err();
-            assert_unsupported_layout(&refusal, subject);
-        }
+        let detected = hosted
+            .live_read("parquet.preview.v1", &handle, preview.clone())
+            .unwrap_err();
+        assert_unsupported_layout(&detected, subject);
+        let fenced = hosted
+            .workbench
+            .submit_job(
+                "parquet.preview.v1",
+                &FormatJobTarget::Session {
+                    session_handle: handle.clone(),
+                },
+                PrivateFormatPayload::new(serde_json::to_vec(&preview).unwrap()).unwrap(),
+                HostedWorker::policy(),
+            )
+            .unwrap_err();
+        let failure = fenced.operation_failure.unwrap();
+        assert_eq!(failure.code, "unsupportedSource");
+        assert_eq!(failure.subject, subject);
         assert_eq!(
             hosted.project("parquet.row-groups.v1", &handle, row_groups),
             retained

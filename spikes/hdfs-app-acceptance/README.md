@@ -238,6 +238,7 @@ They admit two ordinary copies of the oracle. The controller then replaces
 those copies at the same paths with a striped file and a file in a newly
 created encryption zone. Each original Session refuses live Preview with its
 specific reason and preserves its retained Row Group projection. Final
-stock verification counts two files of each layout and checks their digests.
+stock verification checks the layout and digest of two known files of each
+kind and reports how many samples it verified.
 [Hadoop erasure coding](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/HDFSErasureCoding.html) ·
 [Hadoop transparent encryption](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/TransparentEncryption.html)

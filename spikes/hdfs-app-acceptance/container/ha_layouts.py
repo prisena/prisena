@@ -64,6 +64,11 @@ def verify(striped, encrypted):
         directory = str(Path(path).parent)
         fixture.check(any(line.split() == [directory.encode(), KEY_NAME.encode()] for line in zones.splitlines()),
                       f"stock Hadoop did not report the encryption zone for {path}")
+        # Treat the stock client's encryption information as private fixture
+        # input. Keep only the fact that a file has the expected zone protocol.
+        info = fixture.hdfs("crypto", "-getFileEncryptionInfo", "-path", path).stdout
+        fixture.check(b"Encryption zones" in info and KEY_NAME.encode() in info,
+                      f"stock Hadoop did not report file encryption information for {path}")
     with tempfile.TemporaryDirectory(prefix="ha-unsupported-oracle-", dir=fixture.STATE) as directory:
         for number, path in enumerate((*striped, *encrypted)):
             local = Path(directory) / f"{number}.parquet"
