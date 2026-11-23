@@ -76,7 +76,8 @@ the Vault is locked, unlock it in Connections and refresh the same Root.
 Replace the saved credential and reconnect. Open a second mount at the
 bucket root and expand `names/`.
 
-On 2026-11-23, Computer Use verified native sheet cancellation and save,
+The initial 2026-11-23 smoke used the Host-only build of the executable
+source at `a9f2fecd7`. Computer Use verified native sheet cancellation and save,
 credential-unavailable status and zero requests while locked, explicit
 Reconnect after a new Binding and Revision, and unchanged Connection and
 Mount identities. Explorer showed the fixed Parquet object and preserved
