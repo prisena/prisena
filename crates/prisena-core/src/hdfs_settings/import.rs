@@ -39,16 +39,16 @@ pub struct HdfsConfigurationDraft {
     #[schemars(length(min = 1, max = 8))]
     name_nodes: Vec<NameNodeDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "HadoopProtection")]
-    name_node_protection: Option<HadoopProtection>,
+    #[schemars(with = "Vec<HadoopProtection>", length(min = 1, max = 3))]
+    name_node_protection: Option<Vec<HadoopProtection>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "HadoopProtection")]
-    data_node_protection: Option<HadoopProtection>,
+    #[schemars(with = "Vec<HadoopProtection>", length(min = 1, max = 3))]
+    data_node_protection: Option<Vec<HadoopProtection>>,
     minimum_protection: MinimumProtectionDto,
     data_node_address_mode: AddressModeDto,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 enum HadoopProtection {
     Authentication,
@@ -165,16 +165,26 @@ impl HadoopClientProperties {
             } else {
                 AddressModeDto::Ip
             };
-        let name_node_protection = self.get(RPC_PROTECTION).map(protection_floor).transpose()?;
+        let name_node_protection = self
+            .get(RPC_PROTECTION)
+            .map(protection_options)
+            .transpose()?;
         let data_node_protection = self.data_node_protection()?;
-        let common = name_node_protection
-            .zip(data_node_protection)
-            .map(|(name_node, data_node)| name_node.min(data_node));
-        let minimum_protection = match common {
-            Some(HadoopProtection::Integrity) if kerberos => {
+        // AES/CTR privacy on a DataNode does not supply keyed payload
+        // integrity. Preset a shared policy only when every choice satisfies it.
+        let minimum_protection = match (
+            kerberos,
+            name_node_protection.as_deref(),
+            data_node_protection.as_deref(),
+        ) {
+            (true, Some([HadoopProtection::Privacy]), Some([HadoopProtection::Privacy])) => {
+                MinimumProtectionDto::PrivacyRequired
+            }
+            (true, Some(rpc), Some([HadoopProtection::Integrity]))
+                if !rpc.contains(&HadoopProtection::Authentication) =>
+            {
                 MinimumProtectionDto::IntegrityRequired
             }
-            Some(HadoopProtection::Privacy) if kerberos => MinimumProtectionDto::PrivacyRequired,
             _ => MinimumProtectionDto::FollowCluster,
         };
         Ok(HdfsConfigurationDraft {
@@ -264,14 +274,14 @@ impl HadoopClientProperties {
         .map_err(|_| Failure::InvalidPrincipal)
     }
 
-    fn data_node_protection(&self) -> Result<Option<HadoopProtection>, Failure> {
+    fn data_node_protection(&self) -> Result<Option<Vec<HadoopProtection>>, Failure> {
         let transfer = self
             .get(TRANSFER_PROTECTION)
             .filter(|value| !value.is_empty())
-            .map(protection_floor)
+            .map(protection_options)
             .transpose()?;
         if self.read_bool(ENCRYPT_TRANSFER, Failure::InvalidProtection)? {
-            Ok(Some(HadoopProtection::Privacy))
+            Ok(Some(vec![HadoopProtection::Privacy]))
         } else {
             Ok(transfer)
         }
@@ -321,20 +331,21 @@ fn explicit_endpoint(value: &str) -> Option<Endpoint> {
     (!endpoint.ip_addr().is_some_and(|ip| ip.is_unspecified())).then_some(endpoint)
 }
 
-fn protection_floor(value: &str) -> Result<HadoopProtection, Failure> {
+fn protection_options(value: &str) -> Result<Vec<HadoopProtection>, Failure> {
     use HadoopProtection::*;
-    value
-        .split(',')
-        .map(str::trim)
-        .try_fold(Privacy, |floor, level| {
-            let level = match level.to_ascii_lowercase().as_str() {
-                "authentication" => Authentication,
-                "integrity" => Integrity,
-                "privacy" => Privacy,
-                _ => return Err(Failure::InvalidProtection),
-            };
-            Ok(floor.min(level))
-        })
+    let mut choices = Vec::with_capacity(3);
+    for option in value.split(',').map(str::trim) {
+        let choice = match option.to_ascii_lowercase().as_str() {
+            "authentication" => Authentication,
+            "integrity" => Integrity,
+            "privacy" => Privacy,
+            _ => return Err(Failure::InvalidProtection),
+        };
+        if !choices.contains(&choice) {
+            choices.push(choice);
+        }
+    }
+    Ok(choices)
 }
 
 #[cfg(test)]
@@ -410,8 +421,8 @@ mod tests {
                     { "endpoint": { "host": "First.Example", "port": 8020 }, "servicePrincipal": "nn/first.example@EXAMPLE.COM" },
                     { "endpoint": { "host": "192.0.2.2", "port": 8021 }, "servicePrincipal": "nn/second.example@EXAMPLE.COM" }
                 ],
-                "nameNodeProtection": "integrity",
-                "dataNodeProtection": "authentication",
+                "nameNodeProtection": ["privacy", "integrity"],
+                "dataNodeProtection": ["authentication", "privacy"],
                 "minimumProtection": "followCluster",
                 "dataNodeAddressMode": "ip"
             })
@@ -419,30 +430,53 @@ mod tests {
     }
 
     #[test]
-    fn chooses_a_common_kerberos_floor_and_keeps_asymmetric_xml_evidence() {
+    fn chooses_compatible_shared_protection_and_keeps_asymmetric_xml_evidence() {
         let base = [
             (NAME_SERVICES, "lake"),
             ("dfs.namenode.rpc-address.lake", "nn.example:8020"),
             (AUTHENTICATION, "kerberos"),
             (SERVICE_PRINCIPAL, "nn/_HOST@EXAMPLE.COM"),
-            (TRANSFER_PROTECTION, ""),
-            (ENCRYPT_TRANSFER, "true"),
         ];
-        for (rpc, expected) in [
-            ("authentication", "followCluster"),
-            ("Integrity", "integrityRequired"),
-            ("privacy", "privacyRequired"),
+        for (rpc, transfer, encrypted, shown, expected) in [
+            (
+                "authentication",
+                "",
+                "true",
+                json!(["privacy"]),
+                "followCluster",
+            ),
+            ("integrity", "", "true", json!(["privacy"]), "followCluster"),
+            ("privacy", "", "true", json!(["privacy"]), "privacyRequired"),
+            (
+                "Integrity",
+                "integrity,privacy",
+                "false",
+                json!(["integrity", "privacy"]),
+                "followCluster",
+            ),
+            (
+                "privacy",
+                "integrity",
+                "false",
+                json!(["integrity"]),
+                "integrityRequired",
+            ),
         ] {
             let mut properties = properties(&base);
             properties.insert(RPC_PROTECTION, rpc).unwrap();
+            properties.insert(TRANSFER_PROTECTION, transfer).unwrap();
+            properties.insert(ENCRYPT_TRANSFER, encrypted).unwrap();
             let draft = serde_json::to_value(properties.into_draft().unwrap()).unwrap();
-            assert_eq!(draft["nameNodeProtection"], rpc.to_ascii_lowercase());
-            assert_eq!(draft["dataNodeProtection"], "privacy");
+            assert_eq!(
+                draft["nameNodeProtection"],
+                json!([rpc.to_ascii_lowercase()])
+            );
+            assert_eq!(draft["dataNodeProtection"], shown);
             assert_eq!(draft["minimumProtection"], expected);
         }
         let missing_rpc = serde_json::to_value(properties(&base).into_draft().unwrap()).unwrap();
         assert!(missing_rpc.get("nameNodeProtection").is_none());
-        assert_eq!(missing_rpc["dataNodeProtection"], "privacy");
+        assert!(missing_rpc.get("dataNodeProtection").is_none());
         assert_eq!(missing_rpc["minimumProtection"], "followCluster");
         assert_eq!(missing_rpc["nameNodes"].as_array().unwrap().len(), 1);
     }

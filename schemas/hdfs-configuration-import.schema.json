@@ -87,13 +87,23 @@
           "$ref": "#/definitions/AddressModeDto"
         },
         "dataNodeProtection": {
-          "$ref": "#/definitions/HadoopProtection"
+          "items": {
+            "$ref": "#/definitions/HadoopProtection"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
         },
         "minimumProtection": {
           "$ref": "#/definitions/MinimumProtectionDto"
         },
         "nameNodeProtection": {
-          "$ref": "#/definitions/HadoopProtection"
+          "items": {
+            "$ref": "#/definitions/HadoopProtection"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
         },
         "nameNodes": {
           "items": {

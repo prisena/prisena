@@ -14,8 +14,9 @@ use std::{
     io::Read,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    sync::Arc,
 };
-use tauri::{Manager, Runtime, State, WebviewWindow};
+use tauri::{Manager, Runtime, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{Mutex, oneshot};
 
@@ -27,31 +28,31 @@ static PICKER: Mutex<()> = Mutex::const_new(());
 #[tauri::command]
 pub(crate) async fn pick_hdfs_configuration<R: Runtime>(
     owner_window: WebviewWindow<R>,
-    host: State<'_, crate::SelectedHostState>,
 ) -> HdfsConfigurationImport {
-    let result = match ConnectionWindow::new(owner_window, host.inner()) {
-        Ok(owner) => pick_and_project(&owner).await,
-        Err(_) => Err(Failure::PickerUnavailable),
+    let owner = owner_window
+        .try_state::<crate::SelectedHostState>()
+        .and_then(|host| ConnectionWindow::new(owner_window.clone(), host.inner()).ok());
+    let result = match owner {
+        Some(owner) => pick_and_project(Arc::new(owner)).await,
+        None => Err(Failure::PickerUnavailable),
     };
     result.unwrap_or_else(|reason| HdfsConfigurationImport::Rejected { reason })
 }
 
 async fn pick_and_project<R: Runtime>(
-    owner: &ConnectionWindow<R>,
+    owner: Arc<ConnectionWindow<R>>,
 ) -> Result<HdfsConfigurationImport, Failure> {
     let _picker = PICKER.try_lock().map_err(|_| Failure::PickerUnavailable)?;
     let mut properties = HadoopClientProperties::default();
     for title in ["Choose core-site.xml", "Choose hdfs-site.xml"] {
-        if !owner.is_live() {
-            return Err(Failure::PickerUnavailable);
-        }
-        let Some(path) = pick_xml(owner.window(), title).await? else {
+        let Some(path) = pick_xml(Arc::clone(&owner), title).await? else {
             return Ok(HdfsConfigurationImport::Canceled);
         };
-        if !owner.is_live() {
-            return Err(Failure::PickerUnavailable);
-        }
+        let file_owner = Arc::clone(&owner);
         properties = tauri::async_runtime::spawn_blocking(move || {
+            if !file_owner.is_live() {
+                return Err(Failure::PickerUnavailable);
+            }
             autoreleasepool(|_| {
                 read_xml(&read_configuration(&path)?, &mut properties)?;
                 Ok(properties)
@@ -69,14 +70,15 @@ async fn pick_and_project<R: Runtime>(
 }
 
 async fn pick_xml<R: Runtime>(
-    owner_window: &WebviewWindow<R>,
+    owner: Arc<ConnectionWindow<R>>,
     title: &'static str,
 ) -> Result<Option<PathBuf>, Failure> {
     let (sender, receiver) = oneshot::channel();
-    let parent = owner_window.clone();
-    owner_window
+    let parent = owner.window().clone();
+    parent
+        .clone()
         .run_on_main_thread(move || {
-            if !parent.ns_window().is_ok_and(|window| !window.is_null()) {
+            if !owner.is_live() || !parent.ns_window().is_ok_and(|window| !window.is_null()) {
                 let _ = sender.send(Err(Failure::PickerUnavailable));
                 return;
             }

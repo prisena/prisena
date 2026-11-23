@@ -18,9 +18,10 @@ test("the Hadoop import wire omits an unconfigured protection minimum", () => {
   };
   const accepts = (fields: object) => validateHdfsConfigurationImport({ kind: "draft", draft: { ...draft, ...fields } });
   expect(accepts({})).toBe(true);
-  expect(accepts({ dataNodeProtection: "privacy" })).toBe(true);
+  expect(accepts({ dataNodeProtection: ["privacy"] })).toBe(true);
   expect(accepts({ nameNodeProtection: null })).toBe(false);
-  expect(accepts({ dataNodeProtection: "none" })).toBe(false);
+  expect(accepts({ dataNodeProtection: ["none"] })).toBe(false);
+  expect(accepts({ nameNodeProtection: [] })).toBe(false);
 });
 
 test("a late mutation response cannot restore a removed Connection or Mount route", () => {

@@ -60,8 +60,12 @@ bytes after trimming.
 | `dfs.nameservices`, `fs.defaultFS` | A single declared nameservice, or the declared name picked by its logical `hdfs://` URI. |
 | `dfs.ha.namenodes.<nameservice>`, `dfs.namenode.rpc-address.<nameservice>.<id>` | One to eight NameNode hosts and ports in the listed order. A single named NameNode can use `dfs.namenode.rpc-address.<nameservice>`. |
 | `hadoop.security.authentication`, `dfs.namenode.kerberos.principal` | SIMPLE or Kerberos. In Kerberos, a per-NameNode principal takes precedence over the nameservice and global values. An `_HOST` instance can use the literal lowercased DNS RPC hostname. The imported service principals supply one shared realm. |
-| `hadoop.rpc.protection`, `dfs.data.transfer.protection`, `dfs.encrypt.data.transfer` | The form shows the NameNode and DataNode protection minimums independently. Transfer encryption sets the DataNode minimum to privacy. For Kerberos, the editable Connection minimum uses the lower of two explicit integrity or privacy minimums. A missing or authentication-only minimum, or SIMPLE authentication, starts at **Follow cluster**. |
+| `hadoop.rpc.protection`, `dfs.data.transfer.protection`, `dfs.encrypt.data.transfer` | The form shows the NameNode and DataNode protection choices independently. Transfer encryption sets the DataNode choice to privacy. For Kerberos, **Require privacy** starts selected when both links specify privacy alone. **Require integrity** starts selected when the DataNode specifies integrity alone and the NameNode choices all include integrity. Other combinations start at **Follow cluster**. |
 | `dfs.client.use.datanode.hostname` | Use advertised hostnames when true and IP addresses otherwise. |
+
+The shared minimum is editable. AES/CTR DataNode privacy supplies
+confidentiality. Mixed DataNode integrity and privacy choices start at
+**Follow cluster**.
 
 [Hadoop HA configuration](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html) ·
 [Hadoop protection settings](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-common/SecureMode.html)

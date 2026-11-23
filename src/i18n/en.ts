@@ -552,7 +552,7 @@ export const en = {
   "connections.hdfsXmlImport": "Import Hadoop XML",
   "connections.hdfsXmlPicking": "Choosing Hadoop XML…",
   "connections.hdfsXmlDraft": "Imported nameservice {nameservice}. Review the connection fields before saving.",
-  "connections.hdfsXmlLinkProtection": "Hadoop protection minimums · NameNode {nameNode} · DataNode {dataNode}",
+  "connections.hdfsXmlLinkProtection": "Hadoop protection · NameNode {nameNode} · DataNode {dataNode}",
   "connections.hdfsXmlUnspecified": "Unspecified",
   "connections.hdfsXml.pickerUnavailable": "The Hadoop XML picker is unavailable. Close any open picker and try again in the macOS app.",
   "connections.hdfsXml.fileUnreadable": "A selected Hadoop XML file could not be read. Choose accessible regular files.",

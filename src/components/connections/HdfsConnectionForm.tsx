@@ -80,6 +80,8 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   const nextRowId = useRef(64);
   const addKdc = useRef<HTMLButtonElement>(null);
   const addNameNode = useRef<HTMLButtonElement>(null);
+  const describeProtection = (choices: readonly HadoopProtection[] | undefined) =>
+    choices ? choices.map((choice) => t(HADOOP_PROTECTION[choice])).join(", ") : t("connections.hdfsXmlUnspecified");
 
   const stale = revision !== documentRevision;
   const kerberos = authentication === "kerberos";
@@ -228,8 +230,8 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
           <SelectField<MinimumProtection> label="connections.hdfsMinimumProtection" value={protection} options={PROTECTION} onChange={setProtection} />
           {(imported?.nameNodeProtection || imported?.dataNodeProtection) && <p className="connections-sidebar__empty-copy">
             {t("connections.hdfsXmlLinkProtection", {
-              nameNode: t(imported.nameNodeProtection ? HADOOP_PROTECTION[imported.nameNodeProtection] : "connections.hdfsXmlUnspecified"),
-              dataNode: t(imported.dataNodeProtection ? HADOOP_PROTECTION[imported.dataNodeProtection] : "connections.hdfsXmlUnspecified"),
+              nameNode: describeProtection(imported.nameNodeProtection),
+              dataNode: describeProtection(imported.dataNodeProtection),
             })}
           </p>}
           <SelectField<AddressMode> label="connections.hdfsAddressMode" value={mode} options={ADDRESS_MODE} onChange={setMode} />

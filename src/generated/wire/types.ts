@@ -3702,9 +3702,23 @@ export interface HdfsCheckCancelResponse {
 export interface HdfsConfigurationDraft {
     readonly authentication: HdfsConfigurationAuthentication;
     readonly dataNodeAddressMode: AddressModeDto;
-    readonly dataNodeProtection?: HadoopProtection;
+    /**
+     * @minItems 1
+     * @maxItems 3
+     */
+    readonly dataNodeProtection?: [
+        HadoopProtection,
+        ...readonly (HadoopProtection)[]
+    ];
     readonly minimumProtection: MinimumProtectionDto;
-    readonly nameNodeProtection?: HadoopProtection;
+    /**
+     * @minItems 1
+     * @maxItems 3
+     */
+    readonly nameNodeProtection?: [
+        HadoopProtection,
+        ...readonly (HadoopProtection)[]
+    ];
     /**
      * @minItems 1
      * @maxItems 8
