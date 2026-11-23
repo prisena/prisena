@@ -18,7 +18,7 @@ bundle used `build-configs/loopback-development.json` at
 `build-configs/parquet-development.json` at
 `71f2d41a173ad21a4ddeb5007a9e8af71e400bbb`.
 
-| Bundle | Host SHA-256 | Worker SHA-256 |
+| Native UI bundle | Host SHA-256 | Worker SHA-256 |
 | --- | --- | --- |
 | Host range | `0eead83d574420e151160704758d813dcc54113a0daf8d1888e2e29dd0577e8a` | `0c66a2cb8f1a213a2c2fb87c6009e8dca7474ab9c88b2c3e27ed5c1cc87bcc39` |
 | Archive direct | `2b40d0c0487dbb9286ae3bd710f06a8599a5b4811d6a4eaaa76e5e9271aaa081` | `04c907cc613ff50f9455595f8c0996eb9b9f65b282ae4ef70c7548a594264191` |
@@ -35,14 +35,18 @@ The archive runner used its saved anonymous Connection, Mount and ordinary
 Worker credential handshake. The current runner admitted the same file with
 an anonymous resolver scoped to one fixture Binding. It selected the same
 opened-source preparation and range fence as the native path. Only fixture
-admission was added to the temporary source snapshot. The packaged Workers
-were verified against their bundle digests before launch.
+admission was added to the temporary Host source snapshot. The Workbench
+runners had SHA-256
+`c5a353adccce6a6909dcd78e864685aa603cc232b3432ea3adda5541d0d26f56` (Host) and
+`77ec03a2413ccc46848fb4d49c5acf68507009734231dfa2a90cfb5fc60045cc` (archive).
+The packaged Workers were verified against their bundle digests before launch.
 
 Each route kept one opened File Session and one Worker. Both ran five warm-up
 Queries with runtime metrics set to `collect`, then 21 measured Queries in
 seven-query blocks. The order was Host, archive, archive, Host, Host, archive.
 Each sample timed native Query submission through the Host's successful Job
-snapshot. The runner then verified the Arrow result and settled that Job.
+snapshot. The runner then checked the Arrow IPC continuation marker and the
+expected aggregate bytes in the body, and released that Job's result.
 P95 uses the nearest rank. Throughput divides the fixed object size in MiB
 by median seconds. The request totals come from the fixture's measured
 intervals. Byte totals count GET response bodies.
@@ -74,7 +78,7 @@ SELECT concat_ws('|',
 FROM data
 ```
 
-All 42 timed Queries returned this same value:
+All 42 timed Query bodies contained the expected aggregate bytes.
 
 ```text
 6000|12000|2025-01-01T00:00:00Z|2025-01-05T04:29:00Z|17054|27174000|61964711|599591.88|33001|80053.41|791463|49209|99241|60017997000|546|70968
@@ -89,8 +93,9 @@ All 42 timed Queries returned this same value:
 
 Each Host GET carried `Range` and `If-Match`. For this aggregate, it issued
 12 GETs per Run and the archive issued 180. Both transferred 203,236 body
-bytes per Run. The Host coalesced adjacent Parquet reads within each Row
-Group and performed its two source witness checks.
+bytes per Run. The Parquet reader in the current Worker coalesced adjacent
+reads within each Row Group. The Host served those conditional requests and
+performed its two source witness checks.
 
 | Route in measured order | Samples in ms |
 | --- | --- |
