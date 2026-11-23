@@ -19,7 +19,10 @@ pub struct StorageSessionKey {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct StorageSessionHandle(pub(crate) u64);
+pub struct StorageSessionHandle {
+    pub(crate) serial: u64,
+    pub(crate) vault_admission: crate::session::VaultAdmission,
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct OperationId {

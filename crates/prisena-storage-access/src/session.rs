@@ -106,14 +106,16 @@ impl Sessions {
         admission: SessionAdmission,
         idle_timeout: Duration,
     ) -> Result<StorageSessionHandle, StorageFailure> {
-        let handle = StorageSessionHandle(next_id()?);
+        let handle = StorageSessionHandle {
+            serial: next_id()?,
+            vault_admission: admission.vault_admission,
+        };
         let sign_in = entries.sign_in_gate(&key);
         let session = Arc::new(Session {
             key: key.clone(),
             handle,
             backend,
             sign_in,
-            vault_admission: admission.vault_admission,
             state: Mutex::new(SessionState {
                 phase: admission.phase,
                 vault_lock_drain: false,
@@ -219,11 +221,12 @@ impl Sessions {
         }
 
         let mut entries = lock(&self.0);
-        let session = entries.sessions.get(&handle);
-        entries.authorize_admission(
-            session.map_or(VaultAdmission::Required, |session| session.vault_admission),
-        )?;
-        let session = session.ok_or(StorageFailure::Revoked)?.clone();
+        entries.authorize_admission(handle.vault_admission)?;
+        let session = entries
+            .sessions
+            .get(&handle)
+            .ok_or(StorageFailure::Revoked)?
+            .clone();
         if !checking {
             entries.authorize_binding(&session.key)?;
         }
@@ -321,7 +324,7 @@ impl Sessions {
         let draining: Vec<_> = entries
             .sessions
             .values()
-            .filter(|session| session.vault_admission.locked_failure().is_some())
+            .filter(|session| session.handle.vault_admission.locked_failure().is_some())
             .cloned()
             .collect();
         for session in &draining {
@@ -585,7 +588,7 @@ impl Registry {
         else {
             return Ok(None);
         };
-        if session.vault_admission != vault_admission {
+        if session.handle.vault_admission != vault_admission {
             return Err(StorageFailure::PermissionDenied);
         }
         if !session.close_if_idle(idle_timeout) {
@@ -620,7 +623,6 @@ pub(crate) struct Session {
     handle: StorageSessionHandle,
     pub(crate) backend: Box<dyn Backend>,
     pub(crate) sign_in: Arc<Semaphore>,
-    vault_admission: VaultAdmission,
     state: Mutex<SessionState>,
     changed: Notify,
 }
@@ -633,7 +635,7 @@ enum Phase {
     Closed,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum VaultAdmission {
     Required,
     #[cfg(feature = "ftps")]
@@ -717,7 +719,7 @@ impl Session {
     fn acquisition_refusal(&self, state: &SessionState) -> StorageFailure {
         if state.phase == Phase::Draining
             && state.vault_lock_drain
-            && let Some(failure) = self.vault_admission.locked_failure()
+            && let Some(failure) = self.handle.vault_admission.locked_failure()
         {
             return failure;
         }
