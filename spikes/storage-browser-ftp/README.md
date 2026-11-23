@@ -12,6 +12,7 @@ The application Driver restoration is tracked in #1245. The
 formal Driver instructions and dated results below refer to their archived
 source cohort.
 [ADR-0236](../../docs/decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md) ·
+[Current reference run](../../docs/research/sftp-ftps-reference-fixtures-20261123.md) ·
 [Pinned archive](https://github.com/prisena/prisena/tree/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-ftp) ·
 [Original prototype research](../../docs/research/storage-browser-ftp-library-spike-20261029.md)
 
