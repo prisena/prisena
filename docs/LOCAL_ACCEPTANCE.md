@@ -133,7 +133,7 @@ SHA-256 were
 `2d2c4a321791437f7fdc2e53973cd7201cb650f0b5393798990d9872eba383b2` and
 `c33f7a6fb9aa661d4e347769bf10eb9e2f6296c5287eeec72f94637c1164cb58`.
 [PR #1241](https://github.com/prisena/prisena/pull/1241) ·
-[S3 throughput qualification](https://github.com/prisena/prisena/issues/1237)
+[S3 throughput qualification](research/s3-query-throughput-20261123.md)
 
 ## Stock SIMPLE HDFS native acceptance
 
