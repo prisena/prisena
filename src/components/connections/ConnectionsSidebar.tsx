@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { isTauri } from "../../api/realm";
 import type { ConnectionMutation, ConnectionProjection, ConnectionRegistryRuntime, ConnectionRegistrySnapshot, MountedRootProjection, PortableSettingsTransferResponse } from "../../generated/wire/types";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -7,6 +7,7 @@ import { CredentialVaultControls } from "./CredentialVaultControls";
 import { HdfsConnectionForm, HdfsMountedRootForm } from "./HdfsConnectionForm";
 import { HdfsCheckResult } from "./HdfsCheckResult";
 import { HdfsRootCheckResult } from "./HdfsRootCheckResult";
+import { S3ConnectionForm, S3MountedRootForm } from "./S3ConnectionForm";
 import type { ConnectionsRoute } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
 import { useCredentialVault } from "./useCredentialVault";
@@ -19,10 +20,12 @@ const PROTOCOL_LABELS: Record<ConnectionProjection["access"]["protocol"], Messag
   ftps: "connections.protocolFtps",
 };
 
+type BrowseProtocol = Extract<ConnectionProjection["access"]["protocol"], "hdfs" | "s3">;
+
 export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
   visible: boolean;
   openingRoot: boolean;
-  openMountedRoot(mountId: string, expectedDocumentRevision: number): Promise<void>;
+  openMountedRoot(mountId: string, expectedDocumentRevision: number, protocol: BrowseProtocol): Promise<void>;
 }) {
   const { t } = useI18n();
   const { state, registry, latestDocumentRevision, go, refresh, submit, recover, transferSettings, transferResult } = useConnectionsRegistry(visible);
@@ -58,7 +61,7 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
   } else if (route.kind === "create") {
     content = <>
       <RouteHeader title={t("connections.new")} back={backToList} busy={busy} />
-      <HdfsConnectionForm key="create" {...form} />
+      <NewConnectionForm {...form} />
     </>;
   } else if (route.kind === "portable") {
     content = <>
@@ -70,18 +73,21 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
       case "detail":
         content = <ConnectionDetail connection={connection} mounts={mounts} documentRevision={registry.documentRevision}
           latestDocumentRevision={latestDocumentRevision} go={go} back={backToList} busy={busy} checks={checks}
-          openMount={browser ? undefined : (id) => openMountedRoot(id, registry.documentRevision)} />;
+          openMount={browser ? undefined : (id, protocol) => openMountedRoot(id, registry.documentRevision, protocol)} />;
         break;
       case "access":
         content = <>
-          <RouteHeader title={t(connection.availability === "updateRequired" ? "connections.hdfsUpgrade" : "connections.editHdfs")} back={backToConnection} busy={busy} />
-          <HdfsConnectionForm key={routeKey} connection={connection} {...form} />
+          <RouteHeader title={t(connection.access.protocol === "s3" ? "connections.editS3"
+            : connection.availability === "updateRequired" ? "connections.hdfsUpgrade" : "connections.editHdfs")} back={backToConnection} busy={busy} />
+          {connection.access.protocol === "s3" ? <S3ConnectionForm key={routeKey} connection={connection} {...form} />
+            : <HdfsConnectionForm key={routeKey} connection={connection} {...form} />}
         </>;
         break;
       case "mount":
         content = <>
           <RouteHeader title={t(mount ? "connections.editMount" : "connections.addMount")} back={backToConnection} busy={busy} />
-          <HdfsMountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />
+          {connection.access.protocol === "s3" ? <S3MountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />
+            : <HdfsMountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />}
         </>;
         break;
       case "delete":
@@ -127,6 +133,21 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
     </div>
     {browser && <footer className="connections-sidebar__footer">{t("connections.browserPreview")}</footer>}
   </div>;
+}
+
+function NewConnectionForm(props: ComponentProps<typeof HdfsConnectionForm>) {
+  const { t } = useI18n();
+  const [protocol, setProtocol] = useState<BrowseProtocol>("hdfs");
+  return <>
+    <div className="connections-sidebar__route connections-sidebar__form">
+      <label>{t("connections.protocol")}<select value={protocol} disabled={props.disabled}
+        onChange={(event) => setProtocol(event.target.value === "s3" ? "s3" : "hdfs")}>
+        <option value="hdfs">{t("connections.protocolHdfs")}</option>
+        <option value="s3">{t("connections.protocolS3")}</option>
+      </select></label>
+    </div>
+    {protocol === "s3" ? <S3ConnectionForm {...props} /> : <HdfsConnectionForm {...props} />}
+  </>;
 }
 
 function VaultSection({ native, busy }: { native: boolean; busy: boolean }) {
@@ -212,7 +233,7 @@ function ConnectionList({ connections, go }: {
     return <div className="connections-sidebar__state">
       <WorkbenchIcon name="connections" />
       <strong>{t("connections.emptyTitle")}</strong>
-      <p>{t("connections.hdfsEmptyMessage")}</p>
+      <p>{t("connections.emptyMessage")}</p>
     </div>;
   }
   return <div className="connections-sidebar__list" role="list">
@@ -240,13 +261,14 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
   back(): void;
   busy: boolean;
   checks: ReturnType<typeof useHdfsChecks>;
-  openMount?(mountId: string): Promise<void>;
+  openMount?(mountId: string, protocol: BrowseProtocol): Promise<void>;
 }) {
   const { t, formats } = useI18n();
   const { connectionId, connectionRevision, access, availability } = connection;
   const supported = availability === "unchecked";
   const upgrade = availability === "updateRequired";
   const config = access.protocol === "hdfs" ? access.config : undefined;
+  const s3 = access.protocol === "s3" ? access.config : undefined;
   const nodes = config ? ("nameNodes" in config ? config.nameNodes : [config.nameNode]) : [];
   const user = config && "authentication" in config && config.authentication.kind === "simple" ? config.authentication.userName : undefined;
   const client = config && "authentication" in config && config.authentication.kind === "kerberos"
@@ -260,6 +282,14 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
     <div className="connections-sidebar__route">
       <dl className="connections-sidebar__definition">
         <div><dt>{t("connections.protocol")}</dt><dd>{t(PROTOCOL_LABELS[access.protocol])}</dd></div>
+        {s3 && <>
+          <div><dt>{t("connections.endpoint")}</dt>
+            <dd className="connections-sidebar__long-value">{s3.endpoint.kind === "custom" ? s3.endpoint.baseUrl : s3.endpoint.region}</dd></div>
+          <div><dt>{t("connections.transport")}</dt><dd>{t(s3.transport === "httpCleartext"
+            ? "connections.httpCleartext" : "connections.httpsSystemTrust")}</dd></div>
+          <div><dt>{t("connections.credential")}</dt><dd>{t(connection.credentialSource.kind === "vaultStatic"
+            ? "connections.vaultStatic" : "connections.anonymous")}</dd></div>
+        </>}
         {user && <div><dt>{t("connections.hdfsUserName")}</dt><dd className="connections-sidebar__long-value">{user}</dd></div>}
         {client && <div><dt>{t("connections.hdfsClientPrincipal")}</dt><dd className="connections-sidebar__long-value">{client}</dd></div>}
         {nodes.map(({ endpoint, servicePrincipal }, index) => <Fragment key={`${endpoint.host}:${endpoint.port}`}>
@@ -274,10 +304,11 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
         <span>{t(upgrade ? "connections.hdfsUpdateRequired" : "connections.unsupportedProtocol")}</span>
       </div>}
       <div className="connections-sidebar__actions">
-        {supported && <button type="button" className="is-primary" disabled={busy}
+        {supported && access.protocol === "hdfs" && <button type="button" className="is-primary" disabled={busy}
           onClick={() => void checks.run({ kind: "connection", connectionId, connectionRevision })}>{t("connections.check")}</button>}
         {(supported || upgrade || client) && <button type="button" className={upgrade ? "is-primary" : undefined} disabled={busy}
-          onClick={() => go({ kind: "access", connectionId })}>{t(upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
+          onClick={() => go({ kind: "access", connectionId })}>{t(s3 ? "connections.editS3"
+            : upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
         <button type="button" disabled={busy} onClick={() => go({ kind: "delete", connectionId })}>{t("connections.delete")}</button>
       </div>
       {pending?.kind === "connection" ? <CheckProgress checks={checks} /> : supported && checked && <HdfsCheckResult response={checked} />}
@@ -303,11 +334,14 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
             {supported && mount.root.protocol === "hdfs" && <>
               <button type="button" disabled={busy || !openMount}
                 aria-label={t("connections.hdfs.openPathNamed", { name: mount.displayName })}
-                onClick={() => void openMount?.(mount.mountId)}>{t("connections.openHere")}</button>
+                onClick={() => void openMount?.(mount.mountId, "hdfs")}>{t("connections.openHere")}</button>
               <button type="button" disabled={busy} aria-label={t("connections.hdfs.checkPathNamed", { name: mount.displayName })}
                 onClick={() => void checks.run({ kind: "root", connectionId, connectionRevision, mountId: mount.mountId,
                   absolutePath: path, expectedDocumentRevision: documentRevision })}>{t("connections.checkRoot")}</button>
             </>}
+            {supported && mount.root.protocol === "s3" && <button type="button" disabled={busy || !openMount}
+              aria-label={t("connections.openPathNamed", { name: mount.displayName })}
+              onClick={() => void openMount?.(mount.mountId, "s3")}>{t("connections.openHere")}</button>}
             {supported && <button type="button" disabled={busy} aria-label={t("connections.editMountNamed", { name: mount.displayName })}
               onClick={() => go({ kind: "mount", connectionId, mountId: mount.mountId })}>{t("connections.edit")}</button>}
             <button type="button" disabled={busy} aria-label={t("connections.forgetMountNamed", { name: mount.displayName })}

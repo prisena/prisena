@@ -1,8 +1,8 @@
 # Storage Browser architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock HDFS. The S3, SFTP,
-> FTPS and controlled HDFS implementation records describe the paused branch.
+> uses the Host Storage Access Layer for stock HDFS and S3 browsing. The
+> historical SFTP, FTPS and controlled HDFS records describe the paused branch.
 > [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
 ### HDFS on the remote development selection
@@ -43,6 +43,31 @@ An explicit HDFS refresh checks current Storage Access admission. A successful
 Connection Check can therefore recover an existing `Unauthorized` lease.
 Kerberos Roots publish their own transport and direct Parquet file Open
 when the development selection enables protected reads.
+
+### S3 on the remote development selection
+
+Connections saves AWS Regional or custom S3-compatible settings and named
+bucket prefixes. Opening a saved path in Explorer binds its Connection
+Revision, Credential Binding, region, bucket and literal prefix to the
+owning Window. Every new operation checks that saved identity before
+dispatch. A browse operation uses D2's FreshPerOperation for saved
+credentials and the anonymous profile for unsigned requests.
+[ADR-0235 D2](decisions/0235-freeze-storage-browser-observation-contract.md#decision-gates-and-numerical-limits)
+
+A Slice lists one directory through a Storage Access operation. It owns its
+opaque ListObjectsV2 continuation for that operation. Each response retains
+raw names and distinguishes object and prefix facets, with malformed or
+overlong names reflected in omissions. Compatible endpoints report unknown
+consistency and no global order. The Driver starts a new traversal on the
+next Slice, and its completion is server-reported. Directory buckets remain
+outside the qualified scope.
+
+An edit retains the Window's Root when the saved path is unchanged and
+requires a fresh browsing gesture under the updated Binding. Replacing
+credentials revokes old Binding instances. Vault Lock fences new operations
+and in-progress credential acquisition. Explorer listings carry metadata and
+no object-body read authority. The explicit file Open stage is tracked in
+[#1236](https://github.com/prisena/prisena/issues/1236).
 
 ### Observation contract and earlier implementations
 

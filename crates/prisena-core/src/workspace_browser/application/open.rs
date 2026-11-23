@@ -118,6 +118,8 @@ impl ApplicationBrowser {
             }
             #[cfg(feature = "hdfs")]
             Engine::Hdfs(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
+            #[cfg(feature = "s3")]
+            Engine::S3(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
         };
         let policy = self.runtime.scheduler.policy();
         let preparation = self

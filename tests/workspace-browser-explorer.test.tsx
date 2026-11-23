@@ -4,7 +4,7 @@ import { act, useState } from "react";
 import { I18nProvider, interpolate, messages, type MessageKey } from "../src/i18n";
 import { createFormatters } from "../src/format";
 import { formatStorageBrowserFact, StorageBrowserRootSection } from "../src/components/explorer/StorageBrowserTree";
-import type { StorageBrowserFact } from "../src/components/explorer/storageBrowserRows";
+import { rootKindLabel, type StorageBrowserFact } from "../src/components/explorer/storageBrowserRows";
 import { WorkspaceExplorer, useWorkspaceExplorerPresentation } from "../src/components/explorer/WorkspaceExplorer";
 import { useStorageBrowser, type StorageBrowserPort } from "../src/workbench/useStorageBrowser";
 import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../src/types";
@@ -28,6 +28,15 @@ const ROOT: WorkspaceRootBinding = {
   displayPath: "s3://warehouse/",
   removing: false,
 };
+
+test("a cleartext S3 Root keeps its transport warning while browsing", () => {
+  const remote = {
+    mountId: "mount-1", connectionId: "connection-1", connectionName: "Fixture",
+    connectionRevision: "revision-1", fileOpen: { kind: "none" as const },
+  };
+  expect(rootKindLabel({ remote: { ...remote, transport: "httpCleartext" } })).toBe("connections.httpCleartext");
+  expect(rootKindLabel({ remote: { ...remote, transport: "httpsSystemTrust" } })).toBe("explorer.remote");
+});
 
 /** An SFTP Mount's Root (WP10b): the pinned SSH host-key transport names the protocol. */
 const SFTP_ROOT: WorkspaceRootBinding = {

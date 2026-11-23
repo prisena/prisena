@@ -65,6 +65,33 @@ test App and Hadoop fixture exited normally. Browser Mock showed the
 read-only controls in system, light and dark appearance. The storage tests
 cover initialization, protection changes, reset and failed publication.
 
+## Native S3 Connections and Explorer
+
+Build the paired macOS app with `build-configs/loopback-development.json`
+and a disposable profile. Start the owned [S3 fixture](../spikes/storage-browser-s3-fixture/README.md).
+Save a custom S3 Connection with the fixture's loopback origin, path-style
+addressing, HTTP and synthetic credentials. Save an `owner/oracle` mount and
+open it in Explorer. Its HTTP cleartext warning stays visible. Connect while
+the Vault is locked, unlock it in Connections and refresh the same Root.
+Replace the saved credential and reconnect. Open a second mount at the
+bucket root and expand `names/`.
+
+The initial 2026-11-23 smoke used the Host-only build of the executable
+source at `a9f2fecd7`. Computer Use verified native sheet cancellation and save,
+credential-unavailable status and zero requests while locked, explicit
+Reconnect after a new Binding and Revision, and unchanged Connection and
+Mount identities. Explorer showed the fixed Parquet object and preserved
+spaces, literal plus and percent escapes in the expanded prefix. The fixture
+recorded five signed LISTs during those operations, with the synthetic
+session token present before replacement and absent afterwards. Both
+Settings mirrors agreed.
+
+The paired bundle from `93f6031d1` reopened those saved settings, unlocked
+the same disposable Vault and showed `prisena-demo.parquet` with the HTTP
+cleartext warning. That reconnection issued one signed ListObjectsV2
+request. The browsing runs issued zero object HEAD or GET requests.
+[PR #1240](https://github.com/prisena/prisena/pull/1240)
+
 ## Stock SIMPLE HDFS native acceptance
 
 The repository owner runs this first paired macOS acceptance with the stock

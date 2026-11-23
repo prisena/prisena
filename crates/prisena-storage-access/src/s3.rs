@@ -10,7 +10,7 @@ mod tests;
 mod wire;
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use chrono::{DateTime, Utc};
 use reqwest::header::{self, HeaderMap, HeaderName};
@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 use crate::{
     Backend, BackendFuture, DirectoryBatch, EntryKind, EntryStat, IoContext, JOB_ACTIVE_RANGES,
     LimitAxis, ListRequest, ReadRangeRequest, RequestScope, RevisionWitness, StatKind, StatRequest,
-    StorageFailure, StorageSessionKey, lock,
+    StorageAccess, StorageError, StorageFailure, StorageSessionHandle, StorageSessionKey, lock,
 };
 
 use listing::{MAX_LIST_BODY_BYTES, MAX_LIST_ITEMS, MAX_TOKEN_BYTES};
@@ -28,11 +28,84 @@ use range::{ObjectRange, decimal};
 use request::{Endpoint, new_request, set_query};
 use wire::{HttpWire, ResponseBody};
 
-pub use location::{S3Location, S3ObjectWitness};
+pub use location::{MAX_PREFIX_BYTES, S3Location, S3ObjectWitness};
 
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 const RANGE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CREDENTIAL_BYTES: usize = 64 * 1024;
+const MAX_ACCESS_KEY_BYTES: usize = 8 * 1024;
+/// Browser admission ceiling for one LIST, including the bounded request,
+/// response head, chunk estimates and interrupted read-ahead.
+pub const S3_LIST_WIRE_CEILING: u64 = 10 * 1024 * 1024;
+
+impl StorageAccess {
+    pub fn install_s3_credential_source(
+        &self,
+        source: Arc<dyn S3CredentialSource>,
+    ) -> Result<(), StorageFailure> {
+        self.s3_credentials
+            .set(source)
+            .map_err(|_| StorageFailure::Internal)
+    }
+
+    pub fn s3_session(
+        &self,
+        key: StorageSessionKey,
+        endpoint: S3Endpoint,
+        transport: S3Transport,
+        addressing: S3Addressing,
+        use_vault: bool,
+    ) -> Result<StorageSessionHandle, StorageError> {
+        let source = self
+            .s3_credentials
+            .get()
+            .ok_or(StorageFailure::CredentialUnavailable)?;
+        let authentication = if use_vault {
+            S3Authentication::Static(Arc::clone(source))
+        } else {
+            S3Authentication::SavedAnonymous(Arc::clone(source))
+        };
+        let backend = S3Backend::new(endpoint, transport, addressing, authentication)?;
+        self.session(key, || backend)
+    }
+
+    /// Recheck the saved identity before a browse operation binds a
+    /// Generation or issues any HTTP request. A static credential belongs
+    /// to this Storage Operation.
+    pub async fn prepare_s3_operation(
+        &self,
+        scope: RequestScope,
+        use_vault: bool,
+    ) -> Result<Option<SystemTime>, StorageError> {
+        let operation = self.sessions.operation(scope)?;
+        let source = self
+            .s3_credentials
+            .get()
+            .ok_or(StorageFailure::CredentialUnavailable)?;
+        let source = Arc::clone(source);
+        let reply = self
+            .dispatch(operation, None, move |_, io| async move {
+                crate::execute_call(&io, async {
+                    let credential = io.s3_state().authorize(&io, &source, use_vault).await?;
+                    if let Some(credential) = credential {
+                        credential.check_expiry()?;
+                        Ok(credential.expires_at)
+                    } else {
+                        Ok(None)
+                    }
+                })
+                .await
+            })
+            .await;
+        if reply
+            .as_ref()
+            .is_err_and(|error| error.reason == StorageFailure::Revoked)
+        {
+            self.revoke_session(scope.session);
+        }
+        Ok(reply?.value)
+    }
+}
 
 pub enum S3Endpoint {
     AwsRegional,
@@ -65,12 +138,17 @@ pub enum S3Addressing {
 
 pub enum S3Authentication {
     Anonymous,
+    SavedAnonymous(Arc<dyn S3CredentialSource>),
     Static(Arc<dyn S3CredentialSource>),
 }
 
-/// The native Vault owner resolves the original Binding and trust epoch.
-/// Called once per admitted S3 operation on the bounded blocking pool.
+/// The native Settings owner resolves the original Binding and trust epoch
+/// once per S3 operation on the bounded blocking pool.
 pub trait S3CredentialSource: Send + Sync + 'static {
+    fn authorize_anonymous_s3(&self, _key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        Err(StorageFailure::CredentialUnavailable)
+    }
+
     fn read_s3_credentials(
         &self,
         key: &StorageSessionKey,
@@ -82,6 +160,8 @@ pub struct S3StaticCredential {
     access_key_id: Zeroizing<String>,
     secret_access_key: Zeroizing<String>,
     session_token: Option<Zeroizing<String>>,
+    expires_at: Option<SystemTime>,
+    expiry_deadline: Option<Instant>,
 }
 
 impl S3StaticCredential {
@@ -93,7 +173,7 @@ impl S3StaticCredential {
     ) -> Result<Self, StorageFailure> {
         if binding_id.is_empty()
             || access_key_id.is_empty()
-            || access_key_id.len() > 1_024
+            || access_key_id.len() > MAX_ACCESS_KEY_BYTES
             || !access_key_id
                 .bytes()
                 .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b','))
@@ -112,7 +192,31 @@ impl S3StaticCredential {
             access_key_id,
             secret_access_key,
             session_token,
+            expires_at: None,
+            expiry_deadline: None,
         })
+    }
+
+    pub fn with_expiry(mut self, expires_at: Option<SystemTime>) -> Self {
+        self.expires_at = expires_at;
+        self.expiry_deadline = expires_at.and_then(|expiry| {
+            Instant::now().checked_add(expiry.duration_since(SystemTime::now()).unwrap_or_default())
+        });
+        self
+    }
+
+    fn check_expiry(&self) -> Result<(), StorageFailure> {
+        if self
+            .expires_at
+            .is_some_and(|expiry| SystemTime::now() >= expiry)
+            || self
+                .expiry_deadline
+                .is_some_and(|expiry| Instant::now() >= expiry)
+        {
+            Err(StorageFailure::CredentialExpired)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -123,12 +227,14 @@ pub struct S3Backend {
     transport: S3Transport,
     addressing: S3Addressing,
     authentication: S3Authentication,
+    #[cfg(test)]
+    before_client: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Default)]
 pub(crate) struct OperationState {
-    credential: OnceLock<Result<S3StaticCredential, StorageFailure>>,
-    acquire_credential: Mutex<()>,
+    authorized: OnceLock<Result<Option<S3StaticCredential>, StorageFailure>>,
+    acquisition: Mutex<()>,
     clients: Mutex<Vec<OriginClient>>,
     file: tokio::sync::Mutex<Option<S3ObjectWitness>>,
 }
@@ -150,6 +256,8 @@ impl S3Backend {
             transport,
             addressing,
             authentication,
+            #[cfg(test)]
+            before_client: None,
         })
     }
 
@@ -161,16 +269,11 @@ impl S3Backend {
         body: ResponseBody,
     ) -> Result<(OriginClient, Response, HttpWire), StorageFailure> {
         let state = io.s3_state();
-        if let S3Authentication::Static(source) = &self.authentication {
-            let credential = state.credential(io, source).await?;
-            io.checkpoint()?;
-            request::sign(
-                &mut request,
-                credential,
-                self.endpoint.signing_region(location),
-                &Utc::now().format("%Y%m%dT%H%M%SZ").to_string(),
-            )?;
-        }
+        let credential = match &self.authentication {
+            S3Authentication::Anonymous => None,
+            S3Authentication::SavedAnonymous(source) => state.authorize(io, source, false).await?,
+            S3Authentication::Static(source) => state.authorize(io, source, true).await?,
+        };
         // An exclusive client loan prevents a second call taking a connection
         // before the first call has validated the complete exchange.
         let origin = request.url().origin().ascii_serialization();
@@ -185,12 +288,35 @@ impl S3Backend {
             Some(client) => client,
             None => {
                 let transport = self.transport;
-                let http = io.run_blocking(move |_| request::client(transport)).await?;
+                #[cfg(test)]
+                let before_client = self.before_client.clone();
+                let http = io
+                    .run_blocking(move |_| {
+                        #[cfg(test)]
+                        if let Some(before_client) = before_client {
+                            before_client();
+                        }
+                        request::client(transport)
+                    })
+                    .await?;
                 OriginClient { origin, http }
             }
         };
+        if let Some(credential) = credential {
+            io.checkpoint()?;
+            credential.check_expiry()?;
+            request::sign(
+                &mut request,
+                credential,
+                self.endpoint.signing_region(location),
+                &Utc::now().format("%Y%m%dT%H%M%SZ").to_string(),
+            )?;
+        }
         let mut wire = HttpWire::reserve(io, &request, body)?;
         io.request()?;
+        if let Some(credential) = credential {
+            credential.check_expiry()?;
+        }
         io.attempt()?;
         wire.dispatched()?;
         let response = client
@@ -448,49 +574,63 @@ impl S3Backend {
 }
 
 impl OperationState {
-    async fn credential(
+    async fn authorize(
         &self,
         io: &IoContext,
         source: &Arc<dyn S3CredentialSource>,
-    ) -> Result<&S3StaticCredential, StorageFailure> {
-        if self.credential.get().is_none() {
+        use_vault: bool,
+    ) -> Result<Option<&S3StaticCredential>, StorageFailure> {
+        if self.authorized.get().is_none() {
             let source = Arc::clone(source);
-            io.run_blocking(move |io| io.s3_state().load_credential(&io, source.as_ref()))
-                .await?;
+            io.run_blocking(move |io| {
+                io.s3_state()
+                    .load_authority(&io, source.as_ref(), use_vault)
+            })
+            .await?;
         }
-        self.credential
+        let result = self
+            .authorized
             .get()
             .ok_or(StorageFailure::Internal)?
             .as_ref()
-            .map_err(Clone::clone)
+            .map_err(Clone::clone)?;
+        if result.is_some() != use_vault {
+            return Err(StorageFailure::PermissionDenied);
+        }
+        Ok(result.as_ref())
     }
 
-    fn load_credential(
+    fn load_authority(
         &self,
         io: &IoContext,
         source: &dyn S3CredentialSource,
+        use_vault: bool,
     ) -> Result<(), StorageFailure> {
         // The blocking task finishes the one acquisition even when its caller
         // drops the future. The session gate is never held over a Vault read.
-        let _acquisition = lock(&self.acquire_credential);
-        if self.credential.get().is_some() {
+        let _acquisition = lock(&self.acquisition);
+        if self.authorized.get().is_some() {
             return Ok(());
         }
         let read = io.authorize_s3_credential(|| Ok(())).and_then(|()| {
             let key = io.session_key();
+            if !use_vault {
+                source.authorize_anonymous_s3(key)?;
+                return Ok(None);
+            }
             let credential = source.read_s3_credentials(key)?;
             if credential.binding_id != key.credential_binding {
                 return Err(StorageFailure::CredentialUnavailable);
             }
-            Ok(credential)
+            Ok(Some(credential))
         });
         let publish = io.authorize_s3_credential(|| {
-            self.credential
+            self.authorized
                 .set(read)
                 .map_err(|_| StorageFailure::Internal)
         });
         if let Err(reason) = publish {
-            self.credential
+            self.authorized
                 .set(Err(reason))
                 .map_err(|_| StorageFailure::Internal)?;
         }

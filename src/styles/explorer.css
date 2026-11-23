@@ -84,6 +84,7 @@
 .workspace-explorer-root__toggle strong { min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-explorer-root__toggle strong { color: var(--text-primary); font-size: 12px; font-weight: 600; }
 .workspace-explorer-root__kind { margin-right: 2px; padding: 2px 4px; color: var(--text-faint); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: 3px; font-size: var(--font-size-2xs); letter-spacing: .05em; }
+.workspace-explorer-root__kind.is-warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); white-space: nowrap; }
 /* Quiet at rest, but never withdrawn from hit testing: a hover-gated control
    is unreachable by touch, and here it sits over the Root's own toggle, so the
    tap that missed it would collapse the tree instead. */

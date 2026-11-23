@@ -7,6 +7,10 @@ import { validateWire } from "./wire";
 export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   const root = validateWire(value, validateWorkspaceRootSummary, "Workspace Root");
   if (root.kind === "localDirectory" && root.remote === undefined) return root;
+  if (BUILD_REMOTE_SOURCES && root.kind === "objectStore" && root.remote) {
+    const { transport, fileOpen } = root.remote;
+    if ((transport === "httpsSystemTrust" || transport === "httpCleartext") && fileOpen.kind === "none") return root;
+  }
   if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory" && root.remote) {
     const { transport, fileOpen } = root.remote;
     if ((isStockHdfsTransport(transport) && fileOpen.kind === "direct")

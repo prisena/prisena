@@ -15,6 +15,8 @@ use super::scheduler::{Account, Reservation, RetirementWait, Scheduler};
 use super::wire::*;
 #[cfg(feature = "hdfs")]
 mod hdfs_source;
+#[cfg(feature = "s3")]
+mod s3_source;
 mod source;
 mod wake;
 use wake::WakeDriver;
@@ -95,6 +97,8 @@ enum Engine {
     Local(StorageBrowser<WakeDriver<LocalDriver>>),
     #[cfg(feature = "hdfs")]
     Hdfs(StorageBrowser<WakeDriver<super::driver::hdfs::HdfsDriver>>),
+    #[cfg(feature = "s3")]
+    S3(StorageBrowser<WakeDriver<super::driver::s3::S3Driver>>),
 }
 
 #[cfg(test)]
@@ -104,6 +108,8 @@ impl Engine {
             Self::Local(browser) => browser,
             #[cfg(feature = "hdfs")]
             Self::Hdfs(_) => panic!("expected a local observation engine"),
+            #[cfg(feature = "s3")]
+            Self::S3(_) => panic!("expected a local observation engine"),
         }
     }
 
@@ -112,6 +118,8 @@ impl Engine {
             Self::Local(browser) => browser,
             #[cfg(feature = "hdfs")]
             Self::Hdfs(_) => panic!("expected a local observation engine"),
+            #[cfg(feature = "s3")]
+            Self::S3(_) => panic!("expected a local observation engine"),
         }
     }
 }
@@ -129,6 +137,8 @@ macro_rules! with_engine {
             Engine::Local($browser) => $body,
             #[cfg(feature = "hdfs")]
             Engine::Hdfs($browser) => $body,
+            #[cfg(feature = "s3")]
+            Engine::S3($browser) => $body,
         }
     };
 }

@@ -4,3 +4,7 @@
 pub(crate) mod hdfs;
 #[cfg(target_os = "macos")]
 pub(crate) mod local;
+#[cfg(all(target_os = "macos", feature = "s3"))]
+pub(crate) mod s3;
+#[cfg(all(target_os = "macos", any(feature = "hdfs", feature = "s3")))]
+mod storage;

@@ -5,6 +5,8 @@ use crate::{LimitAxis, StorageFailure};
 const MAX_BUCKET_BYTES: usize = 255;
 pub(super) const MAX_REGION_BYTES: usize = 128;
 pub(super) const MAX_KEY_BYTES: usize = 1_024;
+/// A saved prefix can use the full key length before its delimiter is appended.
+pub const MAX_PREFIX_BYTES: usize = MAX_KEY_BYTES + 1;
 const MAX_VALIDATOR_BYTES: usize = 1_024;
 
 /// A bucket and region with either a delimiter-terminated directory prefix
@@ -38,9 +40,14 @@ impl S3Location {
         key: &[u8],
         is_prefix: bool,
     ) -> Result<Self, StorageFailure> {
+        let max_key_bytes = if is_prefix {
+            MAX_PREFIX_BYTES
+        } else {
+            MAX_KEY_BYTES
+        };
         if bucket.len() > MAX_BUCKET_BYTES
             || region.len() > MAX_REGION_BYTES
-            || key.len() > MAX_KEY_BYTES
+            || key.len() > max_key_bytes
         {
             return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
         }
@@ -174,6 +181,15 @@ impl S3ObjectWitness {
 mod tests {
     use super::*;
     use crate::{RemoteLocator, RevisionWitness};
+
+    #[test]
+    fn a_saved_maximum_prefix_can_append_its_delimiter() {
+        let mut prefix = vec![b'a'; MAX_KEY_BYTES];
+        prefix.push(b'/');
+        let location = S3Location::new_prefix("bucket", "us-east-1", &prefix).unwrap();
+        assert_eq!(location.prefix(), Some(prefix.as_slice()));
+        assert!(S3Location::new_object("bucket", "us-east-1", &prefix).is_err());
+    }
 
     #[test]
     fn literal_s3_location_keeps_type_and_original_key_bytes() {

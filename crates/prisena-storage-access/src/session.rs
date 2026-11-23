@@ -405,7 +405,7 @@ impl Sessions {
         self.close_matching(|session| session.key == *key, reason);
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub(crate) fn revoke_connection(&self, connection: &str) {
         self.close_matching(
             |session| session.key.connection_id == connection,
@@ -413,6 +413,16 @@ impl Sessions {
         );
         #[cfg(feature = "hdfs-kerberos")]
         lock(&self.0).hdfs_authentication.remove(connection);
+    }
+
+    #[cfg(feature = "s3")]
+    pub(crate) fn revoke_credential_binding(&self, connection: &str, binding: &str) {
+        self.close_matching(
+            |session| {
+                session.key.connection_id == connection && session.key.credential_binding == binding
+            },
+            StorageFailure::Revoked,
+        );
     }
 
     fn close_matching(&self, matches: impl Fn(&Session) -> bool, reason: StorageFailure) {

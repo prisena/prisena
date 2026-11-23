@@ -543,8 +543,8 @@ function InspectorWorkbenchLayout({
               <>
                 {BUILD_REMOTE_SOURCES && <div className="workbench-primary-activity__content is-connections" hidden={activeActivity !== "connections"}>
                   <ConnectionsSidebar visible={activeActivity === "connections" && !dockProjection.panelMaximized}
-                    openingRoot={rootSelectionInFlight} openMountedRoot={async (mountId, revision) => {
-                      if (await workspaceActions.openMountedWorkspaceRoot?.(mountId, revision)) selectActivity("explorer");
+                    openingRoot={rootSelectionInFlight} openMountedRoot={async (mountId, revision, protocol) => {
+                      if (await workspaceActions.openMountedWorkspaceRoot?.(mountId, revision, protocol)) selectActivity("explorer");
                     }} />
                 </div>}
                 {BUILD_GENERATOR && <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>

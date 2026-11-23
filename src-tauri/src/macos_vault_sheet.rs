@@ -61,6 +61,19 @@ pub(crate) async fn present<R: Runtime>(
     window: &WebviewWindow<R>,
     prompt: VaultPrompt,
 ) -> Result<VaultAnswer, String> {
+    let limits = vec![MAX_PASSWORD_BYTES; prompt.fields.len()];
+    present_for_owner(window, prompt, limits, || true).await
+}
+
+pub(crate) async fn present_for_owner<R: Runtime>(
+    window: &WebviewWindow<R>,
+    prompt: VaultPrompt,
+    limits: Vec<usize>,
+    owner_is_live: impl Fn() -> bool + Send + 'static,
+) -> Result<VaultAnswer, String> {
+    if limits.len() != prompt.fields.len() {
+        return Err("vaultSheetUnavailable".to_owned());
+    }
     let id = NEXT_SHEET
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         .map_err(|_| "vaultSheetUnavailable".to_owned())?;
@@ -75,6 +88,10 @@ pub(crate) async fn present<R: Runtime>(
     window
         .run_on_main_thread(move || {
             if canceled.load(Ordering::Acquire) {
+                return;
+            }
+            if !owner_is_live() {
+                let _ = sender.send(Err("connectionOwnerUnavailable".to_owned()));
                 return;
             }
             let Some(main) = MainThreadMarker::new() else {
@@ -129,7 +146,8 @@ pub(crate) async fn present<R: Runtime>(
                 let answer = if response == NSAlertFirstButtonReturn {
                     fields
                         .iter()
-                        .map(|field| read_password(&field.stringValue()))
+                        .zip(&limits)
+                        .map(|(field, &limit)| read_field(&field.stringValue(), limit))
                         .collect::<Result<Vec<_>, _>>()
                         .map(VaultAnswer::Accepted)
                 } else if has_alternative && response == NSAlertSecondButtonReturn {
@@ -153,13 +171,13 @@ pub(crate) async fn present<R: Runtime>(
         .map_err(|_| "vaultSheetUnavailable".to_owned())?
 }
 
-fn read_password(value: &NSString) -> Result<Zeroizing<String>, String> {
+fn read_field(value: &NSString, maximum: usize) -> Result<Zeroizing<String>, String> {
     let units = value.len_utf16();
-    if units > MAX_PASSWORD_BYTES {
+    if units > maximum {
         return Err("vaultInvalidPassword".to_owned());
     }
     let bytes = value.len();
-    if bytes > MAX_PASSWORD_BYTES || (bytes == 0 && units != 0) {
+    if bytes > maximum || (bytes == 0 && units != 0) {
         return Err("vaultInvalidPassword".to_owned());
     }
     Ok(Zeroizing::new(value.to_string()))
@@ -176,13 +194,16 @@ mod tests {
     #[test]
     fn checks_the_native_utf8_bound_before_converting_passwords() {
         let maximum = NSString::from_str(&"é".repeat(MAX_PASSWORD_BYTES / 2));
-        assert_eq!(read_password(&maximum).unwrap().len(), MAX_PASSWORD_BYTES);
+        assert_eq!(
+            read_field(&maximum, MAX_PASSWORD_BYTES).unwrap().len(),
+            MAX_PASSWORD_BYTES
+        );
         for too_long in [
             "a".repeat(MAX_PASSWORD_BYTES + 1),
             "é".repeat(MAX_PASSWORD_BYTES / 2 + 1),
         ] {
             assert_eq!(
-                read_password(&NSString::from_str(&too_long)).unwrap_err(),
+                read_field(&NSString::from_str(&too_long), MAX_PASSWORD_BYTES).unwrap_err(),
                 "vaultInvalidPassword"
             );
         }

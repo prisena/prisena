@@ -373,6 +373,18 @@ export type ConnectionEndpoint = ({
     readonly signingRegion: string;
 });
 export type ConnectionMutation = ({
+    readonly config: S3ConnectionAccess;
+    readonly credential: S3CredentialChange;
+    readonly displayName: string;
+    readonly kind: "createS3Connection";
+} | {
+    readonly config: S3ConnectionAccess;
+    readonly connectionId: string;
+    readonly credential: S3CredentialChange;
+    readonly displayName: string;
+    readonly expectedConnectionRevision: string;
+    readonly kind: "updateS3Connection";
+} | {
     readonly config: HdfsConnectionSettingsV2;
     readonly displayName: string;
     readonly kind: "createHdfsConnection";
@@ -386,6 +398,16 @@ export type ConnectionMutation = ({
     readonly connectionId: string;
     readonly expectedConnectionRevision: string;
     readonly kind: "deleteConnection";
+} | {
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly kind: "createS3MountedRoot";
+    readonly root: S3MountedRootV1;
+} | {
+    readonly displayName: string;
+    readonly kind: "updateS3MountedRoot";
+    readonly mountId: string;
+    readonly root: S3MountedRootV1;
 } | {
     readonly connectionId: string;
     readonly displayName: string;
@@ -1934,6 +1956,13 @@ export type RunPlanNodeShortfallKindV1 = ("nodes" | "edges" | "attributes" | "no
  * via the `definition` "RuntimeMetricsCapture".
  */
 export type RuntimeMetricsCapture = ("collect" | "off");
+export type S3CredentialChange = ("anonymous" | "keepCurrent" | "vaultStatic");
+export type S3CredentialSaveResponse = ({
+    readonly kind: "canceled";
+} | {
+    readonly kind: "saved";
+    readonly response: ConnectionMutationResponse;
+});
 export type SelectedGenerationDestination = ({
     readonly kind: "workspace";
     readonly rootId: string;
@@ -2156,6 +2185,7 @@ export interface WireRoots {
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
     readonly OpenHdfsMountedRootRequest: OpenHdfsMountedRootRequest;
+    readonly OpenS3MountedRootRequest: OpenS3MountedRootRequest;
     readonly PaimonOpenRequest: PaimonOpenRequest;
     readonly PaimonPageRequest: PaimonPageRequest;
     readonly PaimonPreviewRequest: PaimonPreviewRequest;
@@ -2196,6 +2226,7 @@ export interface WireRoots {
     readonly RetainedProjectionRequest: RetainedProjectionRequest;
     readonly RetryFormatCapabilityEntryRequest: RetryFormatCapabilityEntryRequest;
     readonly RunEvidenceRecordV1: RunEvidenceRecordV1;
+    readonly S3CredentialSaveResponse: S3CredentialSaveResponse;
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
@@ -4025,6 +4056,10 @@ export interface OpenDocumentResultV1 {
     readonly schemaVersion: "prisena-open-document-v1";
 }
 export interface OpenHdfsMountedRootRequest {
+    readonly expectedDocumentRevision: number;
+    readonly mountId: string;
+}
+export interface OpenS3MountedRootRequest {
     readonly expectedDocumentRevision: number;
     readonly mountId: string;
 }

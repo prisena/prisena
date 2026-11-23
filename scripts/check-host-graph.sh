@@ -55,6 +55,7 @@ check_graph() {
   done
 }
 check_graph prisena-core "" "$host_packages"
+check_graph prisena-core s3 "$host_packages"
 check_graph prisena-core hdfs "$host_packages|$hdfs_packages"
 check_graph prisena-core hdfs-kerberos "$host_packages|$hdfs_packages|prisena-hdfs-auth"
 check_graph prisena "" "$host_packages"

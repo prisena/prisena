@@ -19,13 +19,15 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 use zeroize::Zeroizing;
 
+mod binding;
 mod hdfs;
+pub(crate) mod s3;
 
 const CHANGED: &str = "prisena://credential-vault/changed";
 const DEFAULT_WARNING: &str = "Anyone with a copy of the credential database can decrypt it using Prisena's public default key. Existing tasks keep credentials they already received.";
 
 #[cfg(target_os = "macos")]
-pub(crate) enum KeytabVaultReadiness {
+pub(crate) enum CredentialVaultReadiness {
     AlreadyUnlocked,
     NewlyUnlocked,
     Canceled,
@@ -110,6 +112,7 @@ impl CredentialVaultState {
                 && owner.status().state == VaultState::Unlocked
             {
                 hdfs::retry_pending(settings, owner);
+                s3::retry_pending(settings, owner);
             }
             access.set_storage_lock(locked)
         })
@@ -143,22 +146,24 @@ impl CredentialVaultState {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) async fn unlock_for_keytab<R: Runtime>(
+    pub(crate) async fn unlock_for_credential<R: Runtime>(
         &self,
         window: &WebviewWindow<R>,
-    ) -> Result<KeytabVaultReadiness, String> {
+    ) -> Result<CredentialVaultReadiness, String> {
         let action = match self.projection().await.state {
-            CredentialVaultStateKind::Unlocked => return Ok(KeytabVaultReadiness::AlreadyUnlocked),
+            CredentialVaultStateKind::Unlocked => {
+                return Ok(CredentialVaultReadiness::AlreadyUnlocked);
+            }
             CredentialVaultStateKind::Unavailable => return Err("vaultUnavailable".to_owned()),
             CredentialVaultStateKind::Uninitialized => CredentialVaultAction::Initialize,
             CredentialVaultStateKind::Locked => CredentialVaultAction::Unlock,
         };
         Ok(if self.perform(window, action).await? {
-            KeytabVaultReadiness::Canceled
+            CredentialVaultReadiness::Canceled
         } else {
             // The caller holds a prepared Settings revision. Retry deferred
             // cleanup after that action settles so this unlock cannot stale it.
-            KeytabVaultReadiness::NewlyUnlocked
+            CredentialVaultReadiness::NewlyUnlocked
         })
     }
 
@@ -169,7 +174,7 @@ impl CredentialVaultState {
         credential: NativeHdfsCredential,
         owner_is_live: impl FnMut() -> bool + Send + 'static,
     ) -> Result<(ConnectionMutationResponse, u64), String> {
-        self.with_hdfs_mutation(app, move |access, startup| {
+        self.with_binding_mutation(app, move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             let previous = settings.snapshot().clone();
             let host = access.host.clone();
@@ -187,25 +192,25 @@ impl CredentialVaultState {
         .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
-    pub(crate) async fn retire_hdfs_keytab<R: Runtime>(
+    pub(crate) async fn retire_connection_credential<R: Runtime>(
         &self,
         app: &AppHandle<R>,
         connection: String,
         binding: String,
     ) -> Result<Option<u64>, String> {
-        self.with_hdfs_mutation(app, move |access, startup| {
+        self.with_binding_mutation(app, move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
-            hdfs::complete_cleanup(settings, access.open()?, &connection, &binding)?;
+            binding::complete_cleanup(settings, access.open()?, &connection, &binding)?;
             Ok(settings.snapshot().document_revision())
         })
         .await
     }
 
-    pub(crate) async fn retry_hdfs_cleanup<R: Runtime>(
+    pub(crate) async fn retry_binding_cleanup<R: Runtime>(
         &self,
         app: &AppHandle<R>,
     ) -> Result<Option<u64>, String> {
-        self.with_hdfs_mutation(app, |access, startup| {
+        self.with_binding_mutation(app, |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             let owner = access.open()?;
             if owner.status().state != VaultState::Unlocked {
@@ -213,6 +218,7 @@ impl CredentialVaultState {
             }
             let before = settings.snapshot().document_revision();
             hdfs::retry_pending(settings, owner);
+            s3::retry_pending(settings, owner);
             let after = settings.snapshot().document_revision();
             Ok((before != after).then_some(after))
         })
@@ -220,7 +226,7 @@ impl CredentialVaultState {
         .map(Option::flatten)
     }
 
-    async fn with_hdfs_mutation<R: Runtime, T: Send + 'static>(
+    async fn with_binding_mutation<R: Runtime, T: Send + 'static>(
         &self,
         app: &AppHandle<R>,
         work: impl FnOnce(&mut VaultAccess, &mut Option<SettingsStartup>) -> Result<T, String>
@@ -582,19 +588,19 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
 ) -> Result<CredentialVaultOutcome, String> {
     host.source_workbench(&window)?;
     let presentation = state.reserve_presentation()?;
-    let retries_keytab_cleanup = matches!(
+    let retries_binding_cleanup = matches!(
         action,
         CredentialVaultAction::Initialize
             | CredentialVaultAction::Unlock
             | CredentialVaultAction::RetryCleanup
     );
     let canceled = state.perform(&window, action).await?;
-    if !canceled && retries_keytab_cleanup {
+    if !canceled && retries_binding_cleanup {
         let app = window.app_handle().clone();
         let vault = state.inner().clone();
         tauri::async_runtime::spawn(async move {
             let _presentation = presentation;
-            if let Ok(Some(revision)) = vault.retry_hdfs_cleanup(&app).await {
+            if let Ok(Some(revision)) = vault.retry_binding_cleanup(&app).await {
                 let settings =
                     app.state::<crate::application_settings_runtime::ApplicationSettingsState>();
                 let host = app.state::<crate::SelectedHostState>();

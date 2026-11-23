@@ -13,7 +13,10 @@ import type {
   HdfsRootCheckRequest,
   HdfsRootCheckResponse,
   OpenHdfsMountedRootRequest,
+  OpenS3MountedRootRequest,
   PortableSettingsTransferResponse,
+  S3ConnectionAccess,
+  S3CredentialSaveResponse,
   WorkspaceRootSummary,
 } from "../generated/wire/types";
 import {
@@ -26,6 +29,7 @@ import {
   validateHdfsKeytabSaveResponse,
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
+  validateS3CredentialSaveResponse,
 } from "../generated/wire/validators";
 import { decodeWorkspaceRoot } from "./decode";
 import { isTauri } from "./realm";
@@ -98,6 +102,36 @@ export async function saveHdfsKeytab(request: ConnectionMutationRequest): Promis
   });
 }
 
+export async function saveS3Credential(request: ConnectionMutationRequest): Promise<S3CredentialSaveResponse> {
+  const { mutation } = request;
+  if ((mutation.kind !== "createS3Connection" && mutation.kind !== "updateS3Connection")
+    || mutation.credential !== "vaultStatic") {
+    throw new Error("invalidConnectionSettings");
+  }
+  const raw = await invoke<unknown>("save_s3_credential", { request });
+  return validateWire(raw, validateS3CredentialSaveResponse, "S3 credential save", {
+    check(value) {
+      if (value.kind === "canceled") return;
+      const current = checkMutationResult(value.response, request, "S3 credential save");
+      if (!value.response.changed || current?.credentialSource.kind !== "vaultStatic"
+        || current.access.protocol !== "s3" || current.displayName !== mutation.displayName
+        || !sameS3Config(current.access.config, mutation.config)
+        || (mutation.kind === "updateS3Connection" && current.connectionRevision === mutation.expectedConnectionRevision)) {
+        throw new WireValidationError("S3 credential save", "does not echo the committed credential action");
+      }
+    },
+  });
+}
+
+function sameS3Config(left: S3ConnectionAccess, right: S3ConnectionAccess): boolean {
+  if (left.transport !== right.transport || left.addressing !== right.addressing) return false;
+  const a = left.endpoint;
+  const b = right.endpoint;
+  if (a.kind === "awsRegional") return b.kind === "awsRegional" && a.region === b.region;
+  return b.kind === "custom" && a.baseUrl === b.baseUrl
+    && a.signingRegion === b.signingRegion && a.defaultBucketRegion === b.defaultBucketRegion;
+}
+
 export function connectConnectionRegistryChanges(onChanged: (documentRevision: number) => void): Promise<() => void> {
   if (!isTauri()) return Promise.resolve(() => {});
   return listen<unknown>(CHANGED_EVENT, ({ payload }) => {
@@ -130,6 +164,15 @@ export async function openHdfsMountedRoot(mountId: string, expectedDocumentRevis
   const root = decodeWorkspaceRoot(await invoke<unknown>("open_hdfs_mounted_root", { request }));
   if (root.remote?.mountId !== mountId) {
     throw new WireValidationError("Workspace Root", "does not echo the mounted path");
+  }
+  return root;
+}
+
+export async function openS3MountedRoot(mountId: string, expectedDocumentRevision: number): Promise<WorkspaceRootSummary> {
+  const request = { mountId, expectedDocumentRevision } satisfies OpenS3MountedRootRequest;
+  const root = decodeWorkspaceRoot(await invoke<unknown>("open_s3_mounted_root", { request }));
+  if (root.kind !== "objectStore" || root.remote?.mountId !== mountId) {
+    throw new WireValidationError("Workspace Root", "does not echo the S3 mounted path");
   }
   return root;
 }

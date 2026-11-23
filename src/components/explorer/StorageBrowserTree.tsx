@@ -176,7 +176,10 @@ export function StorageBrowserRootSection({
             {layoutHint && <LayoutHintMark hint={layoutHint} description={layoutDescription} />}
           </span>
         </button>
-        <span className="workspace-explorer-root__kind">{t(rootKindLabel(root))}</span>
+        <span className={cx("workspace-explorer-root__kind", root.remote?.transport === "httpCleartext" && "is-warning")}
+          title={root.remote?.transport === "httpCleartext" ? t("connections.cleartextMessage") : undefined}>
+          {t(rootKindLabel(root))}
+        </span>
         <div className="workspace-explorer-root__actions">
           <button
             type="button"

@@ -1121,6 +1121,14 @@ impl ProcessWorkbenchRuntime {
         lock(&self.range_sources)?.install_hdfs_keytab_source(source)
     }
 
+    #[cfg(feature = "s3")]
+    pub fn install_s3_credential_source(
+        &self,
+        source: Arc<dyn prisena_storage_access::s3::S3CredentialSource>,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.install_s3_credential_source(source)
+    }
+
     #[cfg(feature = "hdfs-kerberos")]
     pub fn revoke_remote_settings_authority(&self) {
         self.range_sources
@@ -1145,7 +1153,7 @@ impl ProcessWorkbenchRuntime {
         Ok(())
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub fn drain_remote_storage_session(
         &self,
         key: &prisena_storage_access::StorageSessionKey,
@@ -1154,12 +1162,22 @@ impl ProcessWorkbenchRuntime {
         Ok(())
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub fn revoke_remote_storage_connection(
         &self,
         connection: &str,
     ) -> Result<(), SelectedHostError> {
         lock(&self.range_sources)?.revoke_connection(connection);
+        Ok(())
+    }
+
+    #[cfg(feature = "s3")]
+    pub fn revoke_remote_credential_binding(
+        &self,
+        connection: &str,
+        binding: &str,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.revoke_credential_binding(connection, binding);
         Ok(())
     }
 

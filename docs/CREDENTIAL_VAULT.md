@@ -47,6 +47,23 @@ the save attempt settles and publishes the final status to other Windows.
 [HDFS Connections](HDFS_CONNECTIONS.md) ·
 [Native acceptance](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import)
 
+## S3 static credentials
+
+The S3 Connection form accepts non-secret settings in the WebView. A
+Workbench's native sheet collects the access key, secret access key, optional
+session token and optional RFC 3339 expiry after the Settings intent is
+validated. The Vault can read saved PSKC v1 records and writes the existing
+PSKC v2 format. It stages a new Binding before the Settings commit and
+retires a superseded row after both Settings mirrors release it.
+
+Each S3 browsing operation borrows one credential from the exact saved
+Binding and Revision. Session Lock fences fresh borrowing, and an issued
+credential can serve its original operation until expiry or revocation.
+A credential replacement or Connection deletion revokes the associated
+Storage Sessions. The native sheet and Vault share the same owner and
+publication fences as the other Connection actions.
+[S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection)
+
 > The protocol workflows and earlier acceptance sections below are historical
 > records from `remote-storage-development`.
 

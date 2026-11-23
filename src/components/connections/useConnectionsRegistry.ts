@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { applyConnectionMutation, connectConnectionRegistryChanges, readConnectionRegistry, recoverConnectionRegistry, saveHdfsKeytab, transferConnectionSettings } from "../../api/connections";
+import { applyConnectionMutation, connectConnectionRegistryChanges, readConnectionRegistry, recoverConnectionRegistry, saveHdfsKeytab, saveS3Credential, transferConnectionSettings } from "../../api/connections";
 import { isTauri } from "../../api/realm";
 import type { ConnectionMutation, PortableSettingsTransferResponse } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
@@ -68,9 +68,12 @@ export function useConnectionsRegistry(visible: boolean) {
       const request = { expectedDocumentRevision, mutation };
       const keytab = (mutation.kind === "createHdfsConnection" || mutation.kind === "updateHdfsConnection")
         && mutation.config.authentication.kind === "kerberos";
-      const saved = keytab ? await saveHdfsKeytab(request) : null;
+      const s3 = (mutation.kind === "createS3Connection" || mutation.kind === "updateS3Connection")
+        && mutation.credential === "vaultStatic";
+      const saved = keytab ? await saveHdfsKeytab(request) : s3 ? await saveS3Credential(request) : null;
       if (saved?.kind === "canceled") {
-        dispatch({ type: "operation/settled", failure: null, notice: "connections.hdfsKeytabCanceled" });
+        dispatch({ type: "operation/settled", failure: null, notice: keytab
+          ? "connections.hdfsKeytabCanceled" : "connections.nativeHandoffCanceled" });
         return;
       }
       const result = saved === null ? await applyConnectionMutation(request) : saved.response;
@@ -142,6 +145,7 @@ function mutationFailure(code: string): MessageKey {
     case "settingsRecoveryPrimaryChanged": return "connections.settingsRecoveryPrimaryChanged";
     case "settingsRecoveryCommitIndeterminate": return "connections.settingsRecoveryCommitIndeterminate";
     case "connectionOwnerUnavailable": return "connections.connectionOwnerUnavailable";
+    case "s3CredentialInvalid": return "connections.s3CredentialInvalid";
     case "hdfsKeytabPickerUnavailable": return "connections.hdfsKeytabPickerUnavailable";
     case "hdfsKeytabUnreadable": return "connections.hdfsKeytabUnreadable";
     case "hdfsKeytabUnsupportedFile": return "connections.hdfsKeytabUnsupportedFile";

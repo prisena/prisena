@@ -35,6 +35,143 @@ impl S3CredentialSource for ExampleCredentials {
     }
 }
 
+struct SavedAnonymousSource(Mutex<StorageSessionKey>);
+
+impl S3CredentialSource for SavedAnonymousSource {
+    fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        if *lock(&self.0) == *key {
+            Ok(())
+        } else {
+            Err(StorageFailure::Revoked)
+        }
+    }
+
+    fn read_s3_credentials(
+        &self,
+        _: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        Err(StorageFailure::CredentialUnavailable)
+    }
+}
+
+#[tokio::test]
+async fn a_racing_old_anonymous_session_cannot_reacquire_saved_authority() {
+    let (_origin, url) = listener().await;
+    let key = StorageSessionKey {
+        connection_id: "connection".into(),
+        connection_revision: "previous".into(),
+        credential_binding: "binding".into(),
+        trust_epoch: 0,
+    };
+    let source = Arc::new(SavedAnonymousSource(Mutex::new(key.clone())));
+    let access = StorageAccess::new().unwrap();
+    access.install_s3_credential_source(source.clone()).unwrap();
+    let session = || {
+        access
+            .s3_session(
+                key.clone(),
+                S3Endpoint::Custom {
+                    base_url: url.clone(),
+                    signing_region: "us-east-1".into(),
+                },
+                S3Transport::HttpCleartext,
+                S3Addressing::PathStyle,
+                false,
+            )
+            .unwrap()
+    };
+    let original = session();
+    let pending = scope(&access, original, LIST_DIRECTORY_ENVELOPE);
+    access.prepare_s3_operation(pending, false).await.unwrap();
+    lock(&source.0).connection_revision = "replacement".into();
+    access.revoke_credential_binding(&key.connection_id, &key.credential_binding);
+    let recreated = session();
+    assert_ne!(recreated, original);
+    let stale = scope(&access, recreated, LIST_DIRECTORY_ENVELOPE);
+    let refusal = access.prepare_s3_operation(stale, false).await.unwrap_err();
+    assert_eq!(refusal.reason, StorageFailure::Revoked);
+    assert_eq!(refusal.usage.physical_attempts, 0);
+    assert!(access.session_key(recreated).is_err());
+}
+
+struct ExpiringCredentials(SystemTime);
+
+impl S3CredentialSource for ExpiringCredentials {
+    fn read_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        ExampleCredentials::default()
+            .read_s3_credentials(key)
+            .map(|credential| credential.with_expiry(Some(self.0)))
+    }
+}
+
+#[tokio::test]
+async fn temporary_credentials_expire_while_the_http_client_is_preparing() {
+    let (_origin, url) = listener().await;
+    let expiry = SystemTime::now() + Duration::from_secs(1);
+    let access = Arc::new(StorageAccess::new().unwrap());
+    let mut backend = S3Backend::new(
+        S3Endpoint::Custom {
+            base_url: url,
+            signing_region: "us-east-1".into(),
+        },
+        S3Transport::HttpCleartext,
+        S3Addressing::PathStyle,
+        S3Authentication::Static(Arc::new(ExpiringCredentials(expiry))),
+    )
+    .unwrap();
+    let (announce, started) = tokio::sync::oneshot::channel();
+    let announce = Mutex::new(Some(announce));
+    let ready = Arc::new((Mutex::new(false), Condvar::new()));
+    backend.before_client = Some(Arc::new({
+        let ready = Arc::clone(&ready);
+        move || {
+            lock(&announce).take().unwrap().send(()).unwrap();
+            let (released, _) = ready
+                .1
+                .wait_timeout_while(lock(&ready.0), Duration::from_secs(3), |released| {
+                    !*released
+                })
+                .unwrap();
+            assert!(*released);
+        }
+    }));
+    let session = access
+        .session(
+            StorageSessionKey {
+                connection_id: "connection".into(),
+                connection_revision: "revision".into(),
+                credential_binding: "binding".into(),
+                trust_epoch: 0,
+            },
+            || backend,
+        )
+        .unwrap();
+    let scope = scope(&access, session, OPEN_ENVELOPE);
+    let failed = tokio::spawn({
+        let access = Arc::clone(&access);
+        async move {
+            access
+                .stat(StatRequest {
+                    scope,
+                    locator: object(b"sample"),
+                    kind: StatKind::FileWitness,
+                })
+                .await
+        }
+    });
+    started.await.unwrap();
+    let remaining = expiry.duration_since(SystemTime::now()).unwrap_or_default();
+    tokio::time::sleep(remaining + Duration::from_millis(25)).await;
+    *lock(&ready.0) = true;
+    ready.1.notify_all();
+    let failure = failed.await.unwrap().unwrap_err();
+    assert_eq!(failure.reason, StorageFailure::CredentialExpired);
+    assert_eq!(failure.usage.physical_attempts, 0);
+}
+
 struct HeldCredentials {
     announced: tokio::sync::mpsc::UnboundedSender<()>,
     released: Mutex<bool>,

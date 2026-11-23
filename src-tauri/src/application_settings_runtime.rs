@@ -150,6 +150,9 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
         host.process()
             .install_hdfs_keytab_source(vault.hdfs_keytab_source())
             .map_err(|_| "vaultUnavailable".to_owned())?;
+        host.process()
+            .install_s3_credential_source(vault.s3_credential_source())
+            .map_err(|_| "vaultUnavailable".to_owned())?;
         tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
         app.manage(vault);
     }

@@ -81,17 +81,7 @@ impl<D: NamespaceDriver> Lease<D> {
         &self,
         purpose: OperationPurpose,
     ) -> BrowserLeaseAcquisition {
-        if matches!(
-            self.traits.endpoint,
-            EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
-        ) && matches!(
-            purpose,
-            OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
-        ) {
-            BrowserLeaseAcquisition::FreshPerOperation
-        } else {
-            self.acquisition
-        }
+        operation_acquisition(self.traits.endpoint, self.acquisition, purpose)
     }
     pub(super) fn displayed_reconcile(&self) -> &Reconcile {
         self.s3_refresh
@@ -109,6 +99,53 @@ impl<D: NamespaceDriver> Lease<D> {
             self.traits.endpoint,
             EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
         ) && self.reconcile.enumeration != Some(pass)
+    }
+}
+
+fn operation_acquisition(
+    endpoint: EndpointKind,
+    configured: BrowserLeaseAcquisition,
+    purpose: OperationPurpose,
+) -> BrowserLeaseAcquisition {
+    if configured != BrowserLeaseAcquisition::NoCredential
+        && matches!(
+            endpoint,
+            EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+        )
+        && matches!(
+            purpose,
+            OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
+        )
+    {
+        BrowserLeaseAcquisition::FreshPerOperation
+    } else {
+        configured
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn s3_reconciliation_keeps_unsigned_roots_on_their_saved_acquisition_profile() {
+    for purpose in [
+        OperationPurpose::Reconcile,
+        OperationPurpose::RequalifyLimitedScope,
+    ] {
+        assert_eq!(
+            operation_acquisition(
+                EndpointKind::S3Compatible,
+                BrowserLeaseAcquisition::NoCredential,
+                purpose
+            ),
+            BrowserLeaseAcquisition::NoCredential,
+        );
+        assert_eq!(
+            operation_acquisition(
+                EndpointKind::S3GeneralBucket,
+                BrowserLeaseAcquisition::MountedRootGeneration,
+                purpose
+            ),
+            BrowserLeaseAcquisition::FreshPerOperation,
+        );
     }
 }
 
@@ -295,7 +332,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             Reconcile::baseline_bytes(&lease.projection)
                 .saturating_add(self.policy.locators.raw_name_bytes.saturating_mul(4)),
         )?;
-        let scope = if lease.traits.endpoint == EndpointKind::S3GeneralBucket {
+        let scope = if lease.traits.endpoint == EndpointKind::S3GeneralBucket
+            && lease.traits.positioning.value == Some(Positioning::StartAfter)
+        {
             let page = lease.projection.window_page(
                 lease.rows,
                 &lease.query,
@@ -323,8 +362,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 _ => NativeScope::Directory,
             }
         } else {
-            // Unknown compatible ordering cannot authorize StartAfter. Refresh
-            // only its bounded prefix, without claiming coverage of deeper rows.
+            // A forward-only source refreshes the bounded directory scope.
             NativeScope::Directory
         };
         let lease = &mut self.leases[i];

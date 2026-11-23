@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi } from "../api";
-import { connectConnectionRegistryChanges, openHdfsMountedRoot } from "../api/connections";
+import { connectConnectionRegistryChanges, openHdfsMountedRoot, openS3MountedRoot } from "../api/connections";
 import { subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
 import { BUILD_REMOTE_SOURCES } from "../buildSelection";
 import {
@@ -283,11 +283,14 @@ export function useWorkspaceSources({
     }
   }, [dispatch]);
 
-  const openMountedWorkspaceRoot = useCallback(async (mountId: string, expectedDocumentRevision: number) => {
+  const openMountedWorkspaceRoot = useCallback(async (
+    mountId: string, expectedDocumentRevision: number, protocol: "hdfs" | "s3" = "hdfs",
+  ) => {
     if (!BUILD_REMOTE_SOURCES || !dispatch({ type: "workspace-root/selection-started" })) return false;
     nativeRootSyncSequenceRef.current += 1;
     try {
-      const root = await openHdfsMountedRoot(mountId, expectedDocumentRevision);
+      const open = protocol === "s3" ? openS3MountedRoot : openHdfsMountedRoot;
+      const root = await open(mountId, expectedDocumentRevision);
       dispatch({ type: "workspace-root/added", root });
       void synchronizeWindowWorkspaceRoot();
       return true;
