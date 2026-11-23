@@ -199,7 +199,7 @@ pub(super) fn failure(error: &io::Error, data: bool) -> StorageFailure {
         return StorageFailure::EndpointUnavailable;
     };
     match error {
-        Error::InvalidCertificate(_) if data => {
+        Error::InvalidCertificate(_) | Error::NoCertificatesPresented if data => {
             StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch)
         }
         Error::InvalidCertificate(CertificateError::Other(OtherError(inner))) => inner
@@ -208,6 +208,7 @@ pub(super) fn failure(error: &io::Error, data: bool) -> StorageFailure {
                 StorageFailure::Ftps(refused.0)
             }),
         Error::InvalidCertificate(_) => StorageFailure::TrustChanged,
+        Error::NoCertificatesPresented => StorageFailure::Ftps(FtpsFailure::CertificateUnusable),
         _ => StorageFailure::Protocol,
     }
 }
@@ -343,5 +344,18 @@ mod tests {
             );
             assert!(observation.take().is_none());
         }
+    }
+
+    #[test]
+    fn tls_without_a_data_leaf_has_a_data_only_refusal() {
+        let error = io::Error::new(io::ErrorKind::InvalidData, Error::NoCertificatesPresented);
+        assert_eq!(
+            failure(&error, true),
+            StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch)
+        );
+        assert_eq!(
+            failure(&error, false),
+            StorageFailure::Ftps(FtpsFailure::CertificateUnusable)
+        );
     }
 }

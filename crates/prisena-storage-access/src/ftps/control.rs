@@ -187,15 +187,7 @@ impl ControlSession {
         if reply.code != 250 {
             return Err(path_failure(reply.code));
         }
-        let mut facts = reply.text.split(|byte| *byte == b'\n').filter_map(|line| {
-            let line = line.strip_prefix(b" ")?;
-            let separator = line.iter().position(|byte| *byte == b' ')?;
-            Some(&line[..separator])
-        });
-        let facts_line = facts
-            .next()
-            .filter(|_| facts.next().is_none())
-            .ok_or(StorageFailure::Protocol)?;
+        let facts_line = mlst_fact_line(&reply.text).ok_or(StorageFailure::Protocol)?;
         let mut line = Vec::with_capacity(facts_line.len() + 8);
         line.extend_from_slice(facts_line);
         line.extend_from_slice(b" entry\r\n");
@@ -271,20 +263,7 @@ impl ControlSession {
                 }
                 Ok(())
             };
-            tokio::pin!(data_handshake, preliminary);
-            tokio::select! {
-                biased;
-                reply = &mut preliminary => {
-                    reply?;
-                    data_handshake.await.map_err(interrupted_listing)?
-                }
-                data = &mut data_handshake => {
-                    // A refused MLSD can close the passive socket early. Preserve
-                    // the original control reply in that case.
-                    preliminary.await?;
-                    data.map_err(interrupted_listing)?
-                }
-            }
+            start_listing(preliminary, data_handshake).await?
         };
         let mut entries = Vec::with_capacity(max_entries as usize);
         let mut counters = ParseCounters::default();
@@ -651,6 +630,42 @@ fn interrupted_listing(error: StorageFailure) -> StorageFailure {
     }
 }
 
+fn mlst_fact_line(reply: &[u8]) -> Option<&[u8]> {
+    let mut records = reply
+        .split(|byte| *byte == b'\n')
+        .skip(1)
+        .filter_map(|line| line.strip_prefix(b" "))
+        .filter(|line| line.first().is_some_and(|byte| *byte != b' '));
+    let record = records.next().filter(|_| records.next().is_none())?;
+    let separator = record.iter().position(|byte| *byte == b' ')?;
+    // The echoed pathname shows that this is a fact line. The request
+    // already holds the selected path, so the echo is never a locator.
+    (separator + 1 < record.len()).then_some(&record[..separator])
+}
+
+async fn start_listing<T>(
+    preliminary: impl Future<Output = Result<(), StorageFailure>>,
+    data_handshake: impl Future<Output = Result<T, StorageFailure>>,
+) -> Result<T, StorageFailure> {
+    tokio::pin!(data_handshake, preliminary);
+    tokio::select! {
+        biased;
+        reply = &mut preliminary => {
+            reply?;
+            data_handshake.await.map_err(interrupted_listing)
+        }
+        data = &mut data_handshake => {
+            // A conclusive certificate rejection may prevent the server
+            // from sending 150. A plain passive EOF can also follow a valid
+            // path refusal, so check the original reply in that case.
+            if !matches!(&data, Err(StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch))) {
+                preliminary.await?;
+            }
+            data.map_err(interrupted_listing)
+        }
+    }
+}
+
 fn entry_kind(kind: mlsd::EntryKind) -> EntryKind {
     match kind {
         mlsd::EntryKind::Dir => EntryKind::Directory,
@@ -676,5 +691,42 @@ fn observation(entry: Entry) -> EntryObservation {
         attributes,
         #[cfg(feature = "s3")]
         s3: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::{pending, ready};
+
+    #[test]
+    fn mlst_requires_an_echoed_path_before_accepting_its_facts() {
+        assert_eq!(mlst_fact_line(b"250-Listing\n type=dir; \n250 End"), None);
+        assert_eq!(
+            mlst_fact_line(b"250-Listing\n type=dir; /name with spaces\n250 End"),
+            Some(b"type=dir;".as_slice())
+        );
+    }
+
+    #[tokio::test]
+    async fn an_observed_data_certificate_refusal_does_not_wait_for_150() {
+        let refusal = StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch);
+        let result = tokio::time::timeout(
+            Duration::from_millis(250),
+            start_listing(pending(), ready(Err::<(), _>(refusal.clone()))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, Err(refusal));
+
+        let preliminary = async {
+            tokio::task::yield_now().await;
+            Err(StorageFailure::PathIndeterminate)
+        };
+        let passive = ready(Err::<(), _>(StorageFailure::EndpointUnavailable));
+        assert_eq!(
+            start_listing(preliminary, passive).await,
+            Err(StorageFailure::PathIndeterminate)
+        );
     }
 }
