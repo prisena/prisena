@@ -7,7 +7,7 @@ use tauri::{Manager, Runtime, State, WebviewWindow};
 
 use super::native_owner::ConnectionWindow;
 use super::{ApplicationSettingsState, mutation_error, publish_registry_change, ready_settings};
-use crate::credential_vault::{CredentialVaultState, KeytabVaultReadiness};
+use crate::credential_vault::{CredentialVaultReadiness, CredentialVaultState};
 
 /// Save a Kerberos Connection using the invoking Window's native keytab selection.
 #[tauri::command]
@@ -40,10 +40,10 @@ pub(crate) async fn save_hdfs_keytab<R: Runtime>(
         if !owner_is_live() {
             return Err("connectionOwnerUnavailable".to_owned());
         }
-        let retry_after_save = match vault.unlock_for_keytab(&picker_window).await? {
-            KeytabVaultReadiness::AlreadyUnlocked => false,
-            KeytabVaultReadiness::NewlyUnlocked => true,
-            KeytabVaultReadiness::Canceled => return Ok(HdfsKeytabSaveResponse::Canceled),
+        let retry_after_save = match vault.unlock_for_credential(&picker_window).await? {
+            CredentialVaultReadiness::AlreadyUnlocked => false,
+            CredentialVaultReadiness::NewlyUnlocked => true,
+            CredentialVaultReadiness::Canceled => return Ok(HdfsKeytabSaveResponse::Canceled),
         };
         let saved = async {
             let prepared = tauri::async_runtime::spawn_blocking(move || {
@@ -74,7 +74,7 @@ pub(crate) async fn save_hdfs_keytab<R: Runtime>(
             Ok(Some((_, revision))) => Some(*revision),
             _ => None,
         };
-        if retry_after_save && let Ok(Some(retried)) = vault.retry_hdfs_cleanup(&app).await {
+        if retry_after_save && let Ok(Some(retried)) = vault.retry_binding_cleanup(&app).await {
             revision = Some(retried);
         }
         if let Some(revision) = revision {

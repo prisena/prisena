@@ -13,11 +13,16 @@ use crate::{SelectedHostError, SelectedHostErrorCode};
 mod hdfs;
 #[cfg(feature = "hdfs")]
 pub use hdfs::{HdfsConnectionBinding, HdfsWorkspaceMount};
+#[cfg(feature = "s3")]
+mod s3;
 #[cfg(feature = "hdfs-kerberos")]
-pub use prisena_storage_access::{
-    StorageFailure, StorageSessionKey,
-    hdfs::{HdfsKeytabSource, HdfsVaultKeytab},
-};
+pub use prisena_storage_access::hdfs::{HdfsKeytabSource, HdfsVaultKeytab};
+#[cfg(feature = "s3")]
+pub use prisena_storage_access::s3::{S3CredentialSource, S3StaticCredential};
+#[cfg(any(feature = "hdfs-kerberos", feature = "s3"))]
+pub use prisena_storage_access::{StorageFailure, StorageSessionKey};
+#[cfg(feature = "s3")]
+pub use s3::{S3ConnectionBinding, S3WorkspaceMount};
 
 macro_rules! count_browser_io {
     ($op:ident) => {
@@ -89,6 +94,14 @@ pub struct WorkspaceRootSummary {
     /// for a local directory. Never a credential or an endpoint secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<RemoteRootFacts>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenS3MountedRootRequest {
+    #[schemars(regex = "crate::connection_registry::REGISTRY_ID_PATTERN")]
+    pub mount_id: String,
+    pub expected_document_revision: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -197,6 +210,8 @@ enum SelectedRootSource {
     Local(Arc<RootBinding>),
     #[cfg(feature = "hdfs")]
     Hdfs(Arc<HdfsWorkspaceMount>),
+    #[cfg(feature = "s3")]
+    S3(Arc<S3WorkspaceMount>),
 }
 
 struct RootRecord {
@@ -210,6 +225,11 @@ impl RootRecord {
             SelectedRootSource::Local(source) => Ok(source),
             #[cfg(feature = "hdfs")]
             SelectedRootSource::Hdfs(_) => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "local-workspace-root",
+            )),
+            #[cfg(feature = "s3")]
+            SelectedRootSource::S3(_) => Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
                 "local-workspace-root",
             )),

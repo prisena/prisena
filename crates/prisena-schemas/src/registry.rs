@@ -12,6 +12,7 @@ use prisena_core::application_preferences::ApplicationSettingsView;
 use prisena_core::connection_registry::{
     ConnectionMutationRequest, ConnectionMutationResponse, ConnectionRegistryChanged,
     ConnectionRegistryRuntime, HdfsKeytabSaveResponse, PortableSettingsTransferResponse,
+    S3CredentialSaveResponse,
 };
 use prisena_core::hdfs_checks::{
     HdfsCheckCancelRequest, HdfsCheckCancelResponse, HdfsConnectionCheckRequest,
@@ -43,6 +44,7 @@ use prisena_core::workspace_browser::wire::{
     BrowserFreshness, BrowserIssue, BrowserObserveRequest, BrowserOpenSelection,
     BrowserReleaseRequest, BrowserResetRequest,
 };
+use prisena_core::workspace_root::OpenS3MountedRootRequest;
 use prisena_core::workspace_root::WorkspaceRootSummary;
 use prisena_format_plugin_contract::{
     CapabilityDirectoryInvalidationV1, FormatCapabilityDirectoryV1,
@@ -150,6 +152,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<ConnectionMutationRequest>(),
         Root::output::<ConnectionMutationResponse>(),
         Root::output::<HdfsKeytabSaveResponse>(),
+        Root::output::<S3CredentialSaveResponse>(),
         Root::output::<HdfsConfigurationImport>(),
         Root::output::<ConnectionRegistryChanged>(),
         Root::input::<CredentialVaultAction>(),
@@ -162,6 +165,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<HdfsCheckCancelRequest>(),
         Root::output::<HdfsCheckCancelResponse>(),
         Root::input::<OpenHdfsMountedRootRequest>(),
+        Root::input::<OpenS3MountedRootRequest>(),
         Root::output::<PortableSettingsTransferResponse>(),
         // The Workbench State Document: the remembered layout and presentation choices.
         Root::output::<WorkbenchStateView>(),

@@ -1269,7 +1269,7 @@ export interface InspectorWorkspaceActions {
    */
   openGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
-  openMountedWorkspaceRoot?(mountId: string, expectedDocumentRevision: number): Promise<boolean>;
+  openMountedWorkspaceRoot?(mountId: string, expectedDocumentRevision: number, protocol?: "hdfs" | "s3"): Promise<boolean>;
   activateBrowserSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): Promise<void>;
   removeWorkspaceRoot(rootId: string): Promise<boolean>;
   cancelOpenAttempt(openRequestId: string): Promise<void>;

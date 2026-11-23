@@ -24,6 +24,8 @@ pub(crate) mod hdfs_keytab;
 #[cfg(target_os = "macos")]
 mod native_owner;
 pub(crate) mod portable;
+#[cfg(target_os = "macos")]
+pub(crate) mod s3;
 
 #[tauri::command]
 pub(crate) async fn get_connection_registry(
@@ -90,20 +92,22 @@ async fn commit_connection_mutation<R: Runtime>(
         let retired = if outcome.changed {
             let current = settings.snapshot();
             effects.reconcile_hdfs_settings(&previous, current);
+            effects.reconcile_s3_settings(&previous, current);
             previous
                 .connections()
                 .iter()
                 .find(|record| record.connection_id == outcome.connection_id)
                 .filter(|record| {
-                    matches!(&record.access, ConnectionAccess::Hdfs(_))
-                        && matches!(
-                            record.credential_binding.source,
-                            CredentialSource::VaultStatic {}
-                        )
-                        && !current.connections().iter().any(|active| {
-                            active.connection_id == record.connection_id
-                                && active.credential_binding == record.credential_binding
-                        })
+                    matches!(
+                        &record.access,
+                        ConnectionAccess::Hdfs(_) | ConnectionAccess::S3(_)
+                    ) && matches!(
+                        record.credential_binding.source,
+                        CredentialSource::VaultStatic {}
+                    ) && !current.connections().iter().any(|active| {
+                        active.connection_id == record.connection_id
+                            && active.credential_binding == record.credential_binding
+                    })
                 })
                 .map(|record| {
                     (
@@ -123,7 +127,10 @@ async fn commit_connection_mutation<R: Runtime>(
     let mut current_revision = result.registry.document_revision;
     if let Some((connection, binding)) = retired {
         let vault = app.state::<crate::credential_vault::CredentialVaultState>();
-        if let Ok(Some(revision)) = vault.retire_hdfs_keytab(app, connection, binding).await {
+        if let Ok(Some(revision)) = vault
+            .retire_connection_credential(app, connection, binding)
+            .await
+        {
             current_revision = revision;
         }
     }

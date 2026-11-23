@@ -12,11 +12,12 @@ use std::{
 
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2};
 use prisena_storage_access::{
-    CallAdmission, LIST_DIRECTORY_ENVELOPE, LimitAxis, RemoteLocator, RequestScope, StorageAccess,
-    StorageFailure, StorageSessionKey,
+    LIST_DIRECTORY_ENVELOPE, RemoteLocator, RequestScope, StorageAccess, StorageFailure,
+    StorageSessionKey,
 };
-use tokio_util::sync::CancellationToken;
 
+use super::storage::StorageStop;
+pub(crate) use super::storage::browser_failure;
 use crate::workspace_browser::{
     contract::*,
     policy::{failure, limited},
@@ -24,6 +25,8 @@ use crate::workspace_browser::{
     wire::*,
 };
 use operation::HdfsOperation;
+
+pub(crate) type HdfsStop = StorageStop;
 
 const LOCATOR_LIMITS: LocatorLimits = LocatorLimits {
     raw_name_bytes: 255,
@@ -241,11 +244,7 @@ impl NamespaceDriver for HdfsDriver {
     }
 
     fn new_stop_handle(&self, operation: OperationId) -> HdfsStop {
-        HdfsStop {
-            operation,
-            state: Arc::default(),
-            canceled: CancellationToken::new(),
-        }
+        HdfsStop::new(operation)
     }
 
     async fn prepare(
@@ -336,54 +335,6 @@ impl Drop for HdfsGrant {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct HdfsStop {
-    operation: OperationId,
-    state: Arc<Mutex<HdfsStopState>>,
-    canceled: CancellationToken,
-}
-
-#[derive(Default)]
-struct HdfsStopState {
-    reason: Option<StopReason>,
-    admission: Option<CallAdmission>,
-}
-
-impl HdfsStop {
-    fn state(&self) -> std::sync::MutexGuard<'_, HdfsStopState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    fn admit_call(&self) -> Result<CallAdmission, BrowserFailure> {
-        let mut state = self.state();
-        if state.reason.is_some() {
-            return Err(failure(BrowserErrorCode::Cancelled));
-        }
-        let admission = CallAdmission::default();
-        state.admission = Some(admission.clone());
-        Ok(admission)
-    }
-}
-
-impl StopHandle for HdfsStop {
-    fn request_stop(&self, reason: StopReason) {
-        let mut state = self.state();
-        if state.reason.is_none() || reason == StopReason::Revoked {
-            state.reason = Some(reason);
-        }
-        if let Some(admission) = &state.admission {
-            admission.withdraw_before_dispatch();
-        }
-        self.canceled.cancel();
-    }
-
-    fn reason(&self) -> Option<StopReason> {
-        self.state().reason
-    }
-}
-
 pub(crate) fn storage_key(binding: &BindingRevision) -> StorageSessionKey {
     StorageSessionKey {
         connection_id: binding.connection.clone(),
@@ -399,42 +350,4 @@ pub(crate) fn remote_locator(path: &HdfsAbsolutePath) -> Result<RemoteLocator, B
         .strip_prefix('/')
         .ok_or_else(|| failure(BrowserErrorCode::UnsupportedPath))?;
     RemoteLocator::relative(PathBuf::from(relative)).map_err(browser_failure)
-}
-
-pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
-    use BrowserErrorCode as Code;
-    match error {
-        StorageFailure::Canceled => failure(Code::Cancelled),
-        StorageFailure::Deadline => failure(Code::OperationExpired),
-        StorageFailure::EndpointUnavailable => failure(Code::EndpointUnavailable),
-        StorageFailure::SourceChanged | StorageFailure::NotDirectory | StorageFailure::NotFile => {
-            failure(Code::ContinuationInvalid)
-        }
-        StorageFailure::Limit(axis) => limited(match axis {
-            LimitAxis::RangeLength | LimitAxis::SourceBytes | LimitAxis::WireBytes => {
-                BrowserLimitReason::Bytes
-            }
-            LimitAxis::LogicalRequests | LimitAxis::PhysicalAttempts => {
-                BrowserLimitReason::Requests
-            }
-            LimitAxis::JobQueue | LimitAxis::ProcessQueue => BrowserLimitReason::Backpressure,
-            LimitAxis::SignInAttempts => BrowserLimitReason::Authorization,
-            LimitAxis::DirectoryEntries => BrowserLimitReason::Entries,
-            LimitAxis::ProtocolInput => BrowserLimitReason::ProtocolInput,
-        }),
-        StorageFailure::PermissionDenied => failure(Code::PermissionDenied),
-        StorageFailure::Unauthorized { .. } => failure(Code::Unauthorized),
-        StorageFailure::Protocol => failure(Code::Protocol),
-        StorageFailure::Internal => failure(Code::UnknownCause),
-        StorageFailure::CredentialUnavailable => failure(Code::CredentialUnavailable),
-        StorageFailure::Revoked => failure(Code::Revoked),
-        StorageFailure::TrustChanged
-        | StorageFailure::ProtectionInsufficient(_)
-        | StorageFailure::UnsupportedConfiguration => failure(Code::TrustChanged),
-        StorageFailure::NotFound => failure(Code::NotFound),
-        StorageFailure::CredentialExpired => failure(Code::Expired),
-        StorageFailure::UnsupportedSource(_) => failure(Code::UnsupportedPath),
-        StorageFailure::UnsupportedDataProtection => failure(Code::EndpointUnavailable),
-        StorageFailure::Throttled => failure(Code::Throttled),
-    }
 }

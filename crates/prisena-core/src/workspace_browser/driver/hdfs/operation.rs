@@ -1,14 +1,14 @@
-use std::{
-    future::Future,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::future::Future;
 
 use prisena_storage_access::{
-    EntryKind, ListContinuation, ListRequest, OperationUsage, Reply, StatKind, StatRequest,
-    StorageError,
+    CallAdmission, EntryKind, ListContinuation, ListRequest, OperationUsage, Reply, StatKind,
+    StatRequest, StorageError,
 };
 
-use crate::workspace_browser::{authority::add_cost, scheduler::Reservation};
+use crate::workspace_browser::{
+    authority::add_cost,
+    driver::storage::{OutputMonitor, PaidBatch},
+};
 
 use super::*;
 
@@ -390,47 +390,5 @@ fn access_cost(usage: OperationUsage, attempt: u32) -> WorkCost {
             0
         },
         ..WorkCost::default()
-    }
-}
-
-#[derive(Clone, Default)]
-struct OutputMonitor(Arc<AtomicU64>);
-
-impl RetainedOwnership for OutputMonitor {
-    fn live_resources(&self) -> LiveResources {
-        LiveResources {
-            bytes: self.0.load(Ordering::Acquire),
-            ..LiveResources::default()
-        }
-    }
-}
-
-struct PaidBatch {
-    reservation: Option<Reservation>,
-    monitor: OutputMonitor,
-    live: LiveResources,
-}
-
-impl PaidBatch {
-    fn new(reservation: Reservation, monitor: OutputMonitor, live: LiveResources) -> Self {
-        monitor.0.fetch_add(live.bytes, Ordering::AcqRel);
-        Self {
-            reservation: Some(reservation),
-            monitor,
-            live,
-        }
-    }
-}
-
-impl RetainedOwnership for PaidBatch {
-    fn live_resources(&self) -> LiveResources {
-        self.live
-    }
-}
-
-impl Drop for PaidBatch {
-    fn drop(&mut self) {
-        drop(self.reservation.take());
-        self.monitor.0.fetch_sub(self.live.bytes, Ordering::AcqRel);
     }
 }

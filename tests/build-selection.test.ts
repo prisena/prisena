@@ -145,6 +145,26 @@ describe("build selection and the Query test controls", () => {
     expect(() => parseBuildSelection({ ...raw, remoteSources: 1 }, PLUGIN_MANIFESTS))
       .toThrow("remoteSources must be a boolean");
   });
+
+  test("an S3 browsing Root decodes under the remote selection", () => {
+    const check = Bun.spawnSync([process.execPath, "-e", `
+      import assert from "node:assert/strict";
+      globalThis.__PRISENA_REMOTE_SOURCES__ = true;
+      const { decodeWorkspaceRoot } = await import("./src/api/decode.ts");
+      const root = {
+        kind: "objectStore", rootId: "root-1", displayName: "Oracle", displayPath: "s3://owner/oracle",
+        remote: {
+          mountId: "mount-1", connectionId: "connection-1", connectionName: "Fixture",
+          connectionRevision: "revision-1", transport: "httpCleartext", fileOpen: { kind: "none" },
+        },
+      };
+      assert.equal(decodeWorkspaceRoot(root).remote.fileOpen.kind, "none");
+      assert.throws(() => decodeWorkspaceRoot({
+        ...root, remote: { ...root.remote, fileOpen: { kind: "direct" } },
+      }), /unavailable source/);
+    `], { stdout: "pipe", stderr: "pipe" });
+    expect(check.exitCode, check.stderr.toString()).toBe(0);
+  });
 });
 
 test("frontend audit covers every file selection and capability-derived solo profiles", async () => {

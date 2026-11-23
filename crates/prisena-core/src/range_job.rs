@@ -15,6 +15,8 @@ use prisena_format_plugin_host::{
 };
 #[cfg(feature = "hdfs-kerberos")]
 use prisena_storage_access::hdfs::HdfsKeytabSource;
+#[cfg(feature = "s3")]
+use prisena_storage_access::s3::S3CredentialSource;
 use prisena_storage_access::{
     BoundFile, LIVE_READ_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, QUERY_ENVELOPE, RemoteLocator,
     RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageError,
@@ -143,6 +145,8 @@ pub(crate) struct RangeSources {
     sources: Vec<Weak<RangeIdentity>>,
     #[cfg(feature = "hdfs-kerberos")]
     hdfs_keytabs: Option<Arc<dyn HdfsKeytabSource>>,
+    #[cfg(feature = "s3")]
+    s3_credentials: Option<Arc<dyn S3CredentialSource>>,
     #[cfg(feature = "hdfs-kerberos")]
     settings_authority_revoked: bool,
 }
@@ -163,6 +167,12 @@ impl RangeSources {
         if let Some(source) = self.hdfs_keytabs.take() {
             storage
                 .install_hdfs_keytab_source(source)
+                .map_err(range_error)?;
+        }
+        #[cfg(feature = "s3")]
+        if let Some(source) = self.s3_credentials.take() {
+            storage
+                .install_s3_credential_source(source)
                 .map_err(range_error)?;
         }
         self.storage = Some(storage.clone());
@@ -191,6 +201,23 @@ impl RangeSources {
         if let Some(storage) = &self.storage {
             storage.set_vault_locked(locked);
         }
+    }
+
+    #[cfg(feature = "s3")]
+    pub(crate) fn install_s3_credential_source(
+        &mut self,
+        source: Arc<dyn S3CredentialSource>,
+    ) -> Result<(), SelectedHostError> {
+        if let Some(storage) = &self.storage {
+            return storage
+                .install_s3_credential_source(source)
+                .map_err(range_error);
+        }
+        if self.s3_credentials.is_some() {
+            return Err(range_error(StorageFailure::Internal));
+        }
+        self.s3_credentials = Some(source);
+        Ok(())
     }
 
     #[cfg(feature = "hdfs-kerberos")]
@@ -265,7 +292,7 @@ impl RangeSources {
         }))
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub(crate) fn drain_session(&self, key: &StorageSessionKey) {
         if let Some(storage) = &self.storage {
             storage.drain_session_key(key);
@@ -289,7 +316,7 @@ impl RangeSources {
         }
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub(crate) fn revoke_connection(&mut self, connection: &str) {
         self.fence_sources(
             |key| key.connection_id == connection,
@@ -297,6 +324,17 @@ impl RangeSources {
         );
         if let Some(storage) = &self.storage {
             storage.revoke_connection(connection);
+        }
+    }
+
+    #[cfg(feature = "s3")]
+    pub(crate) fn revoke_credential_binding(&mut self, connection: &str, binding: &str) {
+        self.fence_sources(
+            |key| key.connection_id == connection && key.credential_binding == binding,
+            StorageFailure::Revoked,
+        );
+        if let Some(storage) = &self.storage {
+            storage.revoke_credential_binding(connection, binding);
         }
     }
 

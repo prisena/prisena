@@ -234,6 +234,8 @@ impl SelectedWorkspaceRegistry {
         match &root.source {
             SelectedRootSource::Local(_) => Ok(None),
             SelectedRootSource::Hdfs(mount) => Ok(Some(Arc::clone(mount))),
+            #[cfg(feature = "s3")]
+            SelectedRootSource::S3(_) => Ok(None),
         }
     }
 

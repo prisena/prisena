@@ -54,6 +54,8 @@ pub struct StorageAccess {
     idle_timeout: Duration,
     #[cfg(feature = "hdfs-kerberos")]
     hdfs_keytabs: std::sync::OnceLock<Arc<dyn hdfs::HdfsKeytabSource>>,
+    #[cfg(feature = "s3")]
+    s3_credentials: std::sync::OnceLock<Arc<dyn s3::S3CredentialSource>>,
 }
 
 impl StorageAccess {
@@ -77,6 +79,8 @@ impl StorageAccess {
             idle_timeout,
             #[cfg(feature = "hdfs-kerberos")]
             hdfs_keytabs: std::sync::OnceLock::new(),
+            #[cfg(feature = "s3")]
+            s3_credentials: std::sync::OnceLock::new(),
         })
     }
 
@@ -164,9 +168,14 @@ impl StorageAccess {
     }
 
     /// Revoke a deleted Connection's sessions, including earlier revisions.
-    #[cfg(feature = "hdfs")]
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub fn revoke_connection(&self, connection: &str) {
         self.sessions.revoke_connection(connection);
+    }
+
+    #[cfg(feature = "s3")]
+    pub fn revoke_credential_binding(&self, connection: &str, binding: &str) {
+        self.sessions.revoke_credential_binding(connection, binding);
     }
 
     /// Retire the former Binding's authentication decision after replacement.

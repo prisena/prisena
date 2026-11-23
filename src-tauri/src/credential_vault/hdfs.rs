@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, Weak};
 
 use prisena_core::application_settings::{
-    ConnectionAccess, NativeSettings, SettingsMutation, SettingsSnapshot, SettingsStartup,
+    ConnectionAccess, NativeSettings, SettingsSnapshot, SettingsStartup,
 };
 use prisena_core::connection_registry::{
     ConnectionMutationResponse, HDFS_KEYTAB_BINDING_PREFIX, PreparedHdfsKeytabMutation,
@@ -19,6 +19,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::application_settings_runtime::connections::mutation_error;
 use crate::application_settings_runtime::ready_settings;
 
+use super::binding::{complete_cleanup, managed_binding, try_remove_unreferenced};
 use super::{CredentialVaultState, VaultAccess, safe_error};
 
 struct VaultHdfsKeytabs {
@@ -160,7 +161,7 @@ fn hdfs_cleanup_candidate(
     connection: &str,
     binding: &str,
 ) -> bool {
-    managed_keytab_binding(binding)
+    managed_binding(binding, HDFS_KEYTAB_BINDING_PREFIX)
         || snapshot.connections().iter().any(|record| {
             record.connection_id == connection
                 && matches!(&record.access, ConnectionAccess::Hdfs(_))
@@ -174,77 +175,14 @@ fn hdfs_cleanup_candidate(
 
 /// Reclaim exact managed orphan bindings. References in either mirror protect a row.
 fn sweep_staged(settings: &NativeSettings, vault: &mut VaultOwner) -> Result<(), String> {
-    let retained = settings
-        .retained_vault_bindings()
-        .map_err(|_| "connectionCleanupPending".to_owned())?;
-    for binding in vault
-        .bindings_with_prefix(HDFS_KEYTAB_BINDING_PREFIX)
-        .map_err(safe_error)?
-    {
-        if managed_keytab_binding(&binding) && !retained.contains(&binding) {
-            vault.delete(&binding).map_err(safe_error)?;
-        }
-    }
-    Ok(())
-}
-
-fn managed_keytab_binding(binding: &str) -> bool {
-    binding
-        .strip_prefix(HDFS_KEYTAB_BINDING_PREFIX)
-        .is_some_and(|suffix| {
-            suffix.len() == 32
-                && suffix
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
-}
-
-fn try_remove_unreferenced(settings: &NativeSettings, vault: &mut VaultOwner, binding: &str) {
-    if settings
-        .retained_vault_bindings()
-        .is_ok_and(|retained| !retained.contains(binding))
-    {
-        let _ = vault.delete(binding);
-    }
-}
-
-pub(super) fn complete_cleanup(
-    settings: &mut NativeSettings,
-    vault: &mut VaultOwner,
-    connection: &str,
-    binding: &str,
-) -> Result<(), String> {
-    let pending = settings
-        .snapshot()
-        .credential_cleanup_obligations()
-        .any(|row| row == (connection, binding));
-    if !pending {
-        return Ok(());
-    }
-    let retained = settings
-        .retained_vault_bindings()
-        .map_err(|_| "connectionCleanupPending".to_owned())?;
-    if retained.contains(binding) {
-        return Ok(());
-    }
-    vault.delete(binding).map_err(safe_error)?;
-    settings
-        .apply(
-            settings.snapshot().document_revision(),
-            SettingsMutation::CompleteCredentialCleanup {
-                connection_id: connection.to_owned(),
-                vault_binding_id: binding.to_owned(),
-            },
-        )
-        .map_err(|_| "connectionCleanupPending".to_owned())?;
-    Ok(())
+    super::binding::sweep_staged(settings, vault, HDFS_KEYTAB_BINDING_PREFIX)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use prisena_core::application_settings::{
-        ConnectionRecord, CredentialBinding, CredentialSource, SettingsStartup,
+        ConnectionRecord, CredentialBinding, CredentialSource, SettingsMutation, SettingsStartup,
     };
     use prisena_core::connection_registry::{
         ConnectionMutationRequest, prepare_hdfs_keytab_mutation,
@@ -674,7 +612,7 @@ mod tests {
         });
         assert_eq!(
             state
-                .retire_hdfs_keytab(app.handle(), connection, binding)
+                .retire_connection_credential(app.handle(), connection, binding)
                 .await
                 .unwrap_err(),
             "vaultLocked"
@@ -698,7 +636,7 @@ mod tests {
             .unwrap();
         assert!(
             state
-                .retry_hdfs_cleanup(app.handle())
+                .retry_binding_cleanup(app.handle())
                 .await
                 .unwrap()
                 .is_some()

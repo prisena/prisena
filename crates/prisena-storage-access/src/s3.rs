@@ -10,7 +10,7 @@ mod tests;
 mod wire;
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 use reqwest::header::{self, HeaderMap, HeaderName};
@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 use crate::{
     Backend, BackendFuture, DirectoryBatch, EntryKind, EntryStat, IoContext, JOB_ACTIVE_RANGES,
     LimitAxis, ListRequest, ReadRangeRequest, RequestScope, RevisionWitness, StatKind, StatRequest,
-    StorageFailure, StorageSessionKey, lock,
+    StorageAccess, StorageError, StorageFailure, StorageSessionHandle, StorageSessionKey, lock,
 };
 
 use listing::{MAX_LIST_BODY_BYTES, MAX_LIST_ITEMS, MAX_TOKEN_BYTES};
@@ -33,6 +33,67 @@ pub use location::{S3Location, S3ObjectWitness};
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 const RANGE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CREDENTIAL_BYTES: usize = 64 * 1024;
+const MAX_ACCESS_KEY_BYTES: usize = 8 * 1024;
+/// Browser admission ceiling for one LIST, including the bounded request,
+/// response head, chunk estimates and interrupted read-ahead.
+pub const S3_LIST_WIRE_CEILING: u64 = 10 * 1024 * 1024;
+
+impl StorageAccess {
+    pub fn install_s3_credential_source(
+        &self,
+        source: Arc<dyn S3CredentialSource>,
+    ) -> Result<(), StorageFailure> {
+        self.s3_credentials
+            .set(source)
+            .map_err(|_| StorageFailure::Internal)
+    }
+
+    pub fn s3_session(
+        &self,
+        key: StorageSessionKey,
+        endpoint: S3Endpoint,
+        transport: S3Transport,
+        addressing: S3Addressing,
+        use_vault: bool,
+    ) -> Result<StorageSessionHandle, StorageError> {
+        let authentication = if use_vault {
+            let source = self
+                .s3_credentials
+                .get()
+                .ok_or(StorageFailure::CredentialUnavailable)?;
+            S3Authentication::Static(Arc::clone(source))
+        } else {
+            S3Authentication::Anonymous
+        };
+        let backend = S3Backend::new(endpoint, transport, addressing, authentication)?;
+        self.session(key, || backend)
+    }
+
+    /// Prepare a browser operation's credential in its own Storage Access
+    /// state before it binds a Generation or issues any HTTP request.
+    pub async fn prepare_s3_credential(
+        &self,
+        scope: RequestScope,
+    ) -> Result<Option<SystemTime>, StorageError> {
+        let operation = self.sessions.operation(scope)?;
+        let source = self
+            .s3_credentials
+            .get()
+            .ok_or(StorageFailure::CredentialUnavailable)?;
+        let source = Arc::clone(source);
+        let reply = self
+            .dispatch(operation, None, |_, io| async move {
+                crate::execute_call(&io, async {
+                    let credential = io.s3_state().credential(&io, &source).await?;
+                    credential.check_expiry()?;
+                    Ok(credential.expires_at)
+                })
+                .await
+            })
+            .await?;
+        Ok(reply.value)
+    }
+}
 
 pub enum S3Endpoint {
     AwsRegional,
@@ -82,6 +143,7 @@ pub struct S3StaticCredential {
     access_key_id: Zeroizing<String>,
     secret_access_key: Zeroizing<String>,
     session_token: Option<Zeroizing<String>>,
+    expires_at: Option<SystemTime>,
 }
 
 impl S3StaticCredential {
@@ -93,7 +155,7 @@ impl S3StaticCredential {
     ) -> Result<Self, StorageFailure> {
         if binding_id.is_empty()
             || access_key_id.is_empty()
-            || access_key_id.len() > 1_024
+            || access_key_id.len() > MAX_ACCESS_KEY_BYTES
             || !access_key_id
                 .bytes()
                 .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b','))
@@ -112,7 +174,24 @@ impl S3StaticCredential {
             access_key_id,
             secret_access_key,
             session_token,
+            expires_at: None,
         })
+    }
+
+    pub fn with_expiry(mut self, expires_at: Option<SystemTime>) -> Self {
+        self.expires_at = expires_at;
+        self
+    }
+
+    fn check_expiry(&self) -> Result<(), StorageFailure> {
+        if self
+            .expires_at
+            .is_some_and(|expiry| SystemTime::now() >= expiry)
+        {
+            Err(StorageFailure::CredentialExpired)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -164,6 +243,7 @@ impl S3Backend {
         if let S3Authentication::Static(source) = &self.authentication {
             let credential = state.credential(io, source).await?;
             io.checkpoint()?;
+            credential.check_expiry()?;
             request::sign(
                 &mut request,
                 credential,

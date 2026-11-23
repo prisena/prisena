@@ -3,7 +3,7 @@
 use crate::application_settings::{
     ConnectionAccess, ConnectionRecord, CredentialBinding, CredentialSource, MountedRootRecord,
     MountedRootScopeV1, NativeSettings, PortablePreferenceSections, PortableSettingsError,
-    SettingsApplyError, SettingsMutation, SettingsSnapshot,
+    S3ConnectionAccess, S3MountedRootV1, SettingsApplyError, SettingsMutation, SettingsSnapshot,
 };
 use crate::hdfs_settings::{
     HdfsConnectionSettings, HdfsConnectionSettingsV2, HdfsMountedRootSettingsV1,
@@ -11,6 +11,12 @@ use crate::hdfs_settings::{
 use prisena_hdfs_contract::{HdfsAuthenticationV2, HdfsConnectionConfigV2, Principal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+mod s3;
+
+pub use s3::{
+    S3_CREDENTIAL_BINDING_PREFIX, parse_s3_credential_expiry, prepare_s3_credential_mutation,
+};
 
 /// A committed, non-secret registry projection without runtime access authority.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -60,7 +66,7 @@ pub struct MountedRootProjection {
     pub root: MountedRootScopeV1,
 }
 
-const REGISTRY_ID_PATTERN: &str = "^[A-Za-z0-9._:-]{1,128}$";
+pub(crate) const REGISTRY_ID_PATTERN: &str = "^[A-Za-z0-9._:-]{1,128}$";
 /// Vault Binding prefix reserved for native HDFS keytab staging and cleanup.
 pub const HDFS_KEYTAB_BINDING_PREFIX: &str = "hdfs-keytab.";
 
@@ -104,6 +110,7 @@ impl From<&ConnectionRecord> for ConnectionProjection {
             {
                 ConnectionAvailability::Unchecked
             }
+            ConnectionAccess::S3(_) if cfg!(feature = "s3") => ConnectionAvailability::Unchecked,
             _ => ConnectionAvailability::Unsupported,
         };
         Self {
@@ -160,6 +167,24 @@ pub struct ConnectionMutationRequest {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ConnectionMutation {
     #[serde(rename_all = "camelCase")]
+    CreateS3Connection {
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        config: S3ConnectionAccess,
+        credential: S3CredentialChange,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateS3Connection {
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        connection_id: String,
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        expected_connection_revision: String,
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        config: S3ConnectionAccess,
+        credential: S3CredentialChange,
+    },
+    #[serde(rename_all = "camelCase")]
     CreateHdfsConnection {
         #[schemars(length(min = 1, max = 256))]
         display_name: String,
@@ -181,6 +206,22 @@ pub enum ConnectionMutation {
         connection_id: String,
         #[schemars(regex = "REGISTRY_ID_PATTERN")]
         expected_connection_revision: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    CreateS3MountedRoot {
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        connection_id: String,
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        root: S3MountedRootV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateS3MountedRoot {
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        mount_id: String,
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        root: S3MountedRootV1,
     },
     #[serde(rename_all = "camelCase")]
     CreateHdfsMountedRoot {
@@ -205,6 +246,14 @@ pub enum ConnectionMutation {
     },
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum S3CredentialChange {
+    Anonymous,
+    KeepCurrent,
+    VaultStatic,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionMutationResponse {
@@ -217,6 +266,15 @@ pub struct ConnectionMutationResponse {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum HdfsKeytabSaveResponse {
+    Canceled,
+    Saved {
+        response: ConnectionMutationResponse,
+    },
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum S3CredentialSaveResponse {
     Canceled,
     Saved {
         response: ConnectionMutationResponse,
@@ -255,23 +313,28 @@ pub enum ConnectionMutationError {
     PortableSettings(PortableSettingsError),
 }
 
-/// Non-secret settings changes for one native keytab import or replacement.
+/// Non-secret settings changes for one native credential import or replacement.
 /// The Host inserts the validated Vault payload under `binding_id` before
 /// committing these settings. This preparation does not change either store.
-pub struct PreparedHdfsKeytabMutation {
+pub struct PreparedCredentialMutation<T> {
     expected_document_revision: u64,
     connection_id: String,
     previous: Option<(String, CredentialBinding)>,
     binding_id: String,
-    client: Principal,
+    input: T,
     mutation: SettingsMutation,
 }
 
-impl PreparedHdfsKeytabMutation {
-    pub fn client(&self) -> &Principal {
-        &self.client
-    }
+pub type PreparedHdfsKeytabMutation = PreparedCredentialMutation<Principal>;
+pub type PreparedS3CredentialMutation = PreparedCredentialMutation<()>;
 
+impl PreparedCredentialMutation<Principal> {
+    pub fn client(&self) -> &Principal {
+        &self.input
+    }
+}
+
+impl<T> PreparedCredentialMutation<T> {
     pub fn binding_id(&self) -> &str {
         &self.binding_id
     }
@@ -284,7 +347,7 @@ impl PreparedHdfsKeytabMutation {
             .map(|binding| binding.binding_id.as_str())
     }
 
-    /// Check the owner snapshot again after native file selection and before writing the Vault.
+    /// Check the owner snapshot again after native entry and before writing the Vault.
     pub fn ensure_current(&self, settings: &NativeSettings) -> Result<(), ConnectionMutationError> {
         self.check_identity(settings.snapshot())?;
         settings
@@ -383,7 +446,12 @@ pub fn prepare_hdfs_keytab_mutation(
         };
         (connection_id, mutation)
     } else {
-        create_hdfs_mutation(snapshot, display_name, config, binding)?
+        create_connection_mutation(
+            snapshot,
+            display_name,
+            ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)),
+            binding,
+        )?
     };
     let prepared = PreparedHdfsKeytabMutation {
         expected_document_revision,
@@ -395,7 +463,7 @@ pub fn prepare_hdfs_keytab_mutation(
             )
         }),
         binding_id,
-        client,
+        input: client,
         mutation,
     };
     prepared.ensure_current(settings)?;
@@ -486,12 +554,21 @@ pub fn apply_connection_mutation(
             .ok_or(Error::UnknownMountedRoot)
     };
     let (connection_id, mutation) = match request.mutation {
+        mutation @ (ConnectionMutation::CreateS3Connection { .. }
+        | ConnectionMutation::UpdateS3Connection { .. }) => {
+            return s3::plan_connection(snapshot, expected, mutation, false)?.commit(settings);
+        }
         ConnectionMutation::CreateHdfsConnection {
             display_name,
             config,
         } => {
             require_simple_hdfs(&config)?;
-            create_hdfs_mutation(snapshot, display_name, config, anonymous_binding()?)?
+            create_connection_mutation(
+                snapshot,
+                display_name,
+                ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)),
+                anonymous_binding()?,
+            )?
         }
         ConnectionMutation::UpdateHdfsConnection {
             connection_id,
@@ -543,6 +620,38 @@ pub fn apply_connection_mutation(
             };
             (connection_id, mutation)
         }
+        ConnectionMutation::CreateS3MountedRoot {
+            connection_id,
+            display_name,
+            root,
+        } => {
+            s3::require_connection(connection(&connection_id)?)?;
+            let mutation = SettingsMutation::CreateMountedRoot {
+                mounted_root: MountedRootRecord {
+                    mount_id: native_identity("mount")?,
+                    connection_id: connection_id.clone(),
+                    display_name,
+                    root: MountedRootScopeV1::S3(root),
+                },
+            };
+            (connection_id, mutation)
+        }
+        ConnectionMutation::UpdateS3MountedRoot {
+            mount_id,
+            display_name,
+            root,
+        } => {
+            let mount = mounted_root(&mount_id)?;
+            s3::require_connection(connection(&mount.connection_id)?)?;
+            (
+                mount.connection_id.clone(),
+                SettingsMutation::UpdateMountedRoot {
+                    mount_id,
+                    display_name,
+                    root: MountedRootScopeV1::S3(root),
+                },
+            )
+        }
         ConnectionMutation::CreateHdfsMountedRoot {
             connection_id,
             display_name,
@@ -586,10 +695,10 @@ pub fn apply_connection_mutation(
     commit_connection_mutation(settings, expected, connection_id, mutation)
 }
 
-fn create_hdfs_mutation(
+fn create_connection_mutation(
     snapshot: &SettingsSnapshot,
     display_name: String,
-    config: HdfsConnectionSettingsV2,
+    access: ConnectionAccess,
     credential_binding: CredentialBinding,
 ) -> Result<(String, SettingsMutation), ConnectionMutationError> {
     let connection_id = native_identity("connection")?;
@@ -605,7 +714,7 @@ fn create_hdfs_mutation(
             display_name,
             presentation_order,
             connection_revision: native_identity("revision")?,
-            access: ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)),
+            access,
             credential_binding,
             host_key_trust: None,
             certificate_trust: None,

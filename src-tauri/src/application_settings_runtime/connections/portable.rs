@@ -88,6 +88,7 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
         let outcome = import_portable_settings(settings, expected_document_revision, &bytes)
             .map_err(mutation_error)?;
         effects.reconcile_hdfs_settings(&previous, settings.snapshot());
+        effects.reconcile_s3_settings(&previous, settings.snapshot());
         Ok::<_, String>(outcome)
     })
     .await

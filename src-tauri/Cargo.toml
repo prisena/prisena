@@ -16,6 +16,7 @@ crate-type = ["rlib"]
 development-loopback = ["prisena-core/development-loopback"]
 remote-sources = [
     "prisena-core/hdfs-kerberos",
+    "prisena-core/s3",
     "dep:prisena-credential-vault",
     "dep:prisena-hdfs-auth",
     "objc2-foundation/NSArray",

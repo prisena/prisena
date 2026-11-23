@@ -9,6 +9,13 @@
       ],
       "type": "string"
     },
+    "Addressing": {
+      "enum": [
+        "pathStyle",
+        "virtualHostedStyle"
+      ],
+      "type": "string"
+    },
     "AuthenticationDto": {
       "oneOf": [
         {
@@ -70,8 +77,130 @@
         }
       ]
     },
+    "ConnectionEndpoint": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "awsRegional"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "defaultBucketRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            },
+            "signingRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "baseUrl",
+            "defaultBucketRegion",
+            "kind",
+            "signingRegion"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ConnectionMutation": {
       "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/S3ConnectionAccess"
+            },
+            "credential": {
+              "$ref": "#/definitions/S3CredentialChange"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createS3Connection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "credential",
+            "displayName",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/S3ConnectionAccess"
+            },
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "credential": {
+              "$ref": "#/definitions/S3CredentialChange"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "expectedConnectionRevision": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateS3Connection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "connectionId",
+            "credential",
+            "displayName",
+            "expectedConnectionRevision",
+            "kind"
+          ],
+          "type": "object"
+        },
         {
           "additionalProperties": false,
           "properties": {
@@ -154,6 +283,66 @@
             "connectionId",
             "expectedConnectionRevision",
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createS3MountedRoot"
+              ],
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/S3MountedRootV1"
+            }
+          },
+          "required": [
+            "connectionId",
+            "displayName",
+            "kind",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateS3MountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/S3MountedRootV1"
+            }
+          },
+          "required": [
+            "displayName",
+            "kind",
+            "mountId",
+            "root"
           ],
           "type": "object"
         },
@@ -365,6 +554,101 @@
         "endpoint"
       ],
       "type": "object"
+    },
+    "RegionBinding": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "fixed"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "connectionDefault"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "S3ConnectionAccess": {
+      "additionalProperties": false,
+      "properties": {
+        "addressing": {
+          "$ref": "#/definitions/Addressing"
+        },
+        "endpoint": {
+          "$ref": "#/definitions/ConnectionEndpoint"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "addressing",
+        "endpoint",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "S3CredentialChange": {
+      "enum": [
+        "anonymous",
+        "keepCurrent",
+        "vaultStatic"
+      ],
+      "type": "string"
+    },
+    "S3MountedRootV1": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "regionBinding": {
+          "$ref": "#/definitions/RegionBinding"
+        }
+      },
+      "required": [
+        "bucket",
+        "prefix",
+        "regionBinding"
+      ],
+      "type": "object"
+    },
+    "TransportSecurity": {
+      "enum": [
+        "httpsSystemTrust",
+        "httpCleartext"
+      ],
+      "type": "string"
     }
   },
   "properties": {
