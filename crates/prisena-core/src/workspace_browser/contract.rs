@@ -992,7 +992,11 @@ impl BrowserErrorCode {
             Self::TrustChanged => BrowserRecovery::AwaitTrustRepair,
             Self::Limit => BrowserRecovery::AwaitCapacityOrScopeChange,
             Self::ContinuationInvalid | Self::FeedGap => BrowserRecovery::RebuildPass,
-            Self::UnsupportedPath | Self::NotFound | Self::Cancelled => BrowserRecovery::Terminal,
+            Self::UnsupportedPath
+            | Self::HdfsErasureCoded
+            | Self::HdfsEncryptionZone
+            | Self::NotFound
+            | Self::Cancelled => BrowserRecovery::Terminal,
         }
     }
 }
@@ -2383,6 +2387,16 @@ pub(crate) const HDFS_DISCOVERY_CEILINGS: HdfsDiscoveryCeilings = HdfsDiscoveryC
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hdfs_file_layout_refusals_are_terminal() {
+        for code in [
+            BrowserErrorCode::HdfsErasureCoded,
+            BrowserErrorCode::HdfsEncryptionZone,
+        ] {
+            assert_eq!(code.recovery(), BrowserRecovery::Terminal);
+        }
+    }
     use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 
     fn fixture_directory() -> DirectoryBinding {

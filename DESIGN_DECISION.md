@@ -493,6 +493,10 @@ successor notes above and the owning contract before applying an older clause.
   observation wire protocol that later work packages implement.
   ADR-0298 (2026-11-19) replaces decision 2's per-operation HDFS credentials
   and, within one Connection Revision, the exclusion of cross-owner pooling.
+- [ADR-0300: Preserve HDFS file layout refusals in Storage Browser](docs/decisions/0300-preserve-hdfs-file-layout-refusals-in-storage-browser.md)
+  — coordinator CR-7 adds two closed v2 entry kinds and matching terminal Open
+  refusal codes. [#1220](https://github.com/prisena/prisena/issues/1220) owns
+  the source and presentation integration.
 - [ADR-0246: Retain prepared work through Storage Browser rejection](docs/decisions/0246-retain-prepared-work-through-storage-browser-rejection.md)
   — coordinator CR-4: explicit rejection returns actual unfinished ownership
   and original payment to quarantine; idle release and raw Drop stay distinct.
@@ -739,7 +743,7 @@ candidate does not close its merge/native gates.
 [ADR-0296](docs/decisions/0296-pilot-a-development-worker-memory-ceiling.md) records the
 owner-approved Delta development trial and its measured limits from
 [#1068](https://github.com/prisena/prisena/issues/1068).
-The next provisional unreserved record is **ADR-0300**. ADR-0254 to ADR-0292
+The next provisional unreserved record is **ADR-0301**. ADR-0254 to ADR-0292
 exist only on `remote-storage-development`; ADR-0299 retires their accounting
 model and they are not brought to `main`. Coordinate against current main and
 active work before allocation. Archived numbers remain reserved.

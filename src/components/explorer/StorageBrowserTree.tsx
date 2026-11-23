@@ -858,6 +858,8 @@ const KIND_MESSAGES: Record<BrowserEntry["kind"], MessageKey> = {
   symlink: "storageBrowser.kind.symlink",
   unknown: "storageBrowser.kind.unknown",
   unsupported: "storageBrowser.kind.unsupported",
+  hdfsErasureCoded: "storageBrowser.kind.unsupported",
+  hdfsEncryptionZone: "storageBrowser.kind.unsupported",
 };
 
 /** The row's kind and whatever metadata native observed; nothing is invented for an absent field. */

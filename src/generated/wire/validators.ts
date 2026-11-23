@@ -3280,18 +3280,606 @@ return errors === 0;
 }
 
 const schema44 = {"additionalProperties":false,"properties":{"code":{"$ref":"#/definitions/BrowserErrorCode"},"message":{"maxLength":4096,"minLength":1,"type":"string"},"qualificationReason":{"$ref":"#/definitions/BrowserQualificationReason"},"recovery":{"$ref":"#/definitions/BrowserRecovery"}},"required":["code","message","recovery"],"type":"object"};
-const schema45 = {"type":"string","enum":["credentialUnavailable","unauthorized","revoked","expired","permissionDenied","endpointUnavailable","throttled","operationExpired","trustChanged","protocol","limit","unsupportedPath","notFound","cancelled","continuationInvalid","feedGap","unknownCause"]};
+const schema45 = {"oneOf":[{"enum":["hdfsErasureCoded","hdfsEncryptionZone"],"type":"string"},{"enum":["credentialUnavailable"],"type":"string"},{"enum":["unauthorized"],"type":"string"},{"enum":["revoked"],"type":"string"},{"enum":["expired"],"type":"string"},{"enum":["permissionDenied"],"type":"string"},{"enum":["endpointUnavailable"],"type":"string"},{"enum":["throttled"],"type":"string"},{"enum":["operationExpired"],"type":"string"},{"enum":["trustChanged"],"type":"string"},{"enum":["protocol"],"type":"string"},{"enum":["limit"],"type":"string"},{"enum":["unsupportedPath"],"type":"string"},{"enum":["notFound"],"type":"string"},{"enum":["cancelled"],"type":"string"},{"enum":["continuationInvalid"],"type":"string"},{"enum":["feedGap"],"type":"string"},{"enum":["unknownCause"],"type":"string"}]};
 
 function validate129(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
 let errors = 0;
+const _errs0 = errors;
+let valid0 = false;
+let passing0 = null;
+const _errs1 = errors;
 if(typeof data !== "string"){
-validate129.errors = [wireIssue(instancePath,"type",{type: "string"})];
+const err0 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err0];
+}
+else {
+vErrors.push(err0);
+}
+errors++;
+}
+if(!((data === "hdfsErasureCoded") || (data === "hdfsEncryptionZone"))){
+const err1 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[0].enum});
+if(vErrors === null){
+vErrors = [err1];
+}
+else {
+vErrors.push(err1);
+}
+errors++;
+}
+var _valid0 = _errs1 === errors;
+if(_valid0){
+valid0 = true;
+passing0 = 0;
+}
+const _errs3 = errors;
+if(typeof data !== "string"){
+const err2 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err2];
+}
+else {
+vErrors.push(err2);
+}
+errors++;
+}
+if(!(data === "credentialUnavailable")){
+const err3 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[1].enum});
+if(vErrors === null){
+vErrors = [err3];
+}
+else {
+vErrors.push(err3);
+}
+errors++;
+}
+var _valid0 = _errs3 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 1];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 1;
+}
+const _errs5 = errors;
+if(typeof data !== "string"){
+const err4 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err4];
+}
+else {
+vErrors.push(err4);
+}
+errors++;
+}
+if(!(data === "unauthorized")){
+const err5 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[2].enum});
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
+}
+errors++;
+}
+var _valid0 = _errs5 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 2];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 2;
+}
+const _errs7 = errors;
+if(typeof data !== "string"){
+const err6 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err6];
+}
+else {
+vErrors.push(err6);
+}
+errors++;
+}
+if(!(data === "revoked")){
+const err7 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[3].enum});
+if(vErrors === null){
+vErrors = [err7];
+}
+else {
+vErrors.push(err7);
+}
+errors++;
+}
+var _valid0 = _errs7 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 3];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 3;
+}
+const _errs9 = errors;
+if(typeof data !== "string"){
+const err8 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err8];
+}
+else {
+vErrors.push(err8);
+}
+errors++;
+}
+if(!(data === "expired")){
+const err9 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[4].enum});
+if(vErrors === null){
+vErrors = [err9];
+}
+else {
+vErrors.push(err9);
+}
+errors++;
+}
+var _valid0 = _errs9 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 4];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 4;
+}
+const _errs11 = errors;
+if(typeof data !== "string"){
+const err10 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err10];
+}
+else {
+vErrors.push(err10);
+}
+errors++;
+}
+if(!(data === "permissionDenied")){
+const err11 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[5].enum});
+if(vErrors === null){
+vErrors = [err11];
+}
+else {
+vErrors.push(err11);
+}
+errors++;
+}
+var _valid0 = _errs11 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 5];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 5;
+}
+const _errs13 = errors;
+if(typeof data !== "string"){
+const err12 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err12];
+}
+else {
+vErrors.push(err12);
+}
+errors++;
+}
+if(!(data === "endpointUnavailable")){
+const err13 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[6].enum});
+if(vErrors === null){
+vErrors = [err13];
+}
+else {
+vErrors.push(err13);
+}
+errors++;
+}
+var _valid0 = _errs13 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 6];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 6;
+}
+const _errs15 = errors;
+if(typeof data !== "string"){
+const err14 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err14];
+}
+else {
+vErrors.push(err14);
+}
+errors++;
+}
+if(!(data === "throttled")){
+const err15 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[7].enum});
+if(vErrors === null){
+vErrors = [err15];
+}
+else {
+vErrors.push(err15);
+}
+errors++;
+}
+var _valid0 = _errs15 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 7];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 7;
+}
+const _errs17 = errors;
+if(typeof data !== "string"){
+const err16 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err16];
+}
+else {
+vErrors.push(err16);
+}
+errors++;
+}
+if(!(data === "operationExpired")){
+const err17 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[8].enum});
+if(vErrors === null){
+vErrors = [err17];
+}
+else {
+vErrors.push(err17);
+}
+errors++;
+}
+var _valid0 = _errs17 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 8];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 8;
+}
+const _errs19 = errors;
+if(typeof data !== "string"){
+const err18 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err18];
+}
+else {
+vErrors.push(err18);
+}
+errors++;
+}
+if(!(data === "trustChanged")){
+const err19 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[9].enum});
+if(vErrors === null){
+vErrors = [err19];
+}
+else {
+vErrors.push(err19);
+}
+errors++;
+}
+var _valid0 = _errs19 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 9];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 9;
+}
+const _errs21 = errors;
+if(typeof data !== "string"){
+const err20 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err20];
+}
+else {
+vErrors.push(err20);
+}
+errors++;
+}
+if(!(data === "protocol")){
+const err21 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[10].enum});
+if(vErrors === null){
+vErrors = [err21];
+}
+else {
+vErrors.push(err21);
+}
+errors++;
+}
+var _valid0 = _errs21 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 10];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 10;
+}
+const _errs23 = errors;
+if(typeof data !== "string"){
+const err22 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err22];
+}
+else {
+vErrors.push(err22);
+}
+errors++;
+}
+if(!(data === "limit")){
+const err23 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[11].enum});
+if(vErrors === null){
+vErrors = [err23];
+}
+else {
+vErrors.push(err23);
+}
+errors++;
+}
+var _valid0 = _errs23 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 11];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 11;
+}
+const _errs25 = errors;
+if(typeof data !== "string"){
+const err24 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err24];
+}
+else {
+vErrors.push(err24);
+}
+errors++;
+}
+if(!(data === "unsupportedPath")){
+const err25 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[12].enum});
+if(vErrors === null){
+vErrors = [err25];
+}
+else {
+vErrors.push(err25);
+}
+errors++;
+}
+var _valid0 = _errs25 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 12];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 12;
+}
+const _errs27 = errors;
+if(typeof data !== "string"){
+const err26 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err26];
+}
+else {
+vErrors.push(err26);
+}
+errors++;
+}
+if(!(data === "notFound")){
+const err27 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[13].enum});
+if(vErrors === null){
+vErrors = [err27];
+}
+else {
+vErrors.push(err27);
+}
+errors++;
+}
+var _valid0 = _errs27 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 13];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 13;
+}
+const _errs29 = errors;
+if(typeof data !== "string"){
+const err28 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err28];
+}
+else {
+vErrors.push(err28);
+}
+errors++;
+}
+if(!(data === "cancelled")){
+const err29 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[14].enum});
+if(vErrors === null){
+vErrors = [err29];
+}
+else {
+vErrors.push(err29);
+}
+errors++;
+}
+var _valid0 = _errs29 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 14];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 14;
+}
+const _errs31 = errors;
+if(typeof data !== "string"){
+const err30 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err30];
+}
+else {
+vErrors.push(err30);
+}
+errors++;
+}
+if(!(data === "continuationInvalid")){
+const err31 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[15].enum});
+if(vErrors === null){
+vErrors = [err31];
+}
+else {
+vErrors.push(err31);
+}
+errors++;
+}
+var _valid0 = _errs31 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 15];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 15;
+}
+const _errs33 = errors;
+if(typeof data !== "string"){
+const err32 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err32];
+}
+else {
+vErrors.push(err32);
+}
+errors++;
+}
+if(!(data === "feedGap")){
+const err33 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[16].enum});
+if(vErrors === null){
+vErrors = [err33];
+}
+else {
+vErrors.push(err33);
+}
+errors++;
+}
+var _valid0 = _errs33 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 16];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 16;
+}
+const _errs35 = errors;
+if(typeof data !== "string"){
+const err34 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err34];
+}
+else {
+vErrors.push(err34);
+}
+errors++;
+}
+if(!(data === "unknownCause")){
+const err35 = wireIssue(instancePath,"enum",{allowedValues: schema45.oneOf[17].enum});
+if(vErrors === null){
+vErrors = [err35];
+}
+else {
+vErrors.push(err35);
+}
+errors++;
+}
+var _valid0 = _errs35 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 17];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 17;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+if(!valid0){
+const err36 = wireIssue(instancePath,"oneOf",{passingSchemas: passing0});
+if(vErrors === null){
+vErrors = [err36];
+}
+else {
+vErrors.push(err36);
+}
+errors++;
+validate129.errors = vErrors;
 return false;
 }
-if(!(((((((((((((((((data === "credentialUnavailable") || (data === "unauthorized")) || (data === "revoked")) || (data === "expired")) || (data === "permissionDenied")) || (data === "endpointUnavailable")) || (data === "throttled")) || (data === "operationExpired")) || (data === "trustChanged")) || (data === "protocol")) || (data === "limit")) || (data === "unsupportedPath")) || (data === "notFound")) || (data === "cancelled")) || (data === "continuationInvalid")) || (data === "feedGap")) || (data === "unknownCause"))){
-validate129.errors = [wireIssue(instancePath,"enum",{allowedValues: schema45.enum})];
-return false;
+else {
+errors = _errs0;
+if(vErrors !== null){
+if(_errs0){
+vErrors.length = _errs0;
+}
+else {
+vErrors = null;
+}
+}
 }
 validate129.errors = vErrors;
 return errors === 0;
@@ -6431,7 +7019,7 @@ validate167.errors = vErrors;
 return errors === 0;
 }
 
-const schema64 = {"enum":["unknown","file","directory","prefix","symlink","unsupported"],"type":"string"};
+const schema64 = {"enum":["unknown","file","directory","prefix","symlink","unsupported","hdfsErasureCoded","hdfsEncryptionZone"],"type":"string"};
 
 function validate170(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -6440,7 +7028,7 @@ if(typeof data !== "string"){
 validate170.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!((((((data === "unknown") || (data === "file")) || (data === "directory")) || (data === "prefix")) || (data === "symlink")) || (data === "unsupported"))){
+if(!((((((((data === "unknown") || (data === "file")) || (data === "directory")) || (data === "prefix")) || (data === "symlink")) || (data === "unsupported")) || (data === "hdfsErasureCoded")) || (data === "hdfsEncryptionZone"))){
 validate170.errors = [wireIssue(instancePath,"enum",{allowedValues: schema64.enum})];
 return false;
 }

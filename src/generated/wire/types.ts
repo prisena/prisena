@@ -139,8 +139,8 @@ export type BrowserDirectoryRef = ({
     readonly view: BrowserViewRef;
 });
 export type BrowserDisplayId = string;
-export type BrowserEntryKind = ("unknown" | "file" | "directory" | "prefix" | "symlink" | "unsupported");
-export type BrowserErrorCode = ("credentialUnavailable" | "unauthorized" | "revoked" | "expired" | "permissionDenied" | "endpointUnavailable" | "throttled" | "operationExpired" | "trustChanged" | "protocol" | "limit" | "unsupportedPath" | "notFound" | "cancelled" | "continuationInvalid" | "feedGap" | "unknownCause");
+export type BrowserEntryKind = ("unknown" | "file" | "directory" | "prefix" | "symlink" | "unsupported" | "hdfsErasureCoded" | "hdfsEncryptionZone");
+export type BrowserErrorCode = (("hdfsErasureCoded" | "hdfsEncryptionZone") | "credentialUnavailable" | "unauthorized" | "revoked" | "expired" | "permissionDenied" | "endpointUnavailable" | "throttled" | "operationExpired" | "trustChanged" | "protocol" | "limit" | "unsupportedPath" | "notFound" | "cancelled" | "continuationInvalid" | "feedGap" | "unknownCause");
 export type BrowserEventBody = ({
     readonly kind: "snapshot";
     readonly snapshot: BrowserSnapshot;

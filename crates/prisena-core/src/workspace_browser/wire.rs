@@ -115,6 +115,8 @@ pub enum BrowserEntryKind {
     Prefix,
     Symlink,
     Unsupported,
+    HdfsErasureCoded,
+    HdfsEncryptionZone,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -388,6 +390,8 @@ pub enum BrowserErrorCode {
     Limit,
     /// Path/profile cannot be safely represented or admitted; terminal refusal.
     UnsupportedPath,
+    HdfsErasureCoded,
+    HdfsEncryptionZone,
     /// Confirmed absence at the observed scope; terminal for this operation.
     NotFound,
     /// Explicit stop/owner release; terminal, with actual cleanup still owed.
