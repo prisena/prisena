@@ -167,6 +167,7 @@ fn sftp_registration(
     };
     let mut registered = registration(document, root.clone(), mount_epoch, Some(binding.clone()));
     registered.acquisition = BrowserLeaseAcquisition::FreshPerOperation;
+    registered.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
     registered.activated = false;
     Ok((
         SftpRootSpec {
@@ -210,6 +211,12 @@ mod tests {
     }
 
     impl SftpBindingSource for FixtureBinding {
+        fn authorize_connect(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+            self.observations
+                .authorize(self.settings.lock().unwrap().snapshot(), key)?;
+            Ok(())
+        }
+
         fn acquire(&self, key: &StorageSessionKey) -> Result<SftpSecret, StorageFailure> {
             self.observations
                 .authorize(self.settings.lock().unwrap().snapshot(), key)?;
@@ -308,7 +315,7 @@ mod tests {
             assert!(view.trusted.is_none());
             let pending = view.pending.unwrap();
             let request = SftpHostKeyRequest {
-                connection_id: saved.connection_id,
+                connection_id: saved.connection_id.clone(),
                 observation_id: pending.observation_id,
                 expected_document_revision: mounted.registry.document_revision,
             };
@@ -323,11 +330,86 @@ mod tests {
             assert!(observations.review(settings.snapshot(), &request).is_none());
         }
 
-        let mount =
-            SftpWorkspaceMount::select(settings.lock().unwrap().snapshot(), mount_id, source)
-                .unwrap();
+        let mount = SftpWorkspaceMount::select(
+            settings.lock().unwrap().snapshot(),
+            mount_id,
+            Arc::clone(&source),
+        )
+        .unwrap();
         assert_eq!(mount.connection.key.trust_epoch, 1);
         let workbench = Arc::new(process.create_workbench("sftp-browser").unwrap());
+        let (browser, document, view, display_id) = observe_fixture(
+            Arc::clone(&workbench),
+            mount,
+            Arc::clone(&storage),
+            |rows, _| {
+                rows.iter()
+                    .find(|entry| {
+                        entry.kind == BrowserEntryKind::File
+                            && std::str::from_utf8(&hex::decode(&entry.name.raw_hex).unwrap())
+                                .is_err()
+                    })
+                    .map(|entry| entry.display_id.clone())
+            },
+        )
+        .await;
+        assert!(
+            browser
+                .prepare_open(
+                    &document,
+                    &BrowserOpenSelection::CurrentNameBinding { view, display_id }
+                )
+                .is_err()
+        );
+        browser.close();
+
+        let large = {
+            let mut settings = settings.lock().unwrap();
+            let revision = settings.snapshot().document_revision();
+            apply_connection_mutation(
+                &mut settings,
+                ConnectionMutationRequest {
+                    expected_document_revision: revision,
+                    mutation: ConnectionMutation::CreateSftpMountedRoot {
+                        connection_id: saved.connection_id,
+                        display_name: "More than one projection batch".into(),
+                        root: SftpMountedRootSettingsV1::new("/data/d100k").unwrap(),
+                    },
+                },
+            )
+            .unwrap();
+            let id = &settings
+                .snapshot()
+                .mounted_roots()
+                .iter()
+                .find(|mount| mount.root.sftp().unwrap().absolute_path() == "/data/d100k")
+                .unwrap()
+                .mount_id;
+            SftpWorkspaceMount::select(settings.snapshot(), id, source).unwrap()
+        };
+        let (browser, _, _, retained) = observe_fixture(workbench, large, storage, |_, status| {
+            let coverage = &status.coverage;
+            (coverage.observed_entries > 500
+                && matches!(
+                    coverage.traversal,
+                    BrowserTraversal::Partial {
+                        reason: BrowserLimitReason::Requests,
+                        ..
+                    }
+                ))
+            .then_some(coverage.observed_entries)
+        })
+        .await;
+        assert!(retained > 500);
+        browser.close();
+    }
+
+    async fn observe_fixture<T>(
+        workbench: Arc<crate::Workbench>,
+        mount: SftpWorkspaceMount,
+        storage: Arc<StorageAccess>,
+        accept: impl Fn(&[BrowserEntry], &BrowserViewStatus) -> Option<T>,
+    ) -> (Arc<ApplicationBrowser>, BrowserDocument, BrowserViewRef, T) {
         let root = workbench.workspace().bind_sftp(mount).unwrap();
         assert_eq!(root.remote.unwrap().file_open, RemoteRootFileOpen::None);
         let browser = service();
@@ -377,20 +459,17 @@ mod tests {
         );
 
         let mut observed = Vec::new();
-        let (view, display_id) = tokio::time::timeout(Duration::from_secs(5), async {
+        let (view, selected) = tokio::time::timeout(Duration::from_secs(10), async {
             let mut request_sequence = 2;
             loop {
                 let event = events.recv().await.unwrap();
                 if observed.len() < 12 {
                     observed.push(format!("{:?}", event.body));
                 }
-                let (rows, committed) = match event.body {
-                    BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Complete { window } } => (window.entries, true),
-                    BrowserEventBody::Patch { patch } => (patch.upserts, true),
-                    BrowserEventBody::Status { status } => {
-                        assert!(!matches!(status.state.freshness.state, BrowserFreshnessState::Paused { .. }), "{status:?}");
-                        (Vec::new(), status.committed_view.is_some())
-                    }
+                let (rows, status, committed) = match event.body {
+                    BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Complete { window } } => (window.entries, window.status, true),
+                    BrowserEventBody::Patch { patch } => (patch.upserts, patch.status, true),
+                    BrowserEventBody::Status { status } => (Vec::new(), status.state, status.committed_view.is_some()),
                     _ => continue,
                 };
                 let view = BrowserViewRef { lease: event.lease, epoch: event.epoch };
@@ -399,22 +478,12 @@ mod tests {
                     browser.command(&document, BrowserCommandKind::Ack,
                         &json!({"requestSequence": request_sequence, "view": view, "sequence": event.sequence}), None, Ok(()));
                 }
-                if let Some(entry) = rows.iter().find(|entry| {
-                    entry.kind == BrowserEntryKind::File
-                        && std::str::from_utf8(&hex::decode(&entry.name.raw_hex).unwrap()).is_err()
-                }) {
-                    break (view, entry.display_id.clone());
+                if let Some(selected) = accept(&rows, &status) {
+                    break (view, selected);
                 }
+                assert!(!matches!(status.freshness.state, BrowserFreshnessState::Paused { .. }), "{status:?}");
             }
         }).await.unwrap_or_else(|error| panic!("SFTP listing did not arrive: {error}; observed: {observed:?}"));
-        assert!(
-            browser
-                .prepare_open(
-                    &document,
-                    &BrowserOpenSelection::CurrentNameBinding { view, display_id }
-                )
-                .is_err()
-        );
-        browser.close();
+        (browser, document, view, selected)
     }
 }

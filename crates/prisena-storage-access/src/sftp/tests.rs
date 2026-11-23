@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -18,6 +18,7 @@ struct FixtureSource {
     secret: FixtureSecret,
     observations: Mutex<Vec<(ObservedHostKey, HostKeyDecision)>>,
     acquisitions: AtomicUsize,
+    review_pending: AtomicBool,
 }
 
 enum FixtureSecret {
@@ -35,6 +36,16 @@ impl From<&str> for FixtureSecret {
 }
 
 impl SftpBindingSource for FixtureSource {
+    fn authorize_connect(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        if key != &self.key {
+            return Err(StorageFailure::Revoked);
+        }
+        if self.review_pending.load(Ordering::Acquire) {
+            return Err(StorageFailure::TrustChanged);
+        }
+        Ok(())
+    }
+
     fn acquire(&self, key: &StorageSessionKey) -> Result<SftpSecret, StorageFailure> {
         self.acquisitions.fetch_add(1, Ordering::AcqRel);
         if key != &self.key {
@@ -85,6 +96,7 @@ fn fixture_session(
         secret: secret.into(),
         observations: Mutex::default(),
         acquisitions: AtomicUsize::new(0),
+        review_pending: AtomicBool::new(false),
     });
     let endpoint = SftpEndpoint::new("127.0.0.1".into(), port, "browse".into()).unwrap();
     let session = access
@@ -250,6 +262,37 @@ async fn an_operation_created_before_lock_cannot_borrow_from_the_drained_session
 }
 
 #[tokio::test]
+async fn preborrowed_credentials_cannot_connect_after_a_trust_review_appears() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let access = StorageAccess::new().unwrap();
+    let (session, source) = fixture_session(
+        &access,
+        "review-fence",
+        listener.local_addr().unwrap().port(),
+        0,
+        None,
+        "fixture-only",
+    );
+    let scope = new_scope(&access, session);
+    access.prepare_sftp_operation(scope).await.unwrap();
+    source.review_pending.store(true, Ordering::Release);
+    let refused = access
+        .list(list_request(scope, "data", 4))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.reason, StorageFailure::TrustChanged);
+    assert_eq!(refused.usage.sign_ins, 0);
+    assert_eq!(refused.usage.physical_attempts, 0);
+    assert_eq!(source.acquisitions.load(Ordering::Acquire), 1);
+    assert!(
+        timeout(Duration::from_millis(25), listener.accept())
+            .await
+            .is_err()
+    );
+    access.finish_operation(scope.operation);
+}
+
+#[tokio::test]
 #[ignore = "requires the owned loopback OpenSSH fixture from the SFTP harness"]
 async fn stock_openssh_directory_operations_pin_trust_and_count_connection_attempts() {
     let address = std::env::var("SB_ADDR").expect("harness loopback address");
@@ -409,6 +452,22 @@ async fn stock_openssh_directory_operations_pin_trust_and_count_connection_attem
         .unwrap();
     assert_eq!(reply.value.kind, EntryKind::Directory);
     assert_eq!(reply.usage.sign_ins, 1);
+    access.finish_operation(scope.operation);
+    let scope = new_scope(&access, key_session);
+    let root = access
+        .stat(StatRequest {
+            scope,
+            locator: RemoteLocator::relative(PathBuf::new()).unwrap(),
+            kind: StatKind::Entry,
+        })
+        .await
+        .unwrap();
+    assert_eq!(root.value.kind, EntryKind::Directory);
+    assert!(root.value.attributes.is_none());
+    assert_eq!(
+        root.usage.logical_requests, 4,
+        "INIT, OPENDIR, READDIR, CLOSE"
+    );
     access.finish_operation(scope.operation);
 
     let (ambiguous, _) = fixture_session(

@@ -1,5 +1,8 @@
 //! Observe one SFTP directory through the Host's Storage Operation.
 
+mod admission;
+
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::ffi::OsStr;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -22,6 +25,7 @@ use crate::workspace_browser::{
 use crate::workspace_root::SftpWorkspaceMount;
 
 use super::storage::{OutputMonitor, PaidBatch, StorageStop, browser_failure};
+use admission::{BrowseAdmission, DirectoryPage};
 
 const LOCATORS: LocatorLimits = LocatorLimits {
     raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
@@ -125,7 +129,7 @@ impl SftpDriver {
             scope: RequestScope { session, operation },
             locator,
             started_at,
-            wire_ceiling: envelope.wire_byte_ceiling(),
+            reserve_attempt: request.scheduling_class != BrowserInterest::ForegroundDirect,
         })
     }
 }
@@ -272,7 +276,7 @@ impl NamespaceDriver for SftpDriver {
         }
         let (slice, grant, reservation, cost) = prepared.into_parts();
         Ok(SftpOperation {
-            slice,
+            slice: Arc::new(slice),
             grant,
             reservation,
             stop,
@@ -280,6 +284,8 @@ impl NamespaceDriver for SftpDriver {
             scheduler: self.scheduler.clone(),
             cost,
             settled: None,
+            listing: None,
+            last_delivery: None,
             end: None,
             omissions: OmissionCounts::default(),
             outputs: OutputMonitor::default(),
@@ -292,7 +298,7 @@ pub(crate) struct SftpGrant {
     scope: RequestScope,
     locator: RemoteLocator,
     started_at: Tick,
-    wire_ceiling: u64,
+    reserve_attempt: bool,
 }
 
 impl Drop for SftpGrant {
@@ -302,7 +308,7 @@ impl Drop for SftpGrant {
 }
 
 pub(crate) struct SftpOperation {
-    slice: OperationSlice,
+    slice: Arc<OperationSlice>,
     grant: SftpGrant,
     reservation: Box<dyn RetainedOwnership>,
     stop: StorageStop,
@@ -310,18 +316,24 @@ pub(crate) struct SftpOperation {
     scheduler: Scheduler,
     cost: WorkCost,
     settled: Option<(Tick, Option<LimitAxis>)>,
+    listing: Option<RetainedListing>,
+    last_delivery: Option<Tick>,
     end: Option<EnumerationEndEvidence>,
     omissions: OmissionCounts,
     outputs: OutputMonitor,
 }
 
+struct RetainedListing {
+    entries: std::vec::IntoIter<EntryObservation>,
+    pages: VecDeque<DirectoryPage>,
+    _reservation: crate::workspace_browser::scheduler::Reservation,
+}
+
 impl SftpOperation {
-    async fn list(&mut self, demand: BatchDemand) -> Result<DriverStep, BrowserFailure> {
-        let row_bytes = std::mem::size_of::<NativeEntry>() + LOCATORS.raw_name_bytes;
-        let capacity = demand
-            .entries
+    async fn read_listing(&mut self) -> Result<(), BrowserFailure> {
+        let row_bytes = std::mem::size_of::<EntryObservation>() + LOCATORS.raw_name_bytes;
+        let capacity = (self.slice.limits.retained_bytes as usize / row_bytes)
             .min(self.slice.limits.entries as usize)
-            .min(demand.retained_bytes / row_bytes)
             .min(prisena_storage_access::MAX_DIRECTORY_ENTRIES as usize);
         if capacity == 0 {
             return Err(limited(BrowserLimitReason::ResourceCapacity));
@@ -330,21 +342,16 @@ impl SftpOperation {
             bytes: (capacity * row_bytes) as u64,
             ..LiveResources::default()
         };
-        let payment = self.scheduler.reserve(
+        let reservation = self.scheduler.reserve(
             Account::observation(&self.slice.directory, self.slice.binding.as_ref()),
             resources,
         )?;
-        let admission = self.stop.admit_call()?;
-        let ticket = self.authority.admit_request(
-            &self.slice,
-            RequestIntent {
-                action: AccessAction::Enumerate,
-                scope: NativeScope::Directory,
-                attempt: 1,
-                requested_deadline: self.slice.deadline,
-                reserved_input_bytes: self.grant.wire_ceiling,
-            },
-        )?;
+        let dispatch = self.stop.admit_call()?;
+        let admission = BrowseAdmission::new(
+            Arc::clone(&self.authority),
+            Arc::clone(&self.slice),
+            self.grant.reserve_attempt,
+        );
         let request = ListRequest {
             scope: self.grant.scope,
             directory: self.grant.locator.clone(),
@@ -352,18 +359,18 @@ impl SftpOperation {
             continuation: None,
         };
         let storage = Arc::clone(&self.grant.storage);
-        let call = storage.list_with_admission(request, Some(admission.clone()));
+        let call =
+            storage.list_sftp_observed(request, dispatch.clone(), Arc::new(admission.clone()));
         tokio::pin!(call);
         let result = tokio::select! {
             biased;
             () = self.stop.canceled.cancelled() => {
-                if self.stop.reason() != Some(StopReason::Rebinding) || !admission.dispatched() {
-                    self.grant.storage.cancel_operation(self.grant.scope.operation);
-                }
+                self.grant.storage.cancel_operation(self.grant.scope.operation);
                 call.await
             }
             result = &mut call => result,
         };
+        let received = admission.take_received();
         let (outcome, usage) = match result {
             Ok(reply) => (Ok(reply.value), reply.usage),
             Err(error) => (Err(sftp_failure(error.reason)), error.usage),
@@ -373,58 +380,100 @@ impl SftpOperation {
             logical_requests: usage.logical_requests,
             physical_attempts: usage.physical_attempts,
             source_bytes: usage.wire_bytes,
-            entries: outcome
-                .as_ref()
-                .map_or(0, |batch| u64::from(batch.inspected_entries)),
-            ..WorkCost::default()
+            entries: received.cost.entries,
+            ..received.cost
         };
         add_cost(&mut self.cost, cost);
-        let publish = if self.stop.canceled.is_cancelled() {
-            Err(failure(BrowserErrorCode::Cancelled))
-        } else {
-            outcome.as_ref().map(|_| ()).map_err(Clone::clone)
-        };
-        let evidence = match self.authority.complete_request(
-            ticket,
-            RequestOutcome {
-                completed_at: self.authority.clock().now(),
-                result: publish,
-                cost,
-            },
-        ) {
-            CompletionDecision::Observed(observation) => observation.evidence,
-            CompletionDecision::Refused(refused) => return Err(refused.failure),
-            CompletionDecision::InvalidTicket(_) => {
-                return Err(failure(BrowserErrorCode::Protocol));
-            }
-        };
+        if self.stop.canceled.is_cancelled() {
+            return Err(failure(BrowserErrorCode::Cancelled));
+        }
+        if let Some(error) = received.failure {
+            return Err(error);
+        }
         let batch = outcome?;
-        let mut omissions = OmissionCounts {
-            unrepresentable: u64::from(batch.unrepresentable_entries),
-            ..OmissionCounts::default()
-        };
-        let mut entries = Vec::with_capacity(batch.entries.len());
-        for item in batch.entries {
-            if let Some(projected) = project(item) {
-                entries.push(projected);
-            } else {
-                omissions.unrepresentable += 1;
+        let seen = received
+            .pages
+            .iter()
+            .map(|page| page.entries)
+            .sum::<usize>();
+        if seen != batch.entries.len() || self.cost.entries != u64::from(batch.inspected_entries) {
+            return Err(failure(BrowserErrorCode::Protocol));
+        }
+        self.settled = Some((self.authority.clock().now(), batch.partial_limit));
+        self.listing = Some(RetainedListing {
+            entries: batch.entries.into_iter(),
+            pages: received.pages,
+            _reservation: reservation,
+        });
+        Ok(())
+    }
+
+    fn deliver(&mut self, demand: BatchDemand) -> Result<DriverStep, BrowserFailure> {
+        let now = self.authority.clock().now();
+        if self.last_delivery.is_some_and(|last| {
+            std::time::Duration::from_millis(now.0.saturating_sub(last.0))
+                >= demand.backpressure_budget
+        }) {
+            return Err(limited(BrowserLimitReason::Backpressure));
+        }
+        self.authority.admit_retained_delivery(&self.slice)?;
+        let (finished, partial) = self
+            .settled
+            .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
+        let listing = self
+            .listing
+            .as_mut()
+            .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
+        let mut omissions = OmissionCounts::default();
+        while let Some(page) = listing.pages.front_mut() {
+            omissions.add(std::mem::take(&mut page.omissions));
+            if page.entries == 0 {
+                listing.pages.pop_front();
+                continue;
             }
+            let row_bytes = std::mem::size_of::<NativeEntry>() + LOCATORS.raw_name_bytes;
+            let count = page
+                .entries
+                .min(demand.entries)
+                .min(demand.retained_bytes / row_bytes);
+            if count == 0 {
+                return Err(limited(BrowserLimitReason::ResourceCapacity));
+            }
+            let resources = LiveResources {
+                bytes: (count * row_bytes) as u64,
+                ..LiveResources::default()
+            };
+            let payment = self.scheduler.reserve(
+                Account::observation(&self.slice.directory, self.slice.binding.as_ref()),
+                resources,
+            )?;
+            let mut entries = Vec::with_capacity(count);
+            for item in listing.entries.by_ref().take(count) {
+                if let Some(entry) = project(item) {
+                    entries.push(entry);
+                } else {
+                    omissions.unrepresentable += 1;
+                }
+            }
+            page.entries -= count;
+            if entries.is_empty() {
+                continue;
+            }
+            self.omissions.add(omissions);
+            self.last_delivery = Some(now);
+            return Ok(DriverStep::Batch(NativeBatch {
+                entries,
+                scope: NativeScope::Directory,
+                evidence: page.evidence.clone(),
+                basis: CompletenessBasis::ServerReported,
+                omissions,
+                directory: DirectoryObservation::NotObservable,
+                ownership: Box::new(PaidBatch::new(payment, self.outputs.clone(), resources)),
+            }));
         }
-        self.settled = Some((evidence.interval.end, batch.partial_limit));
+        self.listing = None;
         self.omissions.add(omissions);
-        if entries.is_empty() {
-            return Ok(self.settlement_step(evidence.interval.end, batch.partial_limit));
-        }
-        Ok(DriverStep::Batch(NativeBatch {
-            entries,
-            scope: NativeScope::Directory,
-            evidence,
-            basis: CompletenessBasis::ServerReported,
-            omissions,
-            directory: DirectoryObservation::NotObservable,
-            ownership: Box::new(PaidBatch::new(payment, self.outputs.clone(), resources)),
-        }))
+        Ok(self.settlement_step(finished, partial))
     }
 
     fn settlement_step(&mut self, finished: Tick, partial: Option<LimitAxis>) -> DriverStep {
@@ -468,10 +517,14 @@ impl NamespaceOperation for SftpOperation {
         if self.authority.clock().now() >= self.slice.deadline {
             return DriverStep::Failed(failure(BrowserErrorCode::OperationExpired));
         }
-        if let Some((finished, partial)) = self.settled {
-            return self.settlement_step(finished, partial);
+        let result = async {
+            if self.settled.is_none() {
+                self.read_listing().await?;
+            }
+            self.deliver(demand)
         }
-        self.list(demand).await.unwrap_or_else(|error| {
+        .await;
+        result.unwrap_or_else(|error| {
             if error.code == BrowserErrorCode::Cancelled {
                 DriverStep::Stopped
             } else {

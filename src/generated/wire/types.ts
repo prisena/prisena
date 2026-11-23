@@ -2006,6 +2006,7 @@ export type SettingsDomain = ("appearance" | "queryEngine" | "openBudget" | "evi
  * via the `definition` "SftpAuthenticationMethodV1".
  */
 export type SftpAuthenticationMethodV1 = ("password" | "openSshPrivateKey");
+export type SftpConnectionCheckScope = "localConstructionOnly";
 export type SftpCredentialSaveResponse = ({
     readonly kind: "canceled";
 } | {
@@ -2271,6 +2272,7 @@ export interface WireRoots {
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
+    readonly SftpConnectionCheck: SftpConnectionCheck;
     readonly SftpCredentialSaveResponse: SftpCredentialSaveResponse;
     readonly SftpHostKeyActionResponse: SftpHostKeyActionResponse;
     readonly SftpHostKeyRequest: SftpHostKeyRequest;
@@ -5736,6 +5738,12 @@ export interface SessionSourceReopenRequest {
     readonly operationKey?: string;
     readonly sessionHandle: string;
     readonly workerGroupId?: string;
+}
+export interface SftpConnectionCheck {
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+    readonly credentialReadable: boolean;
+    readonly scope: SftpConnectionCheckScope;
 }
 export interface SftpConnectionSettingsV1 {
     readonly authentication: SftpAuthenticationMethodV1;

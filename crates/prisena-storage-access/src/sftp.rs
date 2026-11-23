@@ -1,5 +1,6 @@
 //! SFTP browsing over one disposable SSH connection per Storage Operation.
 
+mod admission;
 mod channel;
 mod credential;
 mod socket;
@@ -15,15 +16,16 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::sync::Arc;
 
 use crate::{
-    Backend, BackendFuture, DirectoryBatch, EntryKind, EntryObservation, EntryStat, IoContext,
-    LimitAxis, ListRequest, ReadRangeRequest, RemoteEntryAttributes, RemoteLocator, RequestScope,
-    StatKind, StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
-    StorageSessionKey,
+    Backend, BackendFuture, CallAdmission, DirectoryBatch, EntryKind, EntryObservation, EntryStat,
+    IoContext, LimitAxis, ListReply, ListRequest, ReadRangeRequest, RemoteEntryAttributes,
+    RemoteLocator, RequestScope, StatKind, StatRequest, StorageAccess, StorageError,
+    StorageFailure, StorageSessionHandle, StorageSessionKey,
 };
 
 use channel::{BrowseChannel, Frame, wire_failure};
 use wire::Attrs;
 
+pub use admission::{SftpBrowseAdmission, SftpBrowseStep, SftpBrowseTicket};
 pub use credential::{
     MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, SftpKeyHeader, SftpKeyImportError, SftpSecret,
     inspect_sftp_key, sftp_key_needs_passphrase,
@@ -70,6 +72,9 @@ impl SftpEndpoint {
 pub trait SftpBindingSource: Send + Sync + 'static {
     fn acquire(&self, key: &StorageSessionKey) -> Result<SftpSecret, StorageFailure>;
 
+    /// Recheck the exact Binding after waiting for the sign-in slot.
+    fn authorize_connect(&self, key: &StorageSessionKey) -> Result<(), StorageFailure>;
+
     fn observe_host_key(
         &self,
         key: &StorageSessionKey,
@@ -106,6 +111,37 @@ impl StorageAccess {
         })
         .await
         .map(|_| ())
+    }
+
+    pub async fn list_sftp_observed(
+        &self,
+        request: ListRequest,
+        dispatch: CallAdmission,
+        admission: Arc<dyn SftpBrowseAdmission>,
+    ) -> Result<ListReply, StorageError> {
+        if request.max_entries == 0 || request.max_entries > crate::MAX_DIRECTORY_ENTRIES {
+            return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries).into());
+        }
+        if request.continuation.is_some() {
+            return Err(StorageFailure::Protocol.into());
+        }
+        let operation = self.sessions.operation(request.scope)?;
+        self.dispatch(
+            operation,
+            Some(dispatch),
+            move |operation, mut io| async move {
+                io.sftp_admission = Some(admission);
+                let maximum = request.max_entries as usize;
+                let batch =
+                    crate::execute_call(&io, operation.session.backend.list(request, io.clone()))
+                        .await?;
+                if batch.entries.len() > maximum {
+                    return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries));
+                }
+                Ok(batch)
+            },
+        )
+        .await
     }
 }
 
@@ -149,23 +185,16 @@ impl Backend for SftpBackend {
                 return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries));
             }
             let mut channel = self.open(&io).await?;
-            let reply = channel.call(wire::FXP_OPENDIR, &path, &io).await?;
-            let handle = match reply.kind {
-                wire::FXP_HANDLE => {
-                    wire::read_handle(&reply.payload, channel.limits()).map_err(wire_failure)?
-                }
-                wire::FXP_STATUS => return Err(status_failure(status(&reply, channel.limits())?)),
-                _ => return Err(StorageFailure::Protocol),
-            };
+            let handle = open_directory(&mut channel, &path, &io).await?;
             let mut batch = DirectoryBatch {
-                entries: Vec::new(),
+                entries: Vec::with_capacity(request.max_entries as usize),
                 continuation: None,
                 partial_limit: Some(LimitAxis::LogicalRequests),
                 inspected_entries: 0,
                 unrepresentable_entries: 0,
             };
             for _ in 0..MAX_DIRECTORY_BATCHES {
-                let reply = channel.call(wire::FXP_READDIR, handle, &io).await?;
+                let reply = channel.call(wire::FXP_READDIR, &handle, &io).await?;
                 if reply.kind == wire::FXP_STATUS {
                     let code = status(&reply, channel.limits())?;
                     if code != wire::FX_EOF {
@@ -177,6 +206,11 @@ impl Backend for SftpBackend {
                 if reply.kind != wire::FXP_NAME {
                     return Err(StorageFailure::Protocol);
                 }
+                let before = (
+                    batch.entries.len(),
+                    batch.inspected_entries,
+                    batch.unrepresentable_entries,
+                );
                 append_names(
                     &mut batch,
                     &reply.payload,
@@ -185,6 +219,13 @@ impl Backend for SftpBackend {
                     inspected_limit,
                     channel.limits(),
                 )?;
+                if let Some(admission) = &io.sftp_admission {
+                    admission.directory_page(
+                        batch.entries.len() - before.0,
+                        batch.inspected_entries - before.1,
+                        batch.unrepresentable_entries - before.2,
+                    );
+                }
                 if batch.entries.len() == request.max_entries as usize
                     || batch.inspected_entries == inspected_limit
                 {
@@ -192,12 +233,7 @@ impl Backend for SftpBackend {
                     break;
                 }
             }
-            let close = channel.call(wire::FXP_CLOSE, handle, &io).await?;
-            let code = status(&close, channel.limits())?;
-            if code != wire::FX_OK {
-                return Err(status_failure(code));
-            }
-            channel.finish(&io).await?;
+            close_directory(channel, &handle, &io).await?;
             Ok(batch)
         })
     }
@@ -209,6 +245,9 @@ impl Backend for SftpBackend {
             }
             let path = absolute(&request.locator)?;
             let mut channel = self.open(&io).await?;
+            if path == b"/" {
+                return check_root(channel, &io).await;
+            }
             let reply = channel.call(wire::FXP_LSTAT, &path, &io).await?;
             let attrs = match reply.kind {
                 wire::FXP_ATTRS => wire::read_attrs_reply(&reply.payload, channel.limits())
@@ -278,6 +317,65 @@ fn absolute(locator: &RemoteLocator) -> Result<Vec<u8>, StorageFailure> {
         return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
     }
     Ok(path)
+}
+
+async fn open_directory(
+    channel: &mut BrowseChannel,
+    path: &[u8],
+    io: &IoContext,
+) -> Result<Vec<u8>, StorageFailure> {
+    let reply = channel.call(wire::FXP_OPENDIR, path, io).await?;
+    match reply.kind {
+        wire::FXP_HANDLE => wire::read_handle(&reply.payload, channel.limits())
+            .map(<[u8]>::to_vec)
+            .map_err(wire_failure),
+        wire::FXP_STATUS => Err(status_failure(status(&reply, channel.limits())?)),
+        _ => Err(StorageFailure::Protocol),
+    }
+}
+
+async fn close_directory(
+    mut channel: BrowseChannel,
+    handle: &[u8],
+    io: &IoContext,
+) -> Result<(), StorageFailure> {
+    let close = channel.call(wire::FXP_CLOSE, handle, io).await?;
+    let code = status(&close, channel.limits())?;
+    if code != wire::FX_OK {
+        return Err(status_failure(code));
+    }
+    channel.finish(io).await
+}
+
+async fn check_root(
+    mut channel: BrowseChannel,
+    io: &IoContext,
+) -> Result<EntryStat, StorageFailure> {
+    let handle = open_directory(&mut channel, b"/", io).await?;
+    let reply = channel.call(wire::FXP_READDIR, &handle, io).await?;
+    match reply.kind {
+        wire::FXP_NAME => {
+            let count = wire::visit_names(&reply.payload, channel.limits(), 1, |_| {})
+                .map_err(wire_failure)?;
+            if count == 0 {
+                return Err(StorageFailure::Protocol);
+            }
+        }
+        wire::FXP_STATUS => {
+            let code = status(&reply, channel.limits())?;
+            if code != wire::FX_EOF {
+                return Err(status_failure(code));
+            }
+        }
+        _ => return Err(StorageFailure::Protocol),
+    }
+    close_directory(channel, &handle, io).await?;
+    Ok(EntryStat {
+        kind: EntryKind::Directory,
+        witness: None,
+        hdfs: None,
+        attributes: None,
+    })
 }
 
 fn append_names(

@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use prisena_core::connection_registry::{
-    ConnectionMutationRequest, SftpCredentialSaveResponse, SftpHostKeyActionResponse,
-    SftpHostKeyRequest, SftpTrustView, prepare_sftp_credential_mutation,
+    ConnectionMutationRequest, SftpConnectionCheck, SftpCredentialSaveResponse,
+    SftpHostKeyActionResponse, SftpHostKeyRequest, SftpTrustView, prepare_sftp_credential_mutation,
 };
 use prisena_core::workspace_root::{
     SftpMountedRootRequest, SftpPathCheck, SftpWorkspaceMount, WorkspaceRootSummary,
@@ -38,6 +38,22 @@ fn selected_mount(
 }
 
 #[tauri::command]
+pub(crate) async fn check_sftp_connection<R: Runtime>(
+    window: WebviewWindow<R>,
+    host: State<'_, crate::SelectedHostState>,
+    vault: State<'_, CredentialVaultState>,
+    connection_id: String,
+    expected_document_revision: u64,
+) -> Result<SftpConnectionCheck, String> {
+    let owner = ConnectionWindow::new(window, host.inner())?;
+    vault
+        .check_saved_sftp(connection_id, expected_document_revision, move || {
+            owner.is_live()
+        })
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn open_sftp_mounted_root<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, ApplicationSettingsState>,
@@ -67,7 +83,14 @@ pub(crate) async fn check_sftp_mounted_root<R: Runtime>(
         .process()
         .storage_access()
         .map_err(|_| "sftpPathCheckUnavailable".to_owned())?;
-    let result = mount.check_path(&storage).await;
+    if !owner.is_live() {
+        return Err("connectionOwnerUnavailable".to_owned());
+    }
+    let result = tokio::select! {
+        biased;
+        () = owner.closed() => return Err("connectionOwnerUnavailable".to_owned()),
+        result = mount.check_path(&storage) => result,
+    };
     let mut startup = state.startup.lock().await;
     let current = selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
     if !owner.is_live() || !current.same_source(&mount) {
@@ -116,9 +139,11 @@ pub(crate) async fn save_sftp_credential<R: Runtime>(
             if !owner.is_live() {
                 return Err("connectionOwnerUnavailable".to_owned());
             }
+            let prompt_owner = Arc::clone(&owner);
             let credential = crate::macos_sftp_credential_sheet::present_for_connection(
                 owner.window(),
                 prepared.configuration(),
+                Arc::new(move || prompt_owner.is_live()),
             )
             .await
             .map_err(str::to_owned)?;
@@ -206,40 +231,44 @@ pub(crate) async fn confirm_sftp_host_key<R: Runtime>(
     let effects = host.inner().clone();
     let observations = Arc::clone(&authority.observations);
     let connection_id = request.connection_id.clone();
-    let revision = tauri::async_runtime::spawn_blocking(move || {
-        let mut startup = startup.blocking_lock();
-        let settings = ready_settings(&mut startup)?;
-        if !owner.is_live() {
-            return Err("connectionOwnerUnavailable".to_owned());
-        }
-        if settings.is_commit_indeterminate()
-            || effects.process().remote_settings_authority_revoked()
-        {
-            return Err("connectionCommitIndeterminate".to_owned());
-        }
-        let timestamp = unix_now_ms().map_err(|_| "connectionMutationFailed".to_owned())?;
-        let previous = settings.snapshot().clone();
-        let mutation = observations
-            .confirmation_mutation(settings.snapshot(), &request, &frozen, timestamp)
-            .ok_or_else(|| "sftpHostKeyObservationChanged".to_owned())?;
-        let receipt = settings
-            .apply(request.expected_document_revision, mutation)
-            .map_err(|error| {
-                mutation_error(
-                    prisena_core::connection_registry::ConnectionMutationError::Settings(error),
-                )
-            })?;
-        observations.sync_settings(settings.snapshot());
-        effects.reconcile_sftp_settings(&previous, settings.snapshot());
-        Ok(receipt.document_revision())
+    tauri::async_runtime::spawn(async move {
+        let revision = tauri::async_runtime::spawn_blocking(move || {
+            let mut startup = startup.blocking_lock();
+            let settings = ready_settings(&mut startup)?;
+            if !owner.is_live() {
+                return Err("connectionOwnerUnavailable".to_owned());
+            }
+            if settings.is_commit_indeterminate()
+                || effects.process().remote_settings_authority_revoked()
+            {
+                return Err("connectionCommitIndeterminate".to_owned());
+            }
+            let timestamp = unix_now_ms().map_err(|_| "connectionMutationFailed".to_owned())?;
+            let previous = settings.snapshot().clone();
+            let mutation = observations
+                .confirmation_mutation(settings.snapshot(), &request, &frozen, timestamp)
+                .ok_or_else(|| "sftpHostKeyObservationChanged".to_owned())?;
+            let receipt = settings
+                .apply(request.expected_document_revision, mutation)
+                .map_err(|error| {
+                    mutation_error(
+                        prisena_core::connection_registry::ConnectionMutationError::Settings(error),
+                    )
+                })?;
+            observations.sync_settings(settings.snapshot());
+            effects.reconcile_sftp_settings(&previous, settings.snapshot());
+            Ok(receipt.document_revision())
+        })
+        .await
+        .map_err(|_| "connectionMutationFailed".to_owned())??;
+        publish(&app, revision).await;
+        Ok(SftpHostKeyActionResponse::Applied {
+            connection_id,
+            document_revision: revision,
+        })
     })
     .await
-    .map_err(|_| "connectionMutationFailed".to_owned())??;
-    publish(&app, revision).await;
-    Ok(SftpHostKeyActionResponse::Applied {
-        connection_id,
-        document_revision: revision,
-    })
+    .map_err(|_| "connectionMutationFailed".to_owned())?
 }
 
 #[tauri::command]

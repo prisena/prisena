@@ -3,15 +3,15 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use prisena_core::application_settings::{NativeSettings, SettingsStartup};
+use prisena_core::application_settings::{NativeSettings, SettingsSnapshot, SettingsStartup};
 use prisena_core::connection_registry::{
     ConnectionMutationResponse, PreparedSftpCredentialMutation, SFTP_CREDENTIAL_BINDING_PREFIX,
-    SftpTrustChanged,
+    SftpConnectionCheck, SftpConnectionCheckScope, SftpTrustChanged,
 };
 use prisena_core::sftp_host_key::SftpHostKeyObservations;
 use prisena_core::workspace_root::{
-    HostKeyDecision, ObservedHostKey, SftpBindingSource, SftpSecret, StorageFailure,
-    StorageSessionKey,
+    HostKeyDecision, ObservedHostKey, SftpBindingSource, SftpConnectionBinding, SftpSecret,
+    StorageFailure, StorageSessionKey, inspect_sftp_key,
 };
 use prisena_credential_vault::VaultOwner;
 use tauri::{AppHandle, Emitter, Runtime};
@@ -37,6 +37,52 @@ struct VaultSftpCredentials {
 }
 
 impl CredentialVaultState {
+    pub(crate) async fn check_saved_sftp(
+        &self,
+        connection_id: String,
+        expected_document_revision: u64,
+        owner_is_live: impl Fn() -> bool + Send + 'static,
+    ) -> Result<SftpConnectionCheck, String> {
+        self.with_access(move |access, startup| {
+            let settings = ready_settings(startup)?;
+            if settings.is_commit_indeterminate()
+                || access.host.process().remote_settings_authority_revoked()
+            {
+                return Err("connectionCommitIndeterminate".to_owned());
+            }
+            if settings.snapshot().document_revision() != expected_document_revision {
+                return Err("staleSettingsDocumentRevision".to_owned());
+            }
+            if !owner_is_live() {
+                return Err("connectionOwnerUnavailable".to_owned());
+            }
+            let binding = SftpConnectionBinding::select(settings.snapshot(), &connection_id)
+                .map_err(|_| "unsupportedConnectionProtocol".to_owned())?;
+            let credential_readable = access
+                .open()
+                .ok()
+                .and_then(|vault| vault.read(&binding.key.credential_binding).ok().flatten())
+                .and_then(|bytes| {
+                    decode_sftp_secret(binding.configuration.authentication(), &bytes).ok()
+                })
+                .is_some_and(|secret| match secret {
+                    SftpSecret::Password(_) => true,
+                    SftpSecret::PrivateKey { openssh, .. } => inspect_sftp_key(&openssh).is_ok(),
+                });
+            if !owner_is_live() {
+                return Err("connectionOwnerUnavailable".to_owned());
+            }
+            Ok(SftpConnectionCheck {
+                connection_id,
+                connection_revision: binding.key.connection_revision,
+                scope: SftpConnectionCheckScope::LocalConstructionOnly,
+                credential_readable,
+            })
+        })
+        .await?
+        .ok_or_else(|| "vaultUnavailable".to_owned())
+    }
+
     pub(crate) fn sftp_authority<R: Runtime>(&self, app: AppHandle<R>) -> SftpAuthority {
         let observations = SftpHostKeyObservations::new();
         observations.set_notifier(Arc::new(move || {
@@ -65,9 +111,17 @@ impl CredentialVaultState {
             let settings = ready_settings(startup)?;
             let previous = settings.snapshot().clone();
             let host = access.host.clone();
-            let response = save(settings, access, prepared, credential, owner_is_live)?;
-            observations.sync_settings(settings.snapshot());
-            host.reconcile_sftp_settings(&previous, settings.snapshot());
+            let response = save(
+                settings,
+                access.open()?,
+                prepared,
+                credential,
+                owner_is_live,
+                |current| {
+                    host.reconcile_sftp_settings(&previous, current);
+                    observations.sync_settings(current);
+                },
+            )?;
             Ok((response, settings.snapshot().document_revision()))
         })
         .await?
@@ -77,10 +131,11 @@ impl CredentialVaultState {
 
 fn save(
     settings: &mut NativeSettings,
-    access: &mut VaultAccess,
+    vault: &mut VaultOwner,
     prepared: PreparedSftpCredentialMutation,
     credential: NativeSftpCredential,
     owner_is_live: impl Fn() -> bool,
+    committed: impl FnOnce(&SettingsSnapshot),
 ) -> Result<ConnectionMutationResponse, String> {
     prepared.ensure_current(settings).map_err(mutation_error)?;
     if credential.method() != prepared.configuration().authentication() {
@@ -89,10 +144,12 @@ fn save(
     if !owner_is_live() {
         return Err("connectionOwnerUnavailable".to_owned());
     }
-    let vault = access.open()?;
     let binding = prepared.binding_id().to_owned();
     let previous = prepared.previous_vault_binding().map(str::to_owned);
     let _ = sweep_staged(settings, vault, SFTP_CREDENTIAL_BINDING_PREFIX);
+    if !owner_is_live() {
+        return Err("connectionOwnerUnavailable".to_owned());
+    }
     vault
         .insert(&binding, credential.payload())
         .map_err(safe_error)?;
@@ -108,6 +165,7 @@ fn save(
             return Err(mutation_error(error));
         }
     };
+    committed(settings.snapshot());
     if let Some(previous) = previous {
         let _ = complete_cleanup(settings, vault, &outcome.connection_id, &previous);
     }
@@ -115,6 +173,17 @@ fn save(
 }
 
 impl SftpBindingSource for VaultSftpCredentials {
+    fn authorize_connect(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        let settings = self.settings.upgrade().ok_or(StorageFailure::Revoked)?;
+        let mut startup = settings.blocking_lock();
+        let settings = ready_settings(&mut startup).map_err(|_| StorageFailure::Revoked)?;
+        if settings.is_commit_indeterminate() {
+            return Err(StorageFailure::Revoked);
+        }
+        self.observations.authorize(settings.snapshot(), key)?;
+        Ok(())
+    }
+
     fn acquire(&self, key: &StorageSessionKey) -> Result<SftpSecret, StorageFailure> {
         let settings = self
             .settings
@@ -208,9 +277,7 @@ mod tests {
     use prisena_core::connection_registry::{
         ConnectionMutation, ConnectionMutationRequest, prepare_sftp_credential_mutation,
     };
-    use prisena_core::workspace_root::{
-        SftpAuthenticationMethodV1, SftpConnectionBinding, SftpConnectionSettingsV1,
-    };
+    use prisena_core::workspace_root::{SftpAuthenticationMethodV1, SftpConnectionSettingsV1};
     use zeroize::Zeroizing;
 
     #[test]
@@ -256,10 +323,11 @@ mod tests {
             .unwrap();
             let saved = save(
                 settings,
-                &mut access,
+                access.open().unwrap(),
                 prepared,
                 NativeSftpCredential::password(Zeroizing::new("fixture password".into())).unwrap(),
                 || true,
+                |_| {},
             )
             .unwrap();
             SftpConnectionBinding::select(settings.snapshot(), &saved.connection_id)
@@ -299,11 +367,12 @@ mod tests {
             .unwrap();
             let saved = save(
                 settings,
-                &mut access,
+                access.open().unwrap(),
                 prepared,
                 NativeSftpCredential::password(Zeroizing::new("replacement password".into()))
                     .unwrap(),
                 || true,
+                |_| {},
             )
             .unwrap();
             assert!(

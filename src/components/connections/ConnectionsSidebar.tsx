@@ -10,7 +10,7 @@ import { HdfsCheckResult } from "./HdfsCheckResult";
 import { HdfsRootCheckResult } from "./HdfsRootCheckResult";
 import { S3ConnectionForm, S3MountedRootForm } from "./S3ConnectionForm";
 import { SftpConnectionForm, SftpMountedRootForm } from "./SftpConnectionForm";
-import { SftpPathCheckControl, SftpTrustPanel } from "./SftpTrustPanel";
+import { SftpConnectionCheckControl, SftpPathCheckControl, SftpTrustPanel } from "./SftpTrustPanel";
 import type { ConnectionsRoute } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
 import { useCredentialVault } from "./useCredentialVault";
@@ -327,6 +327,9 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
             : sftp ? "connections.sftp.configuration" : upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
         {(!sftp || supported) && <button type="button" disabled={busy} onClick={() => go({ kind: "delete", connectionId })}>{t("connections.delete")}</button>}
       </div>
+      {sftp && supported && openMount && <SftpConnectionCheckControl
+        key={`check/${connectionId}/${connectionRevision}/${documentRevision}`}
+        connectionId={connectionId} connectionRevision={connectionRevision} revision={documentRevision} disabled={busy} />}
       {sftp && supported && openMount && <SftpTrustPanel key={`${connectionId}/${connectionRevision}/${documentRevision}`}
         connectionId={connectionId} host={sftp.host} port={sftp.port} revision={documentRevision} disabled={busy} />}
       {pending?.kind === "connection" ? <CheckProgress checks={checks} /> : supported && checked && <HdfsCheckResult response={checked} />}

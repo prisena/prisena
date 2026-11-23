@@ -83,15 +83,19 @@ On first contact or a key change the SSH handshake ends before
 authentication. Connections shows the observed key. A native comparison
 sheet confirms a specific host-key observation against the current
 Connection and Settings revision. The trusted pin is local to that Binding.
-Check Path does one `LSTAT`. It can report an indeterminate path when
+Connection Check validates the local Vault envelope and private-key header,
+if present. Check Path uses one `LSTAT` for a named path or opens `/` and
+reads one directory reply. A check can report an indeterminate path when
 SFTP v3 cannot distinguish lack of visibility from absence.
 
-The Window's Root uses `FreshPerOperation` and explicit activation. Each
+The Window's Root uses `FreshPerOperation` and explicit activation. Active
+Roots use the Browser's SFTP calibration floors and recovery backoff. Each
 directory Slice borrows the current Vault Binding and opens one disposable
-SSH connection and one SFTP channel. It preserves raw names and the
-server's enumeration order. EOF qualifies completion. Reaching an operation
-limit keeps the observed rows with partial coverage. Vault lock fences new
-borrows. Binding replacement and deletion revoke the old Storage Session.
+SSH connection and one SFTP channel. Its request and cleanup tickets remain
+under the Browser policy. It preserves raw names and the server's traversal
+order over bounded projection batches. EOF gives server-reported completion.
+The entry and request ceilings keep observed rows with partial coverage.
+Vault lock fences new borrows. Binding replacement and deletion revoke the old Storage Session.
 A trust-epoch change refreshes the Root and requires a new browsing gesture.
 Files are browse-only in this selection until captured copies are enabled.
 [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md) ·

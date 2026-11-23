@@ -20,9 +20,9 @@ pub use s3::{
     S3_CREDENTIAL_BINDING_PREFIX, parse_s3_credential_expiry, prepare_s3_credential_mutation,
 };
 pub use sftp::{
-    SFTP_CREDENTIAL_BINDING_PREFIX, SftpHostKeyActionResponse, SftpHostKeyObservationKind,
-    SftpHostKeyObservationProjection, SftpHostKeyRequest, SftpTrustChanged, SftpTrustView,
-    prepare_sftp_credential_mutation,
+    SFTP_CREDENTIAL_BINDING_PREFIX, SftpConnectionCheck, SftpConnectionCheckScope,
+    SftpHostKeyActionResponse, SftpHostKeyObservationKind, SftpHostKeyObservationProjection,
+    SftpHostKeyRequest, SftpTrustChanged, SftpTrustView, prepare_sftp_credential_mutation,
 };
 
 /// A committed, non-secret registry projection without runtime access authority.

@@ -86,9 +86,8 @@ async fn commit_connection_mutation<R: Runtime>(
     let startup = state.startup.clone();
     let effects = host.inner().clone();
     let sftp_observations = app
-        .state::<crate::credential_vault::sftp::SftpAuthority>()
-        .observations
-        .clone();
+        .try_state::<crate::credential_vault::sftp::SftpAuthority>()
+        .map(|authority| authority.observations.clone());
     let (result, retired) = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
@@ -100,7 +99,9 @@ async fn commit_connection_mutation<R: Runtime>(
             effects.reconcile_hdfs_settings(&previous, current);
             effects.reconcile_s3_settings(&previous, current);
             effects.reconcile_sftp_settings(&previous, current);
-            sftp_observations.sync_settings(current);
+            if let Some(observations) = &sftp_observations {
+                observations.sync_settings(current);
+            }
             previous
                 .connections()
                 .iter()

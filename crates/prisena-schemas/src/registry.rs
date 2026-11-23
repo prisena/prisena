@@ -12,8 +12,8 @@ use prisena_core::application_preferences::ApplicationSettingsView;
 use prisena_core::connection_registry::{
     ConnectionMutationRequest, ConnectionMutationResponse, ConnectionRegistryChanged,
     ConnectionRegistryRuntime, HdfsKeytabSaveResponse, PortableSettingsTransferResponse,
-    S3CredentialSaveResponse, SftpCredentialSaveResponse, SftpHostKeyActionResponse,
-    SftpHostKeyRequest, SftpTrustChanged, SftpTrustView,
+    S3CredentialSaveResponse, SftpConnectionCheck, SftpCredentialSaveResponse,
+    SftpHostKeyActionResponse, SftpHostKeyRequest, SftpTrustChanged, SftpTrustView,
 };
 use prisena_core::hdfs_checks::{
     HdfsCheckCancelRequest, HdfsCheckCancelResponse, HdfsConnectionCheckRequest,
@@ -160,6 +160,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<SftpHostKeyRequest>(),
         Root::output::<SftpHostKeyActionResponse>(),
         Root::output::<SftpTrustView>(),
+        Root::output::<SftpConnectionCheck>(),
         Root::output::<SftpTrustChanged>(),
         Root::output::<HdfsConfigurationImport>(),
         Root::output::<ConnectionRegistryChanged>(),

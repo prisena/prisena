@@ -1,10 +1,9 @@
 # Security Policy
 
-> The default product admits native filesystem sources. The opt-in HDFS
-> SIMPLE selection puts its remote network authority in the Host and uses
-> the local Worker confinement profile. The opt-in Host also owns the
-> Credential Vault. The S3, SFTP and FTPS records below describe the paused
-> branch.
+> The default product admits native filesystem sources. The remote
+> development selection keeps HDFS, S3 and SFTP network authority and the
+> Credential Vault in the Host. Format Workers use the local confinement
+> profile. The earlier protocol records below document the paused branch.
 
 
 The current product is a macOS data engineering application supporting local
@@ -834,10 +833,33 @@ under the owner's delegated authorization (2026-10-31), revisable by
 measurement. Native interaction, vault and trust acceptance are release
 gates.
 
+## SFTP on the remote development selection
+
+The native password and OpenSSH-key sheets own secret entry. The key picker
+uses a bounded read of a stable regular-file descriptor without following
+symlinks. The Vault uses a method-specific PSSH payload. The local Connection
+Check validates that payload, and the remote Path Check and Explorer borrow
+the exact saved Binding for one Storage Operation.
+
+A new connection checks the saved Revision, Binding, trust epoch and any
+pending first-contact, changed-key or certificate observation after it
+acquires the sign-in slot. A key outside the pin ends the exchange before
+authentication. The owner Window confirms a native observation with the
+same saved endpoint and document revision. The native sheet defaults to
+Cancel. Portable export contains connection settings and mounted paths.
+Local trust and Vault rows require separate acquisition after import.
+
+SSH uses one socket and one SFTP channel per operation. Replacing the
+Binding or pin and deleting the Connection revokes old work. Vault Lock
+fences fresh authentication and credential acquisition. The shared four
+attempts per Connection leave the last slot for foreground work.
+File reads remain outside this browsing scope.
+[SFTP browsing](docs/STORAGE_BROWSER.md#sftp-on-the-remote-development-selection)
+
 ## SFTP host-key trust and credential boundary (ADR-0240)
 
 [ADR-0240](docs/decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md)
-implements the owner's D6 decision on the opt-in Storage Browser path only
+describes the owner's D6 decision on the paused branch's opt-in Storage Browser path
 (`PRISENA_STORAGE_BROWSER=1`). On the default path (owner-accepted 2026-10-31,
 [#912](https://github.com/prisena/prisena/issues/912)) existing and imported
 SFTP rows stay read-only, non-secret settings without trust; every mutation

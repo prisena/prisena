@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { changeSftpTrust, checkSftpRoot, connectSftpTrustChanges, readSftpTrust } from "../../api/connections";
+import { changeSftpTrust, checkSftpConnection, checkSftpRoot, connectSftpTrustChanges, readSftpTrust } from "../../api/connections";
 import { errorMessage } from "../../shared/errors";
 import type { SftpPathCheck, SftpPathCheckStatus, SftpTrustView } from "../../generated/wire/types";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -11,6 +11,40 @@ const trustIssue: Record<string, MessageKey> = {
   connectionCommitIndeterminate: "connections.connectionCommitIndeterminate",
   connectionOwnerUnavailable: "connections.connectionOwnerUnavailable",
 };
+
+export function SftpConnectionCheckControl({ connectionId, connectionRevision, revision, disabled }: {
+  connectionId: string;
+  connectionRevision: string;
+  revision: number;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<MessageKey>();
+  const [failed, setFailed] = useState(false);
+  async function check() {
+    if (busy || disabled) return;
+    setBusy(true);
+    setNotice(undefined);
+    setFailed(false);
+    try {
+      const result = await checkSftpConnection(connectionId, revision, connectionRevision);
+      setNotice(result.credentialReadable ? "connections.sftp.checkLocalOnly" : "connections.sftp.check.refusedCredential");
+    } catch (error) {
+      setFailed(true);
+      setNotice(trustIssue[errorMessage(error)] ?? "connections.sftp.error.checkUnavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="connections-sidebar__section">
+    <button type="button" disabled={disabled || busy} aria-busy={busy} onClick={() => void check()}>
+      {t("connections.check")}
+    </button>
+    {notice && <p className={failed ? "connections-sidebar__notice is-error" : "connections-sidebar__notice"}
+      role={failed ? "alert" : "status"}>{t(notice)}</p>}
+  </div>;
+}
 
 export function SftpTrustPanel({ connectionId, host, port, revision, disabled }: {
   connectionId: string;

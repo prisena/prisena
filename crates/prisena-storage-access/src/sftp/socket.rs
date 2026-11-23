@@ -13,7 +13,7 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 
 use crate::{ByteAllowance, IoContext, LimitAxis, StorageFailure, lock};
 
-const CONTROL_BYTES: u64 = 64 * 1024;
+pub(super) const CONTROL_BYTES: u64 = 64 * 1024;
 const READ_BUFFER_BYTES: usize = 32 * 1024;
 const REKEY_SAFE_WIRE_BYTES: u64 = 768 * 1024 * 1024;
 

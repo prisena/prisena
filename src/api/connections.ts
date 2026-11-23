@@ -17,6 +17,7 @@ import type {
   PortableSettingsTransferResponse,
   S3ConnectionAccess,
   S3CredentialSaveResponse,
+  SftpConnectionCheck,
   SftpCredentialSaveResponse,
   SftpHostKeyActionResponse,
   SftpHostKeyRequest,
@@ -36,6 +37,7 @@ import {
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
   validateS3CredentialSaveResponse,
+  validateSftpConnectionCheck,
   validateSftpCredentialSaveResponse,
   validateSftpHostKeyActionResponse,
   validateSftpPathCheck,
@@ -48,6 +50,18 @@ import { utf8ByteLength, validateWire, WireValidationError } from "./wire";
 
 const CHANGED_EVENT = "prisena://connection-registry/changed";
 const SFTP_TRUST_CHANGED_EVENT = "sftp-trust-changed";
+
+export async function checkSftpConnection(connectionId: string, expectedDocumentRevision: number,
+  expectedConnectionRevision: string): Promise<SftpConnectionCheck> {
+  const raw = await invoke<unknown>("check_sftp_connection", { connectionId, expectedDocumentRevision });
+  return validateWire(raw, validateSftpConnectionCheck, "SFTP Connection Check", {
+    check(result) {
+      if (result.connectionId !== connectionId || result.connectionRevision !== expectedConnectionRevision) {
+        throw new WireValidationError("SFTP Connection Check", "does not echo its Connection");
+      }
+    },
+  });
+}
 
 export async function readConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
   const raw = isTauri()

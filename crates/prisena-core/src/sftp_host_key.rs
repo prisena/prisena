@@ -441,6 +441,9 @@ impl SftpHostKeyObservations {
         self.sync_settings(settings);
         let kind = match decision {
             HostKeyDecision::Matched => {
+                if self.pending(&key.connection_id).is_some() {
+                    return Err(StorageFailure::TrustChanged);
+                }
                 self.matched(
                     &key.connection_id,
                     &key.connection_revision,

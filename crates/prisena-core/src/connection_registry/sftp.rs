@@ -12,6 +12,22 @@ pub(super) fn require_connection(record: &ConnectionRecord) -> Result<(), Connec
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SftpConnectionCheckScope {
+    LocalConstructionOnly,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SftpConnectionCheck {
+    #[schemars(regex = "REGISTRY_ID_PATTERN")]
+    pub connection_id: String,
+    pub connection_revision: String,
+    pub scope: SftpConnectionCheckScope,
+    pub credential_readable: bool,
+}
+
 pub fn prepare_sftp_credential_mutation(
     settings: &NativeSettings,
     request: ConnectionMutationRequest,

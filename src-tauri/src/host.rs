@@ -2369,6 +2369,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         application_settings_runtime::connections::sftp::save_sftp_credential,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::sftp::read_sftp_trust,
+        application_settings_runtime::connections::sftp::check_sftp_connection,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::sftp::confirm_sftp_host_key,
         #[cfg(prisena_remote_sources)]

@@ -1187,8 +1187,10 @@ key from the native Vault for each Explorer operation. The original
 Connection Revision, Binding and trust epoch identify that operation. The
 WebView receives only non-secret status and observed host-key facts. A native
 sheet confirms the original observation against the current saved identity.
-The Explorer publishes directory rows and Check Path reports the result of
-`LSTAT`. File capture is tracked separately.
+The Explorer uses the Browser's request and cleanup tickets and publishes
+bounded batches from the received directory pages. Connection Check validates
+the local credential envelope. Check Path uses `LSTAT` on a named path or
+one `OPENDIR` and `READDIR` at `/`. File capture is tracked separately.
 [SFTP verification](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
 [SFTP browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
 [Captured copy work](https://github.com/prisena/prisena/issues/1246)
