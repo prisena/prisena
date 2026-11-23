@@ -92,6 +92,49 @@ cleartext warning. That reconnection issued one signed ListObjectsV2
 request. The browsing runs issued zero object HEAD or GET requests.
 [PR #1240](https://github.com/prisena/prisena/pull/1240)
 
+## Native S3 Parquet through Host range reads
+
+Use the paired development build and the owned S3 fixture above. Compare the
+local `test-data/prisena-demo.parquet` with `s3://owner/oracle/prisena-demo.parquet`.
+Connect the mount and verify the first file request follows the explicit Open.
+Read Preview, then open Row Group #0, `trip_id`, Page #1 and its stored Bytes.
+Run the same four-value SQL aggregate used for the stock HDFS check.
+[SQL query](#stock-ha-hdfs-native-gate-3)
+
+Use the fixture's targeted object faults to hold a conditional GET for
+cancellation. For the rewrite case, start the
+fixture with `--allow-oracle-rewrite`, rewrite the in-memory object during a
+held conditional GET and release the response. In the disposable profile,
+import its own exported settings while a development hold Query is running.
+The import creates a fresh Connection identity and revokes the original one.
+[Fixture controls](../spikes/storage-browser-s3-fixture/README.md#control)
+
+On 2026-11-23, Computer Use compared local and anonymous S3 on a paired debug
+build from `89869fb0f04c12800fc27e6b2f6990f8245548ce`. Both showed 6,000 rows,
+12 Row Groups and the same Preview range and first four `trip_id` values. The
+same Data Page V2 covered rows 0–127 with a 26 B header and 114 B payload. The
+first 16 stored bytes matched, and both had `07 21` at offset `0x001A`. SQL
+returned `6,000`, `10,000,000`, `10,005,999` and `60,017,997,000` on both.
+Explorer issued only LIST before Open. Every subsequent object GET carried
+`Range` and `If-Match` for the fixed oracle.
+
+Canceling the Run at held GET 231 settled it without rows. `lsof` showed the
+Host's fixture TCP socket close while the server still held the response. The
+Worker showed Unix sockets and zero TCP or UDP sockets during the hold. The
+rewrite changed the validator and produced HTTP 412 at GET 424. The Run showed
+the source-change failure and no rows, and its captured Overview remained
+available. An access edit under the same Binding left an already-held Run active.
+
+The paired build from `8326cacedd211a147f99db36d204a3c5e76d1ce1` repeated
+S3 Open, Preview and the aggregate. Importing its own exported Connections
+while a Query held caused the active Run to fail as revoked. That build used
+`loopback-development.json` on macOS 27.0.1 (26A434) arm64. Its Host and Worker
+SHA-256 were
+`2d2c4a321791437f7fdc2e53973cd7201cb650f0b5393798990d9872eba383b2` and
+`c33f7a6fb9aa661d4e347769bf10eb9e2f6296c5287eeec72f94637c1164cb58`.
+[PR #1241](https://github.com/prisena/prisena/pull/1241) ·
+[S3 throughput qualification](https://github.com/prisena/prisena/issues/1237)
+
 ## Stock SIMPLE HDFS native acceptance
 
 The repository owner runs this first paired macOS acceptance with the stock
