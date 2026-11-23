@@ -2,6 +2,9 @@
 
 > Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
 
+The [S3 loopback fixture](../spikes/storage-browser-s3-fixture/README.md)
+provides protocol verification for the S3 restart under
+[ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md).
 
 This is the current remote authority and data-access contract, with the durable
 settings envelope updated on 2026-10-28.

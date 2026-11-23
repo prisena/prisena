@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore the pinned loopback S3 fixture and its protocol checks.
+
 - Verify native HDFS XML import, Active NameNode failover and Parquet reads
   after a DataNode stops.
 
