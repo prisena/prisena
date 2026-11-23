@@ -43,15 +43,15 @@ enum AuthenticationDto {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct NameNodeDto {
-    endpoint: EndpointDto,
+pub(super) struct NameNodeDto {
+    pub(super) endpoint: EndpointDto,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present"
     )]
     #[schemars(with = "String", length(min = 1, max = 1024))]
-    service_principal: Option<String>,
+    pub(super) service_principal: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -63,7 +63,7 @@ struct MappingDto {
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-enum MinimumProtectionDto {
+pub(super) enum MinimumProtectionDto {
     #[default]
     FollowCluster,
     IntegrityRequired,
@@ -72,7 +72,7 @@ enum MinimumProtectionDto {
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-enum AddressModeDto {
+pub(super) enum AddressModeDto {
     #[default]
     Ip,
     Hostname,

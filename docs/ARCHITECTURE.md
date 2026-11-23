@@ -1577,8 +1577,12 @@ a closed object in camel case.
 
 Use the existing Host endpoint grammar (at most 255 bytes, explicit port).
 Freeze concrete permitted addresses for the operation, honor the original
-deadline, and use only those addresses for attempts. Config import can fill
-the explicit fields for confirmation at the HA stage.
+deadline, and use only those addresses for attempts. The native Hadoop XML
+picker returns an `HdfsConfigurationImport` draft with the selected nameservice,
+authentication, ordered NameNodes, protection and address mode. Only the
+explicit Connection save creates a Revision. The native command owns the
+selected file descriptors and returns the supported draft fields to the WebView.
+[Hadoop client configuration import](HDFS_CONNECTIONS.md#import-hadoop-client-configuration)
 
 **D1 recommendation.** H1 adds schema 9 to the local Application Settings
 Document: schema 8's shape plus HDFS V2 records. The writer stamps 9 only

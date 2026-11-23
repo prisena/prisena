@@ -1,0 +1,231 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "AddressModeDto": {
+      "enum": [
+        "ip",
+        "hostname"
+      ],
+      "type": "string"
+    },
+    "EndpointDto": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "port"
+      ],
+      "type": "object"
+    },
+    "HadoopProtection": {
+      "enum": [
+        "authentication",
+        "integrity",
+        "privacy"
+      ],
+      "type": "string"
+    },
+    "HdfsConfigurationAuthentication": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "simple"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "kerberos"
+              ],
+              "type": "string"
+            },
+            "realm": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "realm"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HdfsConfigurationDraft": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/HdfsConfigurationAuthentication"
+        },
+        "dataNodeAddressMode": {
+          "$ref": "#/definitions/AddressModeDto"
+        },
+        "dataNodeProtection": {
+          "items": {
+            "$ref": "#/definitions/HadoopProtection"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
+        },
+        "minimumProtection": {
+          "$ref": "#/definitions/MinimumProtectionDto"
+        },
+        "nameNodeProtection": {
+          "items": {
+            "$ref": "#/definitions/HadoopProtection"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
+        },
+        "nameNodes": {
+          "items": {
+            "$ref": "#/definitions/NameNodeDto"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "nameservice": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authentication",
+        "dataNodeAddressMode",
+        "minimumProtection",
+        "nameNodes",
+        "nameservice"
+      ],
+      "type": "object"
+    },
+    "HdfsConfigurationImportFailure": {
+      "enum": [
+        "pickerUnavailable",
+        "fileUnreadable",
+        "fileTooLarge",
+        "invalidXml",
+        "invalidProperty",
+        "conflictingProperty",
+        "invalidNameservice",
+        "ambiguousNameservice",
+        "invalidNameNodes",
+        "invalidAuthentication",
+        "invalidPrincipal",
+        "invalidProtection",
+        "invalidAddressMode"
+      ],
+      "type": "string"
+    },
+    "MinimumProtectionDto": {
+      "enum": [
+        "followCluster",
+        "integrityRequired",
+        "privacyRequired"
+      ],
+      "type": "string"
+    },
+    "NameNodeDto": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "servicePrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint"
+      ],
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "canceled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "$ref": "#/definitions/HdfsConfigurationDraft"
+        },
+        "kind": {
+          "enum": [
+            "draft"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft",
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "rejected"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/definitions/HdfsConfigurationImportFailure"
+        }
+      },
+      "required": [
+        "kind",
+        "reason"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "HdfsConfigurationImport",
+  "x-prisena-direction": "output"
+}

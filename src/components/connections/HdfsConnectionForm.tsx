@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { pickHdfsConfiguration } from "../../api/connections";
 import { utf8ByteLength } from "../../api/wire";
-import type { ConnectionMutation, ConnectionProjection, HdfsConnectionSettingsV2, MountedRootProjection } from "../../generated/wire/types";
+import type { ConnectionMutation, ConnectionProjection, HadoopProtection, HdfsConfigurationDraft, HdfsConnectionSettingsV2, MountedRootProjection } from "../../generated/wire/types";
 import { useI18n, type MessageKey } from "../../i18n";
 
 type Endpoint = HdfsConnectionSettingsV2["nameNodes"][number]["endpoint"];
@@ -26,6 +27,11 @@ const AUTHENTICATION: readonly Option<Authentication["kind"]>[] = [
   { value: "simple", label: "connections.hdfsSimpleAuthentication" },
   { value: "kerberos", label: "connections.hdfs.check.kerberos" },
 ];
+const HADOOP_PROTECTION: Record<HadoopProtection, MessageKey> = {
+  authentication: "connections.hdfs.check.authenticationOnly",
+  integrity: "connections.hdfs.check.integrity",
+  privacy: "connections.hdfs.check.privacy",
+};
 
 interface FormControls {
   documentRevision: number;
@@ -61,6 +67,10 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   });
   const [protection, setProtection] = useState<MinimumProtection>(current?.minimumProtection ?? "followCluster");
   const [mode, setMode] = useState<AddressMode>(current?.dataNodeAddressMode ?? "ip");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<HdfsConfigurationDraft | null>(null);
+  const [importFailure, setImportFailure] = useState<MessageKey | null>(null);
   const [allowlist, setAllowlist] = useState<EndpointRow[]>(() => (current?.dataNodeAllowlist ?? []).map((endpoint, id) => ({ id, endpoint: draftEndpoint(endpoint) })));
   const [mappings, setMappings] = useState<MappingRow[]>(() => (current?.dataNodeMappings ?? []).map((mapping, id) => ({
     id,
@@ -70,6 +80,8 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   const nextRowId = useRef(64);
   const addKdc = useRef<HTMLButtonElement>(null);
   const addNameNode = useRef<HTMLButtonElement>(null);
+  const describeProtection = (choices: readonly HadoopProtection[] | undefined) =>
+    choices ? choices.map((choice) => t(HADOOP_PROTECTION[choice])).join(", ") : t("connections.hdfsXmlUnspecified");
 
   const stale = revision !== documentRevision;
   const kerberos = authentication === "kerberos";
@@ -108,9 +120,36 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
       ...(wireAllowlist ? { dataNodeAllowlist: wireAllowlist } : {}),
       ...(overrides.length > 0 ? { dataNodeMappings: overrides } : {}),
     } : null;
+  async function importConfiguration() {
+    if (connection || disabled || stale || importing) return;
+    setImporting(true);
+    setImportFailure(null);
+    try {
+      const result = await pickHdfsConfiguration();
+      if (result.kind === "rejected") {
+        setImportFailure(`connections.hdfsXml.${result.reason}`);
+      } else if (result.kind === "draft") {
+        const { draft } = result;
+        setImported(draft);
+        setName(draft.nameservice);
+        setAuthentication(draft.authentication.kind);
+        if (draft.authentication.kind === "kerberos") setRealm(draft.authentication.realm);
+        setNodes(draft.nameNodes.map((node) => ({
+          id: nextRowId.current++, endpoint: draftEndpoint(node.endpoint), servicePrincipal: node.servicePrincipal ?? "",
+        })));
+        setProtection(draft.minimumProtection);
+        setMode(draft.dataNodeAddressMode);
+        setAdvancedOpen(true);
+      }
+    } catch {
+      setImportFailure("connections.hdfsXml.pickerUnavailable");
+    } finally {
+      setImporting(false);
+    }
+  }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || stale || !config || !validDisplayName(name)) return;
+    if (disabled || stale || importing || !config || !validDisplayName(name)) return;
     submit(revision, connection ? {
       kind: "updateHdfsConnection",
       connectionId: connection.connectionId,
@@ -122,7 +161,16 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
 
   return <form className="connections-sidebar__form" onSubmit={save}>
     {legacy && <p className="connections-sidebar__empty-copy">{t("connections.hdfsUpdateMessage")}</p>}
-    <fieldset className="connections-sidebar__hdfs-fields" disabled={busy}>
+    {!connection && <div className="connections-sidebar__actions">
+      <button type="button" disabled={disabled || stale || importing} onClick={() => void importConfiguration()}>
+        {t(importing ? "connections.hdfsXmlPicking" : "connections.hdfsXmlImport")}
+      </button>
+    </div>}
+    {importFailure && <p role="alert" className="connections-sidebar__notice is-error">{t(importFailure)}</p>}
+    {imported && <p role="status" className="connections-sidebar__notice">
+      {t("connections.hdfsXmlDraft", { nameservice: imported.nameservice })}
+    </p>}
+    <fieldset className="connections-sidebar__hdfs-fields" disabled={busy || importing}>
       <TextField label="connections.name" value={name} onChange={setName}
         problem={validDisplayName(name) ? undefined : "connections.invalidSavedName"} />
       {!savedKerberos && <SelectField<Authentication["kind"]> label="connections.hdfsAuthentication"
@@ -175,10 +223,17 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
           setNodes((rows) => [...rows, { id, endpoint: draftEndpoint(), servicePrincipal: "" }]);
         }}>{t("connections.hdfsAddNameNode")}</button>
       </fieldset>
-      <details className="connections-sidebar__technical">
+      <details className="connections-sidebar__technical" open={advancedOpen}
+        onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
         <summary>{t("connections.hdfsAdvanced")}</summary>
         <div className="connections-sidebar__hdfs-fields">
           <SelectField<MinimumProtection> label="connections.hdfsMinimumProtection" value={protection} options={PROTECTION} onChange={setProtection} />
+          {(imported?.nameNodeProtection || imported?.dataNodeProtection) && <p className="connections-sidebar__empty-copy">
+            {t("connections.hdfsXmlLinkProtection", {
+              nameNode: describeProtection(imported.nameNodeProtection),
+              dataNode: describeProtection(imported.dataNodeProtection),
+            })}
+          </p>}
           <SelectField<AddressMode> label="connections.hdfsAddressMode" value={mode} options={ADDRESS_MODE} onChange={setMode} />
           <fieldset className="connections-sidebar__hdfs-group">
             <legend>{t("connections.hdfsAllowlist", { count: formats.number(allowlist.length) })}</legend>
@@ -222,7 +277,7 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
     </fieldset>
     {kerberos && <p className="connections-sidebar__empty-copy">{t(savedKerberos ? "connections.hdfsReplaceKeytabMessage" : "connections.hdfsNativeKeytabMessage")}</p>}
     {(!connection || legacy) && <p className="connections-sidebar__empty-copy">{t("connections.hdfsV2SettingsVersion")}</p>}
-    <FormSubmit disabled={disabled || !config || !validDisplayName(name)} stale={stale} busy={busy}
+    <FormSubmit disabled={disabled || importing || !config || !validDisplayName(name)} stale={stale} busy={busy}
       label={kerberos ? "connections.hdfsImportAndSave" : "connections.save"} />
   </form>;
 }

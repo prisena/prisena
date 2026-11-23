@@ -18,7 +18,11 @@ const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/c
 
 pub(crate) mod hdfs;
 #[cfg(target_os = "macos")]
+pub(crate) mod hdfs_configuration;
+#[cfg(target_os = "macos")]
 pub(crate) mod hdfs_keytab;
+#[cfg(target_os = "macos")]
+mod native_owner;
 pub(crate) mod portable;
 
 #[tauri::command]
