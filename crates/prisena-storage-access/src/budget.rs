@@ -332,7 +332,12 @@ impl IoContext {
         self.operation.id.deadline()
     }
 
-    #[cfg(any(feature = "hdfs-kerberos", feature = "s3", feature = "sftp"))]
+    #[cfg(any(
+        feature = "hdfs-kerberos",
+        feature = "s3",
+        feature = "sftp",
+        feature = "ftps"
+    ))]
     pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
         &self.operation.session.key
     }
@@ -344,7 +349,14 @@ impl IoContext {
         &self.operation.sftp
     }
 
-    #[cfg(feature = "sftp")]
+    #[cfg(feature = "ftps")]
+    pub(crate) fn ftps_credentials(
+        &self,
+    ) -> &tokio::sync::Mutex<crate::ftps::OperationCredentials> {
+        &self.operation.ftps
+    }
+
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn inspected_entry_ceiling(&self) -> u32 {
         self.operation.budget.envelope.inspected_entries
     }
@@ -469,7 +481,7 @@ impl IoContext {
         self.allow_bytes(ByteKind::Wire, maximum, true)
     }
 
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn wire_io_at_most(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
         self.allow_bytes(ByteKind::Wire, maximum, false)
     }
@@ -559,7 +571,7 @@ impl IoContext {
             .get_or_init(crate::s3::OperationState::default)
     }
 
-    #[cfg(any(feature = "s3", feature = "sftp"))]
+    #[cfg(any(feature = "s3", feature = "sftp", feature = "ftps"))]
     pub(crate) fn authorize_credential<T>(
         &self,
         admit: impl FnOnce() -> Result<T, StorageFailure>,
@@ -644,12 +656,12 @@ pub struct ByteAllowance {
 }
 
 impl ByteAllowance {
-    #[cfg(any(feature = "s3", feature = "sftp"))]
+    #[cfg(any(feature = "s3", feature = "sftp", feature = "ftps"))]
     pub(crate) fn remaining(&self) -> u64 {
         self.remaining
     }
 
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn checkpoint(&self) -> Result<(), StorageFailure> {
         self.context.checkpoint()
     }

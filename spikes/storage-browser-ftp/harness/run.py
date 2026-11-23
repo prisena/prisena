@@ -5,7 +5,7 @@ Subcommands: up, matrix, perf (the WP11a-0 prototype routes), driver (the
 formal prisena-core FTPS Driver: matrix through its ignored harness tests,
 with a [::1] truncation relay, capture, then performance passes), capture,
 down, and all
-(up + the selected routes + down; --driver formal|prototype|both, default
+(up + the selected routes + down; --driver formal|prototype|both|storage-access, default
 formal; --with-nosize adds only the opt-in capture cohort). Containers, the fixture volume and generated secrets are always
 removed by `down` (and by `all` in a finally block). Nothing here contacts a
 remote host except Docker/APK fetches while building the images.
@@ -470,6 +470,45 @@ def harness_env(config_path, out, **extra):
     return env
 
 
+def storage_access_matrix():
+    log("running the Host Storage Access FTPS matrix")
+    config = json.loads((WORK / "config.json").read_text())
+    cases = []
+    for server in config["servers"]:
+        for mode in ("explicit", "implicit"):
+            if mode not in server:
+                continue
+            env = dict(os.environ, CARGO_TARGET_DIR=str(TARGET.resolve()))
+            env.update(
+                PRISENA_FTPS_TEST_SERVER=server["name"],
+                PRISENA_FTPS_TEST_PORT=str(server[mode]),
+                PRISENA_FTPS_TEST_MODE=mode,
+                PRISENA_FTPS_TEST_MLSD="yes" if server["mlsd"] else "no",
+                PRISENA_FTPS_TEST_PASSWORD_FILE=config["password_file"],
+            )
+            result = run(
+                ["cargo", "test", "-p", "prisena-storage-access", "--locked", "--features", "ftps",
+                 "ftps::tests::stock_ftps_checks_its_certificate_before_borrowing_and_lists_only_mlsd",
+                 "--", "--ignored", "--exact", "--nocapture"],
+                cwd=REPOSITORY, env=env, capture=True, check=False, timeout=600,
+            )
+            passed = result.returncode == 0 and "test result: ok. 1 passed;" in result.stdout
+            cases.append({"server": server["name"], "mode": mode, "port": server[mode], "passed": passed})
+            log(f"  {server['name']} {mode}: {'passed' if passed else 'failed'}")
+            if not passed:
+                print(result.stdout[-2000:], result.stderr[-2000:], file=sys.stderr)
+    source = REPOSITORY / "crates" / "prisena-storage-access"
+    paths = sorted((source / "src").rglob("*.rs")) + [source / "Cargo.toml", REPOSITORY / "Cargo.lock"]
+    return {
+        "cases": cases,
+        "commit": run(["git", "rev-parse", "HEAD"], cwd=REPOSITORY, capture=True).stdout.strip(),
+        "source_sha256": {
+            str(path.relative_to(REPOSITORY)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in paths
+        },
+    }
+
+
 def driver_matrix(executable):
     log("running the formal Driver matrix")
     started = time.monotonic()
@@ -822,7 +861,7 @@ def main():
                         help="layout-all protocol correctness only; Core and certgen share debug profile")
     parser.add_argument("--with-nosize", action="store_true",
                         help="opt-in capture-only no-SIZE server (up/all; down for failed setup)")
-    parser.add_argument("--driver", choices=["formal", "prototype", "both"], default="formal",
+    parser.add_argument("--driver", choices=["formal", "prototype", "both", "storage-access"], default="formal",
                         help="routes `all` runs (default: the formal prisena-core Driver)")
     parser.add_argument("--record", help="copy the combined result JSON to this path")
     args = parser.parse_args()
@@ -920,6 +959,10 @@ def execute(args):
             if args.driver in ("prototype", "both"):
                 matrix()
                 perf()
+            if args.driver == "storage-access":
+                report = storage_access_matrix()
+                combined["storage_access"] = report
+                passed = bool(report["cases"]) and all(case["passed"] for case in report["cases"])
             if executable:
                 driver_matrix(executable)
                 passed = driver_capture(executable)

@@ -172,6 +172,8 @@ pub struct DirectoryBatch {
     /// An in-connection traversal stopped before it could observe EOF.
     pub partial_limit: Option<LimitAxis>,
     pub inspected_entries: u32,
+    #[cfg(feature = "ftps")]
+    pub ftps: Option<crate::ftps::DirectoryFacts>,
     /// Rows whose names could not be represented by this backend's locator.
     pub unrepresentable_entries: u32,
 }
@@ -371,6 +373,17 @@ pub struct NegotiatedProtection {
     pub data_node_cipher: Option<DataNodeCipher>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FtpsFailure {
+    TlsRefused,
+    DataProtectionRefused,
+    CertificateKeyNotProven,
+    CertificateUnusable,
+    DataCertificateMismatch,
+    MachineListingUnavailable,
+    ListingInterrupted,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StorageFailure {
     Canceled,
@@ -398,6 +411,7 @@ pub enum StorageFailure {
     ProtectionInsufficient(Option<NegotiatedProtection>),
     UnsupportedConfiguration,
     UnsupportedDataProtection,
+    Ftps(FtpsFailure),
     Throttled,
 }
 
@@ -448,6 +462,11 @@ pub type BackendFuture<'a, T> =
 pub trait Backend: Send + Sync + 'static {
     #[cfg(feature = "sftp")]
     fn prepare_credentials(&self, _io: IoContext) -> BackendFuture<'_, ()> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
+    #[cfg(feature = "ftps")]
+    fn prepare_ftps_credentials(&self, _io: IoContext) -> BackendFuture<'_, ()> {
         Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
     }
 
