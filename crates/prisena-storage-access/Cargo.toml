@@ -26,6 +26,7 @@ s3 = [
   "dep:zeroize",
 ]
 sftp = ["dep:russh", "dep:zeroize"]
+ftps = ["dep:hex", "dep:rustls", "dep:sha2", "dep:tokio-rustls", "dep:zeroize"]
 
 [dependencies]
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"], optional = true }
@@ -38,8 +39,10 @@ prisena-hdfs-nn = { path = "../prisena-hdfs-nn", optional = true }
 quick-xml = { version = "=0.39.4", default-features = false, optional = true }
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"], optional = true }
 russh = { version = "=0.65.0", default-features = false, features = ["ring"], optional = true }
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 sha2 = { version = "=0.11.0", default-features = false, features = ["zeroize"], optional = true }
 tokio.workspace = true
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"], optional = true }
 tokio-util.workspace = true
 rustix = { version = "1.1.4", features = ["fs"], optional = true }
 zeroize = { version = "=1.9.0", optional = true }

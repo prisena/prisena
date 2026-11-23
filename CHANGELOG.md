@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore the FTPS Storage Access backend for explicit and implicit TLS,
+  certificate observation, MLST and bounded MLSD. The native FTPS Connection
+  and Explorer integration is tracked in [#1245](https://github.com/prisena/prisena/issues/1245).
+
 - Enable SFTP Connections, native credential and host-key sheets, mounted
   path checks and read-only Explorer browsing in the remote development build.
 

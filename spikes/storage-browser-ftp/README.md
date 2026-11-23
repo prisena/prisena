@@ -16,6 +16,18 @@ source cohort.
 [Pinned archive](https://github.com/prisena/prisena/tree/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-ftp) ·
 [Original prototype research](../../docs/research/storage-browser-ftp-library-spike-20261029.md)
 
+## Host Storage Access
+
+Run `./run.sh --driver storage-access --remove-images --record /absolute/path`
+to test the locked FTPS Storage Access feature. Use a unique fixture run ID
+and an isolated Cargo target as for the prototype. This selection uses the
+four stock containers for six explicit and implicit TLS profiles. It checks
+credential-free first contact while the Vault is locked, positive and
+changed certificate pins, read-only MLST and MLSD, raw names, an entry cap,
+and Pure-FTPd's server-reported truncation. vsftpd provides the negative
+machine-listing case. The JSON record includes the implementation hashes,
+the original container cohort and cleanup.
+
 ## Driving the formal Driver (WP11a)
 
 `./run.sh` now drives the formal prisena-core Driver by default

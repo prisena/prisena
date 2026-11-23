@@ -109,6 +109,7 @@ pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
             failure(Code::UnsupportedPath)
         }
         StorageFailure::UnsupportedDataProtection => failure(Code::EndpointUnavailable),
+        StorageFailure::Ftps(_) => failure(Code::Protocol),
         StorageFailure::Throttled => failure(Code::Throttled),
     }
 }

@@ -236,6 +236,7 @@ impl HdfsBackend {
         io.observe_protection(observed_name_node(&operation)?);
         Ok(DirectoryBatch {
             inspected_entries: inspected_entries as u32,
+            reported_truncation: false,
             unrepresentable_entries: 0,
             entries: entries
                 .into_iter()

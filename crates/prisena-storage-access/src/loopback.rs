@@ -218,6 +218,7 @@ fn list(
     }
     Ok(DirectoryBatch {
         inspected_entries: entries.len() as u32,
+        reported_truncation: false,
         unrepresentable_entries: 0,
         entries,
         continuation,

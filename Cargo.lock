@@ -6462,9 +6462,11 @@ dependencies = [
  "reqwest 0.12.28",
  "russh",
  "rustix",
+ "rustls",
  "sha2 0.11.0",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "zeroize",
 ]

@@ -45,23 +45,34 @@ impl Sessions {
         key: StorageSessionKey,
         make_backend: impl FnOnce() -> B,
         idle_timeout: Duration,
+        requires_vault: bool,
     ) -> Result<StorageSessionHandle, StorageFailure> {
         {
             let mut entries = lock(&self.0);
-            entries.authorize_admission()?;
+            entries.authorize_admission(requires_vault)?;
             entries.authorize_binding(&key)?;
-            if let Some(handle) = entries.reusable(&key, idle_timeout) {
+            if let Some(handle) = entries.reusable(&key, idle_timeout, requires_vault)? {
                 return Ok(handle);
             }
         }
         let backend = Box::new(make_backend());
         let mut entries = lock(&self.0);
-        entries.authorize_admission()?;
+        entries.authorize_admission(requires_vault)?;
         entries.authorize_binding(&key)?;
-        if let Some(handle) = entries.reusable(&key, idle_timeout) {
+        if let Some(handle) = entries.reusable(&key, idle_timeout, requires_vault)? {
             return Ok(handle);
         }
-        self.insert_session(runtime, entries, key, backend, Phase::Active, idle_timeout)
+        self.insert_session(
+            runtime,
+            entries,
+            key,
+            backend,
+            SessionAdmission {
+                phase: Phase::Active,
+                requires_vault,
+            },
+            idle_timeout,
+        )
     }
 
     pub(crate) fn create_check<B: Backend>(
@@ -72,13 +83,16 @@ impl Sessions {
         idle_timeout: Duration,
     ) -> Result<StorageSessionHandle, StorageFailure> {
         let entries = lock(&self.0);
-        entries.authorize_admission()?;
+        entries.authorize_admission(true)?;
         self.insert_session(
             runtime,
             entries,
             key,
             Box::new(backend),
-            Phase::Checking,
+            SessionAdmission {
+                phase: Phase::Checking,
+                requires_vault: true,
+            },
             idle_timeout,
         )
     }
@@ -89,7 +103,7 @@ impl Sessions {
         mut entries: std::sync::MutexGuard<'_, Registry>,
         key: StorageSessionKey,
         backend: Box<dyn Backend>,
-        phase: Phase,
+        admission: SessionAdmission,
         idle_timeout: Duration,
     ) -> Result<StorageSessionHandle, StorageFailure> {
         let handle = StorageSessionHandle(next_id()?);
@@ -99,14 +113,15 @@ impl Sessions {
             handle,
             backend,
             sign_in,
+            requires_vault: admission.requires_vault,
             state: Mutex::new(SessionState {
-                phase,
+                phase: admission.phase,
                 operations: 0,
                 idle_since: Instant::now(),
             }),
             changed: Notify::new(),
         });
-        if phase == Phase::Active {
+        if admission.phase == Phase::Active {
             entries.active.insert(key, handle);
         }
         entries.sessions.insert(handle, session.clone());
@@ -144,7 +159,7 @@ impl Sessions {
     ) -> Result<(), StorageFailure> {
         let previous = {
             let mut entries = lock(&self.0);
-            entries.authorize_admission()?;
+            entries.authorize_admission(true)?;
             let candidate = entries
                 .sessions
                 .get(&handle)
@@ -203,12 +218,9 @@ impl Sessions {
         }
 
         let mut entries = lock(&self.0);
-        entries.authorize_admission()?;
-        let session = entries
-            .sessions
-            .get(&handle)
-            .ok_or(StorageFailure::Revoked)?
-            .clone();
+        let session = entries.sessions.get(&handle);
+        entries.authorize_admission(session.is_none_or(|session| session.requires_vault))?;
+        let session = session.ok_or(StorageFailure::Revoked)?.clone();
         if !checking {
             entries.authorize_binding(&session.key)?;
         }
@@ -230,6 +242,8 @@ impl Sessions {
             s3: std::sync::OnceLock::new(),
             #[cfg(feature = "sftp")]
             sftp: tokio::sync::Mutex::default(),
+            #[cfg(feature = "ftps")]
+            ftps: tokio::sync::Mutex::default(),
             #[cfg(feature = "hdfs-kerberos")]
             registry: Arc::downgrade(self),
             #[cfg(feature = "hdfs-kerberos")]
@@ -301,9 +315,14 @@ impl Sessions {
         if !locked {
             return;
         }
-        entries.active.clear();
-        let draining: Vec<_> = entries.sessions.values().cloned().collect();
+        let draining: Vec<_> = entries
+            .sessions
+            .values()
+            .filter(|session| session.requires_vault)
+            .cloned()
+            .collect();
         for session in &draining {
+            entries.remove_active(session);
             session.set_phase(Phase::Draining);
         }
         drop(entries);
@@ -481,12 +500,12 @@ impl Sessions {
 }
 
 impl Registry {
-    fn authorize_admission(&self) -> Result<(), StorageFailure> {
+    fn authorize_admission(&self, requires_vault: bool) -> Result<(), StorageFailure> {
         #[cfg(feature = "hdfs-kerberos")]
         if self.settings_authority_revoked {
             return Err(StorageFailure::Revoked);
         }
-        if self.vault_locked {
+        if self.vault_locked && requires_vault {
             return Err(StorageFailure::CredentialUnavailable);
         }
         Ok(())
@@ -552,15 +571,24 @@ impl Registry {
         &mut self,
         key: &StorageSessionKey,
         idle_timeout: Duration,
-    ) -> Option<StorageSessionHandle> {
-        let handle = *self.active.get(key)?;
-        let session = self.sessions.get(&handle)?;
+        requires_vault: bool,
+    ) -> Result<Option<StorageSessionHandle>, StorageFailure> {
+        let Some((handle, session)) = self
+            .active
+            .get(key)
+            .and_then(|handle| self.sessions.get(handle).map(|session| (*handle, session)))
+        else {
+            return Ok(None);
+        };
+        if session.requires_vault != requires_vault {
+            return Err(StorageFailure::PermissionDenied);
+        }
         if !session.close_if_idle(idle_timeout) {
-            return Some(handle);
+            return Ok(Some(handle));
         }
         self.active.remove(key);
         self.sessions.remove(&handle);
-        None
+        Ok(None)
     }
 
     fn sign_in_gate(&mut self, key: &StorageSessionKey) -> Arc<Semaphore> {
@@ -587,6 +615,7 @@ pub(crate) struct Session {
     handle: StorageSessionHandle,
     pub(crate) backend: Box<dyn Backend>,
     pub(crate) sign_in: Arc<Semaphore>,
+    requires_vault: bool,
     state: Mutex<SessionState>,
     changed: Notify,
 }
@@ -597,6 +626,11 @@ enum Phase {
     Checking,
     Draining,
     Closed,
+}
+
+struct SessionAdmission {
+    phase: Phase,
+    requires_vault: bool,
 }
 
 struct SessionState {
@@ -706,6 +740,8 @@ pub(crate) struct Operation {
     pub(crate) s3: std::sync::OnceLock<crate::s3::OperationState>,
     #[cfg(feature = "sftp")]
     pub(crate) sftp: tokio::sync::Mutex<crate::sftp::OperationCredentials>,
+    #[cfg(feature = "ftps")]
+    pub(crate) ftps: tokio::sync::Mutex<crate::ftps::OperationCredentials>,
     #[cfg(feature = "hdfs-kerberos")]
     registry: Weak<Sessions>,
     #[cfg(feature = "hdfs-kerberos")]

@@ -1198,6 +1198,22 @@ one `OPENDIR` and `READDIR` at `/`. File capture is tracked separately.
 [SFTP browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
 [Captured copy work](https://github.com/prisena/prisena/issues/1246)
 
+**FTPS backend.** Storage Access's engine-free `ftps` feature runs the
+read-only client on the fixed rustls and tokio-rustls versions selected by
+[ADR-0236](decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md).
+Each operation gets a new control connection and a fresh TLS session cache
+shared with its own passive data connection. A first-contact operation can
+observe a signature-verified leaf certificate while the Vault is locked.
+A pinned operation checks its original Binding and pin before connecting.
+It sends credentials over TLS after `PBSZ 0` and `PROT P` succeed.
+The backend uses `MLST` for metadata and `MLSD` for directory names.
+It recognizes authenticated TLS end and the server's transfer completion,
+and carries the explicit Pure-FTPd truncation indication. Both sockets
+share the operation's wire ceiling. Its bounded cleanup retires the
+connection after the operation.
+[Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
+[Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1245)
+
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
 obtain a Storage Session during preparation. A Workspace Root authorizes

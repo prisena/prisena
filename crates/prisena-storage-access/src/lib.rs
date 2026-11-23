@@ -6,6 +6,8 @@ mod check;
 mod contract;
 mod session;
 
+#[cfg(feature = "ftps")]
+pub mod ftps;
 #[cfg(feature = "hdfs")]
 pub mod hdfs;
 #[cfg(any(test, feature = "loopback"))]
@@ -95,7 +97,7 @@ impl StorageAccess {
     ) -> Result<StorageSessionHandle, StorageError> {
         Ok(self
             .sessions
-            .get_or_create(&self.handle, key, make_backend, self.idle_timeout)?)
+            .get_or_create(&self.handle, key, make_backend, self.idle_timeout, true)?)
     }
 
     pub fn session_key(
@@ -134,7 +136,7 @@ impl StorageAccess {
         self.sessions.end(operation, StorageFailure::Canceled);
     }
 
-    /// Vault Lock drains every instance, including a provisional Check.
+    /// Vault Lock drains credential-bearing instances, including a provisional Check.
     /// Operations already admitted retain their original scope until retirement.
     pub fn set_vault_locked(&self, locked: bool) {
         self.sessions.set_vault_locked(locked);

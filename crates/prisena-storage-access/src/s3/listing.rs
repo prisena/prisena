@@ -119,6 +119,7 @@ pub(super) fn parse(
         continuation,
         partial_limit: None,
         inspected_entries,
+        reported_truncation: false,
         unrepresentable_entries,
     })
 }

@@ -191,6 +191,7 @@ impl Backend for SftpBackend {
                 continuation: None,
                 partial_limit: Some(LimitAxis::LogicalRequests),
                 inspected_entries: 0,
+                reported_truncation: false,
                 unrepresentable_entries: 0,
             };
             for _ in 0..MAX_DIRECTORY_BATCHES {
