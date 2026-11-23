@@ -133,11 +133,13 @@ export with an HDFS V2 record requires a newer portable version.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with ordered NameNodes, Hadoop XML draft import, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
-| Decided for later stages | Paired native HA acceptance. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Decided for later stages | S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
-The first paired native qualification targets the owned stock Hadoop 3.5.0
-fixture. Each run-sheet binds its result to the tested source.
+The paired stock Hadoop 3.5.0 HA run verified XML import, saved values, and
+both Checks before and after switching the Active NameNode and losing a
+DataNode. Each run-sheet binds its result to the tested source.
+[Native HA Gate 3](LOCAL_ACCEPTANCE.md#stock-ha-hdfs-native-gate-3) ·
 [Native run-sheet](LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance) ·
 [Keytab run-sheet](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import) ·
 [Kerberos metadata acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance) ·

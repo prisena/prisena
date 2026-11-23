@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify native HDFS XML import, Active NameNode failover and Parquet reads
+  after a DataNode stops.
+
 - Show erasure-coded HDFS files and encryption-zone files in Explorer with
   distinct refusal reasons for Open and live reads.
 
