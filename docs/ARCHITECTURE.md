@@ -1147,11 +1147,13 @@ region, key, length, strong ETag, modification time and an optional version
 ID. Each GET sends that ETag in `If-Match` and uses the witnessed version ID
 when present. The response's 206, range, length and validators must agree
 before the range is delivered. The HTTP path must preserve the encoded object
-key exactly. A canceled or failed exchange drops its client. The shared
-envelopes count each HTTP dispatch, its request and response fields, and
-consumed response body bytes. The stock transport decodes HTTP framing, so
-S3 reserves and charges bounded amounts for chunk framing and read-ahead on
-interrupted exchanges. Range buffers use the existing Job and process
+key exactly. A canceled or failed exchange drops its client. A dispatch
+counts against the operation's shared request and attempt limits. S3's
+`WireBytes` charges the HTTP request, the final response fields exposed by
+reqwest and the body bytes it delivers, with estimates for chunk framing and
+read-ahead on interrupted exchanges. The stock HTTP client processes interim
+responses, raw headers and framing inside the request deadline and
+cancellation scope. Range buffers use the existing Job and process
 limits. Draining a session fences the initial Vault acquisition and its
 publication. An operation that acquired its credential can finish with it.
 Native Connection and Explorer integration and confined Parquet acceptance
@@ -1529,10 +1531,11 @@ of the row's deadline and the Slice's own. Both observations draw from the
 same counters as the range work, and the layer refuses success if the final
 observation runs out of budget. The sign-in cap is a sliding 60-second
 window per Connection and counts a Check's sign-in. Each protocol counts
-logical I/O and actual attempts and bytes, including retries and consumed
-wire overhead, in that operation. HDFS counts logical NameNode calls and
-DataNode block segments, decoded data toward source bytes and transport
-bytes sent and received toward wire bytes.
+its logical I/O and actual dispatch attempts, including retries, in the
+operation. HDFS counts logical NameNode calls and DataNode block segments,
+decoded data toward source bytes and transport bytes sent and received
+toward wire bytes. S3 uses the HTTP message accounting defined in the
+[Host interface](#host-interface-and-dependencies).
 
 The layer owns process-wide counters and semaphores. It holds each active
 buffer slot through response delivery or cancellation cleanup. A refusal for

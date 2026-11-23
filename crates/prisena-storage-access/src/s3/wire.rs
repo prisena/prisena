@@ -1,4 +1,6 @@
-//! Accounting for the HTTP message bytes exposed by the stock HTTP client.
+//! Charge application-visible HTTP messages and estimate framing costs.
+//! The stock HTTP client handles interim responses and framing under the
+//! request deadline.
 
 use reqwest::header::HeaderMap;
 use reqwest::{Request, Response};
@@ -7,13 +9,13 @@ use crate::{ByteAllowance, IoContext, LimitAxis, StorageFailure};
 
 use super::listing::MAX_LIST_BODY_BYTES;
 
-// Covers a default hyper HTTP/1 header or read-ahead buffer. An interrupted
-// exchange can have unread bytes even though no chunk reached this layer.
+// An interrupted exchange can have unread data even though no chunk reached
+// the layer. Charge a fixed estimate sized to a default HTTP/1 read buffer.
 const HTTP_READ_AHEAD_BYTES: u64 = 512 * 1024;
-// Reqwest decodes chunk framing. Cover opaque extensions and trailer headers
-// plus the chunk size line and CRLFs for each exposed body frame.
-const CHUNK_CONTROL_BYTES: u64 = HTTP_READ_AHEAD_BYTES + 16 * 1024;
-const CHUNK_FRAME_BYTES: u64 = 24;
+// Reqwest decodes chunk framing. Estimate extensions, trailers and per-frame
+// formatting from the response mode and each exposed body frame.
+const CHUNK_CONTROL_ESTIMATE_BYTES: u64 = HTTP_READ_AHEAD_BYTES + 16 * 1024;
+const CHUNK_FRAME_ESTIMATE_BYTES: u64 = 24;
 
 pub(super) enum ResponseBody {
     Head,
@@ -37,7 +39,7 @@ impl HttpWire {
         let outbound = request_head(request);
         let body_ceiling = match body {
             ResponseBody::Head => 0,
-            ResponseBody::List => MAX_LIST_BODY_BYTES as u64 + CHUNK_CONTROL_BYTES,
+            ResponseBody::List => MAX_LIST_BODY_BYTES as u64 + CHUNK_CONTROL_ESTIMATE_BYTES,
             ResponseBody::Range(length) => u64::from(length),
         };
         Ok(Self {
@@ -66,7 +68,7 @@ impl HttpWire {
     }
 
     pub(super) fn start_chunked(&mut self) -> Result<(), StorageFailure> {
-        self.charge(CHUNK_CONTROL_BYTES)
+        self.charge(CHUNK_CONTROL_ESTIMATE_BYTES)
     }
 
     pub(super) fn received_body(
@@ -75,7 +77,7 @@ impl HttpWire {
         chunked: bool,
     ) -> Result<(), StorageFailure> {
         let framing = if chunked && bytes != 0 {
-            CHUNK_FRAME_BYTES
+            CHUNK_FRAME_ESTIMATE_BYTES
         } else {
             0
         };

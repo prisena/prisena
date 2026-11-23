@@ -326,6 +326,34 @@ async fn malformed_and_changed_range_replies_cannot_publish_a_buffer() {
 }
 
 #[tokio::test]
+async fn wire_usage_measures_the_final_http_head_exposed_by_the_transport() {
+    let (origin, url) = listener().await;
+    let head = head_response("one", 6, "null");
+    let response = format!("HTTP/1.1 103 Early Hints\r\nLink: </other>; rel=preload\r\n\r\n{head}");
+    let server = tokio::spawn(serve(origin, vec![response]));
+    let access = StorageAccess::new().unwrap();
+    let session = session(&access, url, S3Authentication::Anonymous);
+    let operation = scope(&access, session, OPEN_ENVELOPE);
+    let reply = access
+        .stat(StatRequest {
+            scope: operation,
+            locator: object(b"sample"),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap();
+    assert_eq!(reply.usage.physical_attempts, 1);
+    assert_eq!(reply.usage.source_bytes, 0);
+    assert_eq!(reply.value.witness.unwrap().file_len(), 6);
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        reply.usage.wire_bytes,
+        (requests[0].len() + head.len()) as u64
+    );
+}
+
+#[tokio::test]
 async fn cancellation_drops_the_partial_response_and_the_http_connection() {
     let (origin, url) = listener().await;
     let (started, saw_start) = tokio::sync::oneshot::channel();
