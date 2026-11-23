@@ -96,6 +96,24 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual((sibling / "secrets" / "synthetic").read_text(), "test-only")
         self.assertEqual((sibling / "tls" / "synthetic").read_text(), "test-only")
 
+    def test_same_run_cannot_restart_while_results_are_published(self):
+        def release(*_args):
+            (HARNESS.WORK / "owner").unlink()
+            return {"released": True}
+
+        def publish(*_args):
+            with self.assertRaisesRegex(SystemExit, "fixture run is busy"):
+                HARNESS.main()
+            self.assertFalse((HARNESS.WORK / "owner").exists())
+
+        with mock.patch.object(sys, "argv", ["run.py", "all", "--driver", "prototype"]), \
+                mock.patch.object(HARNESS, "up"), mock.patch.object(HARNESS, "environment", return_value={}), \
+                mock.patch.object(HARNESS, "matrix"), mock.patch.object(HARNESS, "perf"), \
+                mock.patch.object(HARNESS, "down", side_effect=release), \
+                mock.patch.object(HARNESS, "save_results", side_effect=publish) as save:
+            HARNESS.main()
+        save.assert_called_once()
+
     def test_capture_failure_preserves_record_cleanup_and_perf_before_exit(self):
         self._failed_capture_records_all(subprocess.CompletedProcess(["fake"], 1, "", ""))
 
@@ -103,10 +121,12 @@ class HarnessTests(unittest.TestCase):
         self._failed_capture_records_all(subprocess.TimeoutExpired(["fake"], 1200))
 
     def test_capture_requires_known_zero_residual_connections(self):
-        HARNESS.WORK.mkdir()
+        HARNESS.reserve_fixture()
         for remaining, expected in [(0, True), (1, False), (None, False)]:
             with self.subTest(remaining=remaining):
                 def external(args, **kwargs):
+                    self.assertEqual(kwargs["env"]["PRISENA_FTP_HARNESS_VOLUME"], HARNESS.VOLUME)
+                    self.assertEqual(kwargs["env"]["PRISENA_FTP_HARNESS_OWNER"], HARNESS.fixture_label().split("=", 1)[1])
                     pathlib.Path(kwargs["env"]["PRISENA_FTP_HARNESS_OUT"]).write_text(json.dumps({
                         "pass": True,
                         "cases": {"proftpd:capture-cancel": {
@@ -161,6 +181,7 @@ class HarnessTests(unittest.TestCase):
         layout.assert_not_called()
 
     def test_slice_netem_requires_readback_inside_only_the_owned_namespace(self):
+        HARNESS.reserve_fixture()
         calls = []
         def external(args, **kwargs):
             calls.append(args)
@@ -170,6 +191,7 @@ class HarnessTests(unittest.TestCase):
         with mock.patch.object(HARNESS, "run", side_effect=external):
             self.assertIn("delay 25ms", HARNESS.slice_netem(server, 25))
         self.assertEqual(len(calls), 2)
+        self.assertTrue(all(HARNESS.fixture_label() in args for args in calls))
         for args in calls:
             self.assertIn("--pull=never", args)
             self.assertEqual(args[args.index("--network") + 1], f"container:{HARNESS.container(server)}")
@@ -186,7 +208,7 @@ class HarnessTests(unittest.TestCase):
             external.assert_not_called()
 
     def test_slice_measurement_failure_still_clears_every_netem_and_retains_records(self):
-        HARNESS.WORK.mkdir()
+        HARNESS.reserve_fixture()
         def external(args, **kwargs):
             if args[:3] == ["docker", "image", "inspect"]:
                 return subprocess.CompletedProcess(args, 0, "sha256:synthetic-image", "")
@@ -201,7 +223,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in netem.call_args_list], [25, 0, 50, 0, 100, 0] * 2)
 
     def test_slice_netem_command_error_is_recorded_before_cleanup(self):
-        HARNESS.WORK.mkdir()
+        HARNESS.reserve_fixture()
         def netem(_server, delay):
             if delay:
                 raise SystemExit("synthetic tc command failed")
@@ -216,7 +238,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in probe.call_args_list], [25, 0, 50, 0, 100, 0] * 2)
 
     def test_slice_netem_cleanup_failure_cannot_report_success(self):
-        HARNESS.WORK.mkdir()
+        HARNESS.reserve_fixture()
         def external(args, **kwargs):
             if args[:3] == ["docker", "image", "inspect"]:
                 return subprocess.CompletedProcess(args, 0, "sha256:synthetic-image", "")

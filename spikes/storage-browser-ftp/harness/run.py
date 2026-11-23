@@ -13,6 +13,7 @@ remote host except Docker/APK fetches while building the images.
 
 import argparse
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -464,6 +465,8 @@ def harness_env(config_path, out, **extra):
     env = dict(os.environ)
     env.update({"PRISENA_FTP_HARNESS_CONFIG": str(config_path), "PRISENA_FTP_HARNESS_OUT": str(out)})
     env.update(extra)
+    env.update({"PRISENA_FTP_HARNESS_OWNER": fixture_label().split("=", 1)[1],
+                "PRISENA_FTP_HARNESS_PREFIX": PREFIX, "PRISENA_FTP_HARNESS_VOLUME": VOLUME})
     return env
 
 
@@ -596,7 +599,7 @@ def slice_netem(server, delay_ms):
     """
     if server not in SERVERS or delay_ms not in (0, 25, 50, 100):
         raise ValueError("unsupported owned netem target/delay")
-    base = ["docker", "run", "--rm", "--pull=never", "--name",
+    base = ["docker", "run", "--rm", "--pull=never", "--label", fixture_label(), "--name",
             f"{PREFIX}-wp13-netem-{server['name']}", "--network", f"container:{container(server)}",
             "--memory", "32m", "--cpus", "0.25", "--pids-limit", "16",
             "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN",
@@ -829,8 +832,21 @@ def main():
     BINARY = TARGET / HARNESS_PROFILE / "ftp-spike"
     if args.with_nosize and args.command not in ("up", "all", "down"):
         parser.error("start with up --with-nosize, then run capture or driver")
+    lock_path = WORK.with_name(f".{WORK.name}.lock")
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(descriptor, "r+b") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("fixture run is busy") from None
+        execute(args)
+
+
+def execute(args):
     if args.command in ("up", "all", "layout-all", "slice-all"):
         reserve_fixture()
+    elif args.command != "down":
+        fixture_label()
     passed = True
     if args.command == "up":
         try:

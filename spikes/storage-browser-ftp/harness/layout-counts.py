@@ -4,6 +4,7 @@ No raw logs, command arguments, user names or passwords leave this helper.
 Unknown/unreadable logs fail rather than being reported as zero requests.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,7 +24,20 @@ def main():
     server = sys.argv[1]
     if server not in SERVERS:
         raise SystemExit("unsupported layout counter server")
-    result = subprocess.run(["docker","exec",f"prisena-ftp-spike-{server}","cat",SERVERS[server]],
+    prefix = os.environ.get("PRISENA_FTP_HARNESS_PREFIX", "")
+    owner = os.environ.get("PRISENA_FTP_HARNESS_OWNER", "")
+    if (not re.fullmatch(r"prisena-ftp-spike(?:-[a-z0-9][a-z0-9-]{0,23})?", prefix)
+            or not re.fullmatch(r"[0-9a-f]{32}", owner)):
+        raise SystemExit("layout fixture identity unavailable")
+    inspected = subprocess.run([
+        "docker", "inspect", "--format", '{{.Id}} {{index .Config.Labels "org.prisena.ftps-fixture.owner"}}',
+        f"{prefix}-{server}",
+    ], capture_output=True, text=True, timeout=10)
+    fields = inspected.stdout.split()
+    if (inspected.returncode or len(fields) != 2 or fields[1] != owner
+            or not re.fullmatch(r"[0-9a-f]{64}", fields[0])):
+        raise SystemExit("layout fixture belongs to a different run")
+    result = subprocess.run(["docker","exec",fields[0],"cat",SERVERS[server]],
                             capture_output=True, text=True, timeout=10)
     if result.returncode:
         raise SystemExit("layout counter unavailable")
