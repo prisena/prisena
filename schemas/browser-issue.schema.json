@@ -5,6 +5,13 @@
     "BrowserErrorCode": {
       "oneOf": [
         {
+          "enum": [
+            "hdfsErasureCoded",
+            "hdfsEncryptionZone"
+          ],
+          "type": "string"
+        },
+        {
           "description": "New credential acquisition is unavailable/locked; await availability.",
           "enum": [
             "credentialUnavailable"

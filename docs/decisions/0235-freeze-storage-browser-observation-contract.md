@@ -1,5 +1,10 @@
 # ADR-0235: Freeze the Storage Browser observation contract
 
+> **HDFS refusal supplement, 2026-11-23:** [ADR-0300](0300-preserve-hdfs-file-layout-refusals-in-storage-browser.md)
+> records CR-7 for two v2 HDFS file entry kinds and their terminal Open
+> refusal codes. [#1220](https://github.com/prisena/prisena/issues/1220)
+> owns source and presentation integration.
+
 > **Driver preparation amendment, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) gives each Connection Revision a Storage Session that browsing and reading share. It replaces decision 2's fresh per-operation HDFS service credentials in preparation and, for the connections of one Connection Revision, the exclusion of cross-owner network pooling. The observation contract, its wire protocol, the HDFS listing rule and limits, S3's acquisition mode under D2 and the separation of browsing from read authority are unchanged. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The original body below is unchanged.
 
 > **Wire supplement, 2026-11-02:** [ADR-0247](0247-carry-passive-layout-hints-in-browser-status.md) (CR-5) adds ADR-0244's optional passive layout hint to view status. Current producers omit it; matching and presentation remain separate work. The original body below is unchanged.

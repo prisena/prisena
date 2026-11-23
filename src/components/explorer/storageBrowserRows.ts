@@ -1072,6 +1072,8 @@ const ISSUE_MESSAGES: Record<BrowserErrorCode, MessageKey> = {
   protocol: "storageBrowser.issue.protocol",
   limit: "storageBrowser.issue.limit",
   unsupportedPath: "storageBrowser.issue.unsupportedPath",
+  hdfsErasureCoded: "storageBrowser.issue.unsupportedPath",
+  hdfsEncryptionZone: "storageBrowser.issue.unsupportedPath",
   notFound: "storageBrowser.issue.notFound",
   cancelled: "storageBrowser.issue.cancelled",
   continuationInvalid: "storageBrowser.issue.continuationInvalid",

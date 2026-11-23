@@ -76,6 +76,10 @@ adds coordinator-approved CR-2 integration seams. [ADR-0246](decisions/0246-reta
 adds CR-4's native rejection ownership hook; wire and resource limits are unchanged.
 [ADR-0247](decisions/0247-carry-passive-layout-hints-in-browser-status.md) adds
 CR-5's optional layout-hint status contract, without enabling its producer or UI.
+[ADR-0300](decisions/0300-preserve-hdfs-file-layout-refusals-in-storage-browser.md)
+adds CR-7's HDFS erasure-coded and encryption-zone entry kinds and terminal
+Open refusal codes. [#1220](https://github.com/prisena/prisena/issues/1220)
+owns their producer and presentation.
 WP-F defaults WP7's Local/S3 application path; WP-L removes the old Explorer
 implementation and its fallback selection. The [gate inventory](research/storage-browser-default-path-gates-20261103.md)
 retains each source-bound observation. HDFS/SFTP/FTPS keep their separate explicit

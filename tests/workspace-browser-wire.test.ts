@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decodeBrowserEvent } from "../src/workbench/storageBrowserWire";
-import { complete, event, patch, status, statusEvent, withNavigation } from "./workspace-browser-fixtures";
+import { validateBrowserIssue } from "../src/generated/wire/validators";
+import { complete, entry, event, patch, status, statusEvent, withNavigation } from "./workspace-browser-fixtures";
 import type { BrowserLayoutHint, BrowserViewStatus } from "../src/generated/wire/types";
 import { MAX_BROWSER_CANDIDATES, MAX_BROWSER_FORMAT_ID_BYTES } from "../src/generated/wire/constants";
 import {
@@ -70,6 +71,18 @@ test("CR-1 constants are exported through Rust schema metadata", () => {
   expect(constants.MAX_BROWSER_DISPLAY_NAME_BYTES).toBe(MAX_BROWSER_DISPLAY_NAME_BYTES);
   expect(constants.REFERENCE_PATTERN).toBe(schema("browser-event").definitions.BrowserLeaseId.pattern);
   expect(JSON.stringify(schema("browser-event"))).not.toContain('"expectedIdentity"');
+});
+
+test("CR-7 decodes the two closed HDFS file layout kinds and matching issues", () => {
+  for (const kind of ["file", "unsupported", "hdfsErasureCoded", "hdfsEncryptionZone"] as const) {
+    const row = { ...entry("file-1", "oracle.parquet"), kind };
+    const value = event("lease-1", 1, 1, complete([row], status()));
+    expect(decodeBrowserEvent(value).event).toEqual(value);
+  }
+  for (const code of ["hdfsErasureCoded", "hdfsEncryptionZone"] as const) {
+    expect(validateBrowserIssue({ code, recovery: "terminal", message: code })).toBe(true);
+  }
+  expect(validateBrowserIssue({ code: "hdfsOtherLayout", recovery: "terminal", message: "Unknown" })).toBe(false);
 });
 
 

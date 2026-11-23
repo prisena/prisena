@@ -1,5 +1,9 @@
 # ADR-0298: Read remote sources through a Host storage access layer
 
+> **HDFS refusal supplement, 2026-11-23:** [ADR-0300](0300-preserve-hdfs-file-layout-refusals-in-storage-browser.md)
+> supplements item 7 for two v2 Browser entry kinds and terminal Open refusal
+> codes.
+
 - **Date:** 2026-11-19
 - **Status:** Direction accepted by the owner; the details become accepted
   when this record merges. Decisions only: no layer, channel or remote

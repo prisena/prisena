@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Define Browser v2 evidence and terminal Open refusals for the two unsupported
+  HDFS file layouts.
+
 - Import Hadoop client XML into an editable new HDFS Connection draft.
 
 - Verify hostname-based reads on stock HDFS after a retained DataNode stops.

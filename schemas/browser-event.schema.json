@@ -313,12 +313,21 @@
         "directory",
         "prefix",
         "symlink",
-        "unsupported"
+        "unsupported",
+        "hdfsErasureCoded",
+        "hdfsEncryptionZone"
       ],
       "type": "string"
     },
     "BrowserErrorCode": {
       "oneOf": [
+        {
+          "enum": [
+            "hdfsErasureCoded",
+            "hdfsEncryptionZone"
+          ],
+          "type": "string"
+        },
         {
           "description": "New credential acquisition is unavailable/locked; await availability.",
           "enum": [
