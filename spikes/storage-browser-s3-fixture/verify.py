@@ -6,6 +6,8 @@ with a plain HTTP client. Writes one JSON record and exits 1 on any failure.
 """
 
 import argparse
+from collections import deque
+from contextlib import closing
 import datetime
 import email.utils
 import http.client
@@ -60,23 +62,46 @@ class Fixture:
         self.port = port
         self.control_port = control_port
         self.stall_port = stall_port
-        self.log_path = log_path
+        self.log_path = log_path.resolve()
         self.process = subprocess.Popen(
             [sys.executable, "-I", str(FIXTURE), "serve", "--port", str(port), "--control-port",
-             str(control_port), "--stall-port", str(stall_port), "--log", str(log_path), "--wp3-delay", "2"],
+             str(control_port), "--stall-port", str(stall_port), "--log", str(self.log_path), "--wp3-delay", "2"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        self.stderr = []
-        threading.Thread(target=self._drain, daemon=True).start()
+        self.stderr = deque(maxlen=20)
+        self.reader = threading.Thread(target=self._drain, daemon=True)
+        try:
+            self.reader.start()
+            self._await_ready()
+        except BaseException:
+            self.close()
+            raise
+
+    def _await_ready(self):
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise SystemExit(f"fixture exited during startup (exit {self.process.returncode})")
             try:
-                self.control("GET", "/state")
-                return
-            except OSError:
+                state = self.control("GET", "/state", timeout=0.5, limit=16_384)
+            except (OSError, http.client.HTTPException):
                 time.sleep(0.1)
-        self.process.kill()
-        self.process.wait(5)
-        raise SystemExit("fixture did not start: " + "".join(self.stderr[-20:]))
+                continue
+            except (AssertionError, ValueError):
+                raise SystemExit("control port did not return a fixture readiness record") from None
+            if (not isinstance(state, dict) or state.get("log") != str(self.log_path)
+                    or state.get("port") != self.port or state.get("stallPort") != (self.stall_port or None)
+                    or self.process.poll() is not None):
+                raise SystemExit("control port did not identify this fixture run")
+            return
+        raise SystemExit("fixture did not start: " + "".join(self.stderr))
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait(10)
+        if self.reader.ident is not None:
+            self.reader.join()
+        self.process.stderr.close()
 
     def raw_control(self, method, path, body=None, headers=None):
         connection = http.client.HTTPConnection(HOST, self.control_port, timeout=30)
@@ -90,13 +115,15 @@ class Fixture:
         for line in self.process.stderr:
             self.stderr.append(line)
 
-    def control(self, method, path, payload=None):
-        connection = http.client.HTTPConnection(HOST, self.control_port, timeout=30)
+    def control(self, method, path, payload=None, *, timeout=30, limit=None):
         body = None if payload is None else json.dumps(payload)
-        connection.request(method, path, body=body, headers={"Content-Type": "application/json"})
-        response = connection.getresponse()
-        data = json.loads(response.read())
-        connection.close()
+        with closing(http.client.HTTPConnection(HOST, self.control_port, timeout=timeout)) as connection:
+            connection.request(method, path, body=body, headers={"Content-Type": "application/json"})
+            response = connection.getresponse()
+            raw = response.read() if limit is None else response.read(limit + 1)
+        if limit is not None and len(raw) > limit:
+            raise ValueError("control response exceeds its bound")
+        data = json.loads(raw)
         if response.status != 200:
             raise AssertionError(f"control {path}: {response.status} {data}")
         return data
@@ -148,10 +175,11 @@ def run(args):
         return checks(args, fx, work / "requests.jsonl")
     finally:
         # Whatever happened, no fixture keeps listening and no scratch stays.
-        if fx is not None and fx.process.poll() is None:
-            fx.process.kill()
-            fx.process.wait(10)
-        shutil.rmtree(work, ignore_errors=True)
+        try:
+            if fx is not None:
+                fx.close()
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 def checks(args, fx, log_path):
@@ -188,14 +216,13 @@ def checks(args, fx, log_path):
             assert token
 
     def bind():
-        out = subprocess.run(["lsof", "-nP", f"-iTCP:{fx.port}", "-sTCP:LISTEN"], capture_output=True,
-                             text=True).stdout
-        for port in (fx.control_port, fx.stall_port):
-            out += subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True,
-                                  text=True).stdout
         for port in (fx.port, fx.control_port, fx.stall_port):
+            out = subprocess.run(
+                ["lsof", "-anP", "-p", str(fx.process.pid), f"-iTCP:{port}", "-sTCP:LISTEN"],
+                capture_output=True, text=True, check=True,
+            ).stdout
             assert f"127.0.0.1:{port} (LISTEN)" in out and f"*:{port}" not in out, out
-        return "S3, control and stall ports listen on 127.0.0.1 only"
+        return "the fixture process owns all three loopback listeners"
 
     def list_buckets():
         status, _, body, _ = fx.get("/")
@@ -581,14 +608,18 @@ def checks(args, fx, log_path):
         stopped = True
     except subprocess.TimeoutExpired:
         fx.process.kill()
+        fx.process.wait(10)
         stopped = False
-    try:
-        socket.create_connection((HOST, fx.port), timeout=1).close()
-        closed = False
-    except OSError:
-        closed = True
+    closed_ports = []
+    for port in (fx.port, fx.control_port, fx.stall_port):
+        try:
+            with socket.create_connection((HOST, port), timeout=1):
+                pass
+        except OSError:
+            closed_ports.append(port)
+    closed = len(closed_ports) == 3
     results.append({"check": "shutdown", "ok": stopped and closed, "seconds": 0,
-                    "detail": f"SIGINT stopped the server: {stopped}; port closed afterwards: {closed}"})
+                    "detail": f"SIGINT stopped the server: {stopped}; closed ports: {closed_ports}"})
     print(f"{'PASS' if stopped and closed else 'FAIL'} shutdown", flush=True)
     lines = log_path.read_text().splitlines()
     record = {

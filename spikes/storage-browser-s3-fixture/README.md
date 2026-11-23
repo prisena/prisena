@@ -6,10 +6,12 @@ demand. Its original scope includes WP3, WP7 steps 4, 5 and 7, and WP9 in
 It extends the slow server of the
 [#912 WP3 comment](https://github.com/prisena/prisena/issues/912#issuecomment-6497124428).
 Python standard library only; it is not part of the application, its
-workspace or its dependency policy. The server and test programs were
+workspace or its dependency policy. The server and object-read tests were
 restored from
 [`71f2d41a1`](https://github.com/prisena/prisena/tree/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-s3-fixture)
-for the [S3 restart](https://github.com/prisena/prisena/issues/1095).
+for the [S3 restart](https://github.com/prisena/prisena/issues/1095). The
+restored verifier checks the child process and this run's scratch log
+before sending control changes.
 
 It listens on `127.0.0.1` only, never checks a signature and never records a
 header value: the request log keeps only whether a request was signed or
@@ -195,6 +197,9 @@ control call succeeding despite a controlled unusable loopback proxy. This is
 fixture behavior evidence; application/native Open remains separate.
 
 
+`python3 -I -B test_verifier_ownership.py` checks startup refusals and child
+reaping when another run answers on the chosen control port.
+
 `python3 -I verify.py [--out FILE]` starts its own fixture on ports
 19184–19186 and checks the listing/control/failure behaviors with a plain HTTP client: loopback
 binding of all three ports, ListBuckets, HeadBucket, the encoding echo,
@@ -212,13 +217,15 @@ fixture and removes its scratch directory, even when a check fails.
 
 The [recorded pre-oracle run](https://github.com/prisena/prisena/blob/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-s3-fixture/results/20261101-verify-macos-arm64.json)
 passed 31 checks on macOS 27.0.1 arm64 with Python 3.12.10. The verifier
-reported cleanup of its process, listeners and scratch directory. Those
+reported cleanup of its process, S3 listener and scratch directory. Those
 results qualify the fixture's protocol behavior to a standard client.
 
-On 2026-11-23 the restored fixture passed eight object-read tests and all
-31 protocol checks on macOS 27.0.1 arm64 with Python 3.12.10. The verifier
-used ports 19384–19386 and closed all three listeners. The tracked Parquet
-oracle is 346,300 bytes with SHA-256
+On 2026-11-23 the restored fixture passed eight object-read tests, three
+verifier startup tests and all 31 protocol checks on macOS 27.0.1 arm64
+with Python 3.12.10. The verifier used ports 19384–19386 and closed all
+three listeners. A second verifier targeting the same ports as an owned
+sibling fixture refused that responder and preserved the sibling's state.
+The tracked Parquet oracle is 346,300 bytes with SHA-256
 `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
 [#1233](https://github.com/prisena/prisena/issues/1233)
 
