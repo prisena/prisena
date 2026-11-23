@@ -177,11 +177,10 @@ fn finish_range_open(
 }
 
 #[cfg(target_os = "macos")]
-#[test]
-#[ignore = "uses the stock HA fixture and the exact built confined Parquet Worker"]
-fn stock_ha_parquet_matches_local_through_a_confined_worker() {
-    use prisena_core::hdfs_checks::{HdfsAuthenticationMethod, HdfsLinkProtection};
-
+fn stock_ha_range_selection() -> (
+    Vec<std::net::SocketAddr>,
+    impl Fn(&str) -> RemoteRangeSelection,
+) {
     let endpoints = std::env::var("PRISENA_TEST_HA_NAME_NODES").unwrap();
     let nodes: Vec<std::net::SocketAddr> = endpoints
         .split(',')
@@ -205,13 +204,9 @@ fn stock_ha_parquet_matches_local_through_a_confined_worker() {
         "nameNodes": name_nodes, "minimumProtection":"followCluster", "dataNodeAddressMode":"hostname",
         "dataNodeAllowlist":data_nodes,
     })).unwrap();
-    let hosted = HostedPlugin::spawn("parquet");
-    let (local, local_open) = hosted
-        .open_file("parquet.open.v1", &demo_fixture(), b"{}")
-        .unwrap();
-    let (remote, remote_open) = open_range(
-        &hosted,
-        "stock-ha-open",
+    let first = nodes[0];
+    let select = move |path: &str| {
+        let settings = settings.clone();
         RemoteRangeSelection {
             session_key: StorageSessionKey {
                 connection_id: "stock-ha".into(),
@@ -223,12 +218,31 @@ fn stock_ha_parquet_matches_local_through_a_confined_worker() {
                 let backend = HdfsBackend::new(settings.config())?;
                 storage.session(key.clone(), || backend)
             }),
-            locator: RemoteLocator::relative("browse/oracle.parquet".into()).unwrap(),
+            locator: RemoteLocator::relative(path.strip_prefix('/').unwrap().into()).unwrap(),
             picked_file: None,
             protocol: "hdfs".into(),
-            source_name: "oracle.parquet".into(),
-            source_path: format!("hdfs://{}/browse/oracle.parquet", nodes[0]),
-        },
+            source_name: path.rsplit('/').next().unwrap().into(),
+            source_path: format!("hdfs://{first}{path}"),
+        }
+    };
+    (nodes, select)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "uses the stock HA fixture and the exact built confined Parquet Worker"]
+fn stock_ha_parquet_matches_local_through_a_confined_worker() {
+    use prisena_core::hdfs_checks::{HdfsAuthenticationMethod, HdfsLinkProtection};
+
+    let (nodes, select) = stock_ha_range_selection();
+    let hosted = HostedPlugin::spawn("parquet");
+    let (local, local_open) = hosted
+        .open_file("parquet.open.v1", &demo_fixture(), b"{}")
+        .unwrap();
+    let (remote, remote_open) = open_range(
+        &hosted,
+        "stock-ha-open",
+        select("/browse/oracle.parquet"),
         b"{}",
     );
     let HostSessionSourceAccess::HdfsRange { protection } = remote.source_access else {
@@ -245,6 +259,100 @@ fn stock_ha_parquet_matches_local_through_a_confined_worker() {
     assert_paired_reads(&hosted, &local, &remote.session_handle);
     hosted.release_file(&remote.session_handle).unwrap();
     hosted.release_file(&local).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "uses the real Hadoop HA erasure coding and encryption zone fixtures"]
+fn stock_ha_refuses_both_unsupported_layouts_on_open_and_live_read() {
+    let (_, select) = stock_ha_range_selection();
+    let hosted = HostedPlugin::spawn("parquet");
+    let cases = [
+        (
+            "erasure-coded",
+            "/browse/erasure-coded/oracle.parquet",
+            "/browse/live-erasure-coded.parquet",
+        ),
+        (
+            "encryption-zone",
+            "/browse/encryption-zone/oracle.parquet",
+            "/browse/live-encryption-zone/oracle.parquet",
+        ),
+    ];
+    let row_groups = br#"{"offset":0,"limit":2}"#;
+    let preview = json!({"request":{"scope":{"kind":"file"}},"offset":0,"limit":5});
+    let mut live = Vec::new();
+    for (subject, unavailable, original) in cases {
+        let request = format!("stock-unavailable-{subject}");
+        hosted
+            .workbench
+            .accept_remote_range_source("parquet.open.v1", &request, select(unavailable))
+            .unwrap();
+        let job = hosted
+            .workbench
+            .submit_job(
+                "parquet.open.v1",
+                &FormatJobTarget::Opening {
+                    open_request_id: request,
+                },
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                HostedWorker::policy(),
+            )
+            .unwrap();
+        assert_unsupported_layout(&hosted.wait_terminal(&job), subject);
+        let (attachment, _) = open_range(
+            &hosted,
+            &format!("stock-live-{subject}"),
+            select(original),
+            b"{}",
+        );
+        let handle = attachment.session_handle;
+        assert!(
+            !hosted
+                .preview(&handle, json!({"kind":"file"}), 0, 5)
+                .is_empty()
+        );
+        let retained = hosted.project("parquet.row-groups.v1", &handle, row_groups);
+        live.push((subject, handle, retained));
+    }
+    stock_fixture_control(&["replace-live-layouts"]);
+    for (subject, handle, retained) in live {
+        let detected = hosted
+            .live_read("parquet.preview.v1", &handle, preview.clone())
+            .unwrap_err();
+        assert_unsupported_layout(&detected, subject);
+        let fenced = hosted
+            .workbench
+            .submit_job(
+                "parquet.preview.v1",
+                &FormatJobTarget::Session {
+                    session_handle: handle.clone(),
+                },
+                PrivateFormatPayload::new(serde_json::to_vec(&preview).unwrap()).unwrap(),
+                HostedWorker::policy(),
+            )
+            .unwrap_err();
+        let failure = fenced.operation_failure.unwrap();
+        assert_eq!(failure.code, "unsupportedSource");
+        assert_eq!(failure.subject, subject);
+        assert_eq!(
+            hosted.project("parquet.row-groups.v1", &handle, row_groups),
+            retained
+        );
+        hosted.release_file(&handle).unwrap();
+        println!(
+            "Stock {subject} refused both Open and live Preview while preserving retained evidence"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn assert_unsupported_layout(snapshot: &JobSnapshot, subject: &str) {
+    assert_eq!(state(snapshot), JobState::Failed);
+    assert!(snapshot.result.is_none());
+    let failure = snapshot.failure.as_ref().unwrap();
+    assert_eq!(failure.code.as_deref(), Some("unsupportedSource"));
+    assert_eq!(failure.subject.as_deref(), Some(subject));
 }
 
 #[test]
@@ -368,6 +476,10 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
 }
 
 fn mutate_stock_fixture(profile: &str, action: &str) {
+    stock_fixture_control(&["mutate", action, "--profile", profile]);
+}
+
+fn stock_fixture_control(command: &[&str]) {
     let docker = std::env::var("PRISENA_HDFS_FIXTURE_DOCKER").unwrap_or_else(|_| "docker".into());
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -378,26 +490,14 @@ fn mutate_stock_fixture(profile: &str, action: &str) {
     let run_id =
         std::env::var("PRISENA_HDFS_FIXTURE_RUN_ID").expect("set the owned fixture run ID");
     let status = std::process::Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            script,
-            "--docker",
-            &docker,
-            "mutate",
-            action,
-            "--profile",
-            profile,
-            "--container-id",
-            &container,
-            "--run-id",
-            &run_id,
-        ])
+        .args(["-I", "-B", script, "--docker", &docker])
+        .args(command)
+        .args(["--container-id", &container, "--run-id", &run_id])
         .status()
         .unwrap();
     assert!(
         status.success(),
-        "stock HDFS fixture mutation {action} failed"
+        "stock HDFS fixture control {command:?} failed"
     );
 }
 

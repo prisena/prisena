@@ -333,8 +333,8 @@ The following are not current product capabilities or accepted guarantees:
   Stock multi-DataNode verification stops the first replica after retaining
   the block plan and before sending the first DataNode request. Paired native
   HA acceptance follows.
-  Erasure-coded files,
-  encryption-zone files, symlinks and under-construction files are refused.
+  Explorer labels erasure-coded files and encryption-zone files separately.
+  File reads refuse those layouts, symlinks and under-construction files.
   ViewFS, WebHDFS and writes are outside the HDFS scope.
   [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)
 

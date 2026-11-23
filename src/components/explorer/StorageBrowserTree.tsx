@@ -780,6 +780,9 @@ function StorageBrowserEntryRow({
         <WorkbenchIcon name={entryIcon(entry)} />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name.display}</span>
+          {(entry.kind === "hdfsErasureCoded" || entry.kind === "hdfsEncryptionZone") && (
+            <span className="storage-browser-layout-caption" aria-hidden="true">{t(KIND_MESSAGES[entry.kind])}</span>
+          )}
           {row.layoutHint && <LayoutHintMark hint={row.layoutHint} description={layoutDescription} />}
           {row.layoutHint && <span className="storage-browser-layout-caption" title={layoutDescription} aria-hidden="true">
             {layoutDescription}
@@ -858,8 +861,8 @@ const KIND_MESSAGES: Record<BrowserEntry["kind"], MessageKey> = {
   symlink: "storageBrowser.kind.symlink",
   unknown: "storageBrowser.kind.unknown",
   unsupported: "storageBrowser.kind.unsupported",
-  hdfsErasureCoded: "storageBrowser.kind.unsupported",
-  hdfsEncryptionZone: "storageBrowser.kind.unsupported",
+  hdfsErasureCoded: "storageBrowser.kind.hdfsErasureCoded",
+  hdfsEncryptionZone: "storageBrowser.kind.hdfsEncryptionZone",
 };
 
 /** The row's kind and whatever metadata native observed; nothing is invented for an absent field. */

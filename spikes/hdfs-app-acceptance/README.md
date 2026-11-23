@@ -223,3 +223,23 @@ stock DataNode client-read counters on container loopback to record which live
 peer served the range. The managed run verifies Explorer, Open, Preview,
 Page detail and bytes, and SQL against the same oracle on both sides of the loss.
 [Stock Hadoop counters](https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/metrics/DataNodeMetrics.java) · [#1218](https://github.com/prisena/prisena/issues/1218)
+
+### Refuse erasure-coded and encryption-zone files
+
+Build the same confined Parquet Worker, then run
+`python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile ha --prisena-ha-layouts`.
+The owned Hadoop 3.5.0 fixture uses the stock XOR-2-1-1024k policy and a local
+Java keystore to create one file of each layout. Hadoop reads each copy and
+checks it against the tracked Parquet digest. Core verifies both Explorer
+labels and the corresponding Open selection refusals.
+
+In the paired Host and Worker test, the Host refuses both initial Open
+attempts during file admission. The test opens two ordinary copies of
+the oracle. The controller then replaces
+those copies at the same paths with a striped file and a file in a newly
+created encryption zone. Each original Session refuses live Preview with its
+specific reason and preserves its retained Row Group projection. Final
+stock verification checks the layout and digest of two known files of each
+kind and reports how many samples it verified.
+[Hadoop erasure coding](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/HDFSErasureCoding.html) ·
+[Hadoop transparent encryption](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/TransparentEncryption.html)

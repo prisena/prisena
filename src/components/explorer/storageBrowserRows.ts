@@ -254,6 +254,8 @@ export function browserOpenFailureKey(code: string): MessageKey {
     case "resourceLimit":
     case "storageBrowserCapacityUnavailable": return "storageBrowser.openCapacity";
     case "storageBrowserRevoked": return "storageBrowser.openRevoked";
+    case "storageBrowserErasureCoded": return "failure.shared.hdfsErasureCoded";
+    case "storageBrowserEncryptionZone": return "failure.shared.hdfsEncryptionZone";
     case "storageBrowserOpenUnavailable": return "storageBrowser.openUnavailable";
     default: return "storageBrowser.openFailed";
   }
@@ -1072,8 +1074,8 @@ const ISSUE_MESSAGES: Record<BrowserErrorCode, MessageKey> = {
   protocol: "storageBrowser.issue.protocol",
   limit: "storageBrowser.issue.limit",
   unsupportedPath: "storageBrowser.issue.unsupportedPath",
-  hdfsErasureCoded: "storageBrowser.issue.unsupportedPath",
-  hdfsEncryptionZone: "storageBrowser.issue.unsupportedPath",
+  hdfsErasureCoded: "failure.shared.hdfsErasureCoded",
+  hdfsEncryptionZone: "failure.shared.hdfsEncryptionZone",
   notFound: "storageBrowser.issue.notFound",
   cancelled: "storageBrowser.issue.cancelled",
   continuationInvalid: "storageBrowser.issue.continuationInvalid",

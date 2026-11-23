@@ -2473,6 +2473,8 @@ export const en = {
   "storageBrowser.kind.symlink": "Symbolic link",
   "storageBrowser.kind.unknown": "Item",
   "storageBrowser.kind.unsupported": "Unsupported item",
+  "storageBrowser.kind.hdfsErasureCoded": "Erasure-coded file",
+  "storageBrowser.kind.hdfsEncryptionZone": "Encryption-zone file",
   "storageBrowser.modified": "Modified {time}",
   "storageBrowser.loading": "Loading…",
   "storageBrowser.listing": "Listing…",

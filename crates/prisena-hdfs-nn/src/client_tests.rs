@@ -458,7 +458,11 @@ fn distinguishes_each_unavailable_file_family_and_preserves_empty_closed_files()
     ));
     let operation = operation(Cancellation::default());
     let origin = || ObservationOrigin::new(&configuration, &operation);
-    let directory = response_body(&status("", 1, 0, 0, None));
+    let directory = response_body(&status("", 1, 0, 2, None));
+    assert_eq!(
+        metadata::file_info(&directory).unwrap().kind,
+        EntryKind::Directory
+    );
     assert!(matches!(
         metadata::located_file(&directory, origin(), true),
         Err(Failure::NotFile)

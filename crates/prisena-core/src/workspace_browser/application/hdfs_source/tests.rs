@@ -794,9 +794,7 @@ fn path_edits_replace_root_identity_even_when_the_path_returns() {
     );
 }
 
-#[tokio::test]
-#[ignore = "run against the pinned stock HA Hadoop fixture before and after a replica stops"]
-async fn stock_ha_explorer_finds_the_replicated_oracle() {
+fn stock_ha_mount() -> (HdfsWorkspaceMount, Vec<std::net::SocketAddr>) {
     let endpoints = std::env::var("PRISENA_TEST_HA_NAME_NODES").unwrap();
     let nodes: Vec<std::net::SocketAddr> = endpoints
         .split(',')
@@ -843,7 +841,13 @@ async fn stock_ha_explorer_finds_the_replicated_oracle() {
         )
         .unwrap(),
     );
+    (mounted, nodes)
+}
 
+#[tokio::test]
+#[ignore = "run against the pinned stock HA Hadoop fixture before and after a replica stops"]
+async fn stock_ha_explorer_finds_the_replicated_oracle() {
+    let (mounted, nodes) = stock_ha_mount();
     let mut fixture = BrowserFixture::open(mounted.clone()).await;
     let checked = mounted
         .connection
@@ -881,6 +885,65 @@ async fn stock_ha_explorer_finds_the_replicated_oracle() {
         ["nested"]
     );
     fixture.release(child);
+    fixture.release(root);
+    fixture.browser.close();
+}
+
+#[tokio::test]
+#[ignore = "uses the real Hadoop HA erasure coding and encryption zone fixtures"]
+async fn stock_ha_explorer_preserves_unreadable_layout_evidence() {
+    let (mounted, _) = stock_ha_mount();
+    let mut fixture = BrowserFixture::open(mounted).await;
+    let mut root = fixture.observe(json!({"kind":"root"}));
+    completed(fixture.settle(&mut root).await);
+    let samples = [
+        (
+            "erasure-coded",
+            BrowserEntryKind::HdfsErasureCoded,
+            "storageBrowserErasureCoded",
+        ),
+        (
+            "encryption-zone",
+            BrowserEntryKind::HdfsEncryptionZone,
+            "storageBrowserEncryptionZone",
+        ),
+    ];
+    for (name, kind, reason) in samples {
+        let directory = root
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        assert_eq!(directory.kind, BrowserEntryKind::Directory);
+        assert!(directory.directory_binding_epoch.is_some());
+        let mut child = fixture.observe(root.child(name));
+        completed(fixture.settle(&mut child).await);
+        let entry = child
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "oracle.parquet")
+            .unwrap();
+        assert_eq!(entry.kind, kind);
+        assert_eq!(
+            entry.size,
+            Some(include_bytes!("../../../../../../test-data/prisena-demo.parquet").len() as u64)
+        );
+        assert!(entry.modified.is_some());
+        let selection = BrowserOpenSelection::CurrentNameBinding {
+            view: child.view.clone(),
+            display_id: entry.display_id.clone(),
+        };
+        let refusal = fixture
+            .browser
+            .prepare_open(&fixture.document, &selection)
+            .err()
+            .unwrap();
+        assert_eq!(open_refusal_code(&refusal), reason);
+        println!(
+            "Explorer kept {name}/oracle.parquet with {kind:?}; Open selection returned {reason}"
+        );
+        fixture.release(child);
+    }
     fixture.release(root);
     fixture.browser.close();
 }

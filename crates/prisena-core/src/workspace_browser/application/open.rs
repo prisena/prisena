@@ -194,13 +194,13 @@ fn open_error(_: BrowserCommandRefusal) -> SelectedHostError {
 /// Bounded command error codes, never provider diagnostics.
 pub fn open_refusal_code(refusal: &BrowserCommandRefusal) -> &'static str {
     match refusal {
-        BrowserCommandRefusal::Unavailable { issue } if issue.code == BrowserErrorCode::Limit => {
-            "storageBrowserCapacityUnavailable"
-        }
-        BrowserCommandRefusal::Unavailable { issue } if issue.code == BrowserErrorCode::Revoked => {
-            "storageBrowserRevoked"
-        }
-        BrowserCommandRefusal::Unavailable { .. } => "storageBrowserOpenUnavailable",
+        BrowserCommandRefusal::Unavailable { issue } => match issue.code {
+            BrowserErrorCode::Limit => "storageBrowserCapacityUnavailable",
+            BrowserErrorCode::Revoked => "storageBrowserRevoked",
+            BrowserErrorCode::HdfsErasureCoded => "storageBrowserErasureCoded",
+            BrowserErrorCode::HdfsEncryptionZone => "storageBrowserEncryptionZone",
+            _ => "storageBrowserOpenUnavailable",
+        },
         _ => "storageBrowserEntryChanged",
     }
 }

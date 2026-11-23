@@ -12,7 +12,7 @@ export function failureHeadline(failure: WorkbenchFailure, t: ReturnType<typeof 
   const workerGroupId = failure.worker?.workerGroupId;
   const producer = workerGroupId === undefined ? undefined
     : SELECTED_PLUGIN_MANIFESTS.find((manifest) => manifest.providerId === workerGroupId)?.id;
-  const key = failureMessageKey(code, producer ?? pluginId);
+  const key = failureMessageKey(code, producer ?? pluginId, failure.subject);
   return key === undefined ? failure.message : t(key);
 }
 

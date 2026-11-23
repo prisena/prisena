@@ -573,6 +573,20 @@ fn hdfs_facts(entry: &prisena_hdfs_nn::Entry) -> HdfsEntryFacts {
         file_id: entry.file_id,
         length: entry.length,
         modified_ms: entry.modified_ms,
+        unsupported_source: match entry.kind {
+            prisena_hdfs_nn::EntryKind::Unsupported(family) => Some(unsupported_source(family)),
+            _ => None,
+        },
+    }
+}
+
+fn unsupported_source(family: prisena_hdfs_nn::UnsupportedSource) -> UnsupportedSource {
+    use prisena_hdfs_nn::UnsupportedSource as HdfsUnsupported;
+    match family {
+        HdfsUnsupported::ErasureCoded => UnsupportedSource::ErasureCoded,
+        HdfsUnsupported::EncryptionZone => UnsupportedSource::EncryptionZone,
+        HdfsUnsupported::Symlink => UnsupportedSource::Symlink,
+        HdfsUnsupported::UnderConstruction => UnsupportedSource::UnderConstruction,
     }
 }
 
@@ -804,7 +818,7 @@ fn protocol_failure(error: StorageFailure) -> Failure {
 }
 
 fn storage_failure(error: Failure) -> StorageFailure {
-    use prisena_hdfs_nn::{LimitReason, UnsupportedSource as HdfsUnsupported};
+    use prisena_hdfs_nn::LimitReason;
     match error {
         Failure::Canceled => StorageFailure::Canceled,
         Failure::Deadline => StorageFailure::Deadline,
@@ -829,12 +843,9 @@ fn storage_failure(error: Failure) -> StorageFailure {
         Failure::NotFound => StorageFailure::NotFound,
         Failure::NotDirectory => StorageFailure::NotDirectory,
         Failure::NotFile => StorageFailure::NotFile,
-        Failure::UnsupportedSource(family) => StorageFailure::UnsupportedSource(match family {
-            HdfsUnsupported::ErasureCoded => UnsupportedSource::ErasureCoded,
-            HdfsUnsupported::EncryptionZone => UnsupportedSource::EncryptionZone,
-            HdfsUnsupported::Symlink => UnsupportedSource::Symlink,
-            HdfsUnsupported::UnderConstruction => UnsupportedSource::UnderConstruction,
-        }),
+        Failure::UnsupportedSource(family) => {
+            StorageFailure::UnsupportedSource(unsupported_source(family))
+        }
         Failure::ProtectionInsufficient => StorageFailure::ProtectionInsufficient(None),
         Failure::KerberosProtectionInsufficient(protection) => {
             StorageFailure::ProtectionInsufficient(Some(kerberos_protection(protection, None)))
