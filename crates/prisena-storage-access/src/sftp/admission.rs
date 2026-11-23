@@ -2,7 +2,11 @@
 
 use std::future::Future;
 
+use tokio::time::{Instant, timeout_at};
+
 use crate::{IoContext, OperationUsage, StorageFailure};
+
+use super::socket::SocketControl;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SftpBrowseStep {
@@ -11,7 +15,6 @@ pub enum SftpBrowseStep {
     ReadDirectory,
     CloseDirectory,
     SendEof,
-    CloseChannel,
     JoinConnection,
 }
 
@@ -97,4 +100,23 @@ pub(super) async fn observe<T>(
     let result = work.await;
     active.settle(result.as_ref().map(|_| ()).map_err(Clone::clone))?;
     result
+}
+
+pub(super) async fn observe_cleanup<T>(
+    io: &IoContext,
+    control: &SocketControl,
+    step: SftpBrowseStep,
+    wire_ceiling: u64,
+    deadline: Instant,
+    work: impl Future<Output = Result<T, StorageFailure>>,
+) -> Result<T, StorageFailure> {
+    control.pause_for_cleanup();
+    let deadline = deadline.min(io.deadline().into());
+    observe(io, step, wire_ceiling, async {
+        let _window = control.cleanup_window(wire_ceiling, deadline)?;
+        timeout_at(deadline, work)
+            .await
+            .map_err(|_| StorageFailure::Deadline)?
+    })
+    .await
 }

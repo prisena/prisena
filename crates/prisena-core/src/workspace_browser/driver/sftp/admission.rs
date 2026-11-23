@@ -72,9 +72,7 @@ impl SftpBrowseAdmission for BrowseAdmission {
     ) -> Result<Box<dyn SftpBrowseTicket>, StorageFailure> {
         let cleanup = match step {
             SftpBrowseStep::CloseDirectory => Some(CleanupAction::CloseOwnedHandle),
-            SftpBrowseStep::SendEof | SftpBrowseStep::CloseChannel => {
-                Some(CleanupAction::CloseOwnedChannel)
-            }
+            SftpBrowseStep::SendEof => Some(CleanupAction::CloseOwnedChannel),
             SftpBrowseStep::JoinConnection => Some(CleanupAction::JoinOwnedTask),
             _ => None,
         };
@@ -165,7 +163,7 @@ impl SftpBrowseTicket for AdmittedStep {
             Ticket::Request(ticket) => {
                 let outcome = RequestOutcome {
                     completed_at: admission.authority.clock().now(),
-                    result: result.map_err(sftp_failure),
+                    result: result.clone().map_err(sftp_failure),
                     cost,
                 };
                 match admission.authority.complete_request(ticket, outcome) {
@@ -175,6 +173,13 @@ impl SftpBrowseTicket for AdmittedStep {
                         }
                     }
                     CompletionDecision::Refused(refused) => {
+                        if let Err(original) = result
+                            && sftp_failure(original.clone()) == refused.failure
+                        {
+                            // A canceled inner future may belong to a typed
+                            // transport timeout that is mapped by its caller.
+                            return Err(original);
+                        }
                         return Err(admission.refused(refused.failure));
                     }
                     CompletionDecision::InvalidTicket(_) => {
@@ -185,9 +190,7 @@ impl SftpBrowseTicket for AdmittedStep {
             Ticket::Cleanup(ticket) => {
                 cost.cleanup_calls = match self.step {
                     SftpBrowseStep::CloseDirectory => u64::from(usage.physical_attempts != 0),
-                    SftpBrowseStep::SendEof | SftpBrowseStep::CloseChannel => {
-                        ticket.allowance.calls
-                    }
+                    SftpBrowseStep::SendEof => ticket.allowance.calls,
                     _ => 0,
                 };
                 cost.cleanup_bytes = usage.wire_bytes;

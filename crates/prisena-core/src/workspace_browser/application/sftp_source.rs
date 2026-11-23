@@ -188,6 +188,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
+    use tokio::io::AsyncReadExt;
     use tokio::sync::mpsc;
 
     use super::super::tests::{observe, outcome, service};
@@ -385,23 +386,100 @@ mod tests {
                 .find(|mount| mount.root.sftp().unwrap().absolute_path() == "/data/d100k")
                 .unwrap()
                 .mount_id;
-            SftpWorkspaceMount::select(settings.snapshot(), id, source).unwrap()
+            SftpWorkspaceMount::select(settings.snapshot(), id, Arc::clone(&source)).unwrap()
         };
-        let (browser, _, _, retained) = observe_fixture(workbench, large, storage, |_, status| {
-            let coverage = &status.coverage;
-            (coverage.observed_entries > 500
-                && matches!(
-                    coverage.traversal,
-                    BrowserTraversal::Partial {
-                        reason: BrowserLimitReason::Requests,
-                        ..
-                    }
-                ))
-            .then_some(coverage.observed_entries)
-        })
+        let (browser, _, _, retained) = observe_fixture(
+            Arc::clone(&workbench),
+            large,
+            Arc::clone(&storage),
+            |_, status| {
+                let coverage = &status.coverage;
+                (coverage.observed_entries > 500
+                    && matches!(
+                        coverage.traversal,
+                        BrowserTraversal::Partial {
+                            reason: BrowserLimitReason::Requests,
+                            ..
+                        }
+                    ))
+                .then_some(coverage.observed_entries)
+            },
+        )
         .await;
         assert!(retained > 500);
         browser.close();
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = [0u8; 256];
+            assert!(socket.read(&mut buffer).await.unwrap() > 0);
+            while socket.read(&mut buffer).await.unwrap() > 0 {}
+        });
+        let held = {
+            let mut settings = settings.lock().unwrap();
+            let saved = prepare_sftp_credential_mutation(
+                &settings,
+                ConnectionMutationRequest {
+                    expected_document_revision: settings.snapshot().document_revision(),
+                    mutation: ConnectionMutation::CreateSftpConnection {
+                        display_name: "Held SSH identification".into(),
+                        config: SftpConnectionSettingsV1::new(
+                            "127.0.0.1",
+                            port,
+                            "browse",
+                            SftpAuthenticationMethodV1::Password,
+                        )
+                        .unwrap(),
+                    },
+                },
+            )
+            .unwrap()
+            .commit(&mut settings)
+            .unwrap();
+            let mount = apply_connection_mutation(
+                &mut settings,
+                ConnectionMutationRequest {
+                    expected_document_revision: saved.registry.document_revision,
+                    mutation: ConnectionMutation::CreateSftpMountedRoot {
+                        connection_id: saved.connection_id,
+                        display_name: "Held fixture".into(),
+                        root: SftpMountedRootSettingsV1::new("/").unwrap(),
+                    },
+                },
+            )
+            .unwrap();
+            let id = &mount
+                .registry
+                .mounted_roots
+                .iter()
+                .find(|root| root.display_name == "Held fixture")
+                .unwrap()
+                .mount_id;
+            SftpWorkspaceMount::select(settings.snapshot(), id, source).unwrap()
+        };
+        let (browser, _, _, ()) = observe_fixture(workbench, held, storage, |_, status| {
+            matches!(
+                status.freshness.state,
+                BrowserFreshnessState::Paused {
+                    issue: BrowserIssue {
+                        code: BrowserErrorCode::EndpointUnavailable,
+                        recovery: BrowserRecovery::BoundedBackoff,
+                        ..
+                    }
+                }
+            )
+            .then_some(())
+        })
+        .await;
+        browser.close();
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     async fn observe_fixture<T>(

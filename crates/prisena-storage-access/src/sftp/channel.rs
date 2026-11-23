@@ -1,11 +1,15 @@
 //! Serial browsing requests on one SFTP subsystem channel.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use russh::ChannelMsg;
+use tokio::time::Instant;
 
 use crate::{IoContext, LimitAxis, StorageFailure};
 
 use super::SftpBrowseStep;
-use super::admission::observe;
+use super::admission::{observe, observe_cleanup};
 use super::socket::CONTROL_BYTES;
 use super::transport::SftpConnection;
 use super::wire::{self, ProtocolLimits, Request};
@@ -93,7 +97,10 @@ impl BrowseChannel {
         } else {
             self.limits.max_packet
         };
-        observe(io, step, u64::from(max_reply) + 2 * CONTROL_BYTES, async {
+        let cleanup =
+            (step == SftpBrowseStep::CloseDirectory).then(|| Arc::clone(&self.connection.control));
+        let wire_ceiling = u64::from(max_reply) + 2 * CONTROL_BYTES;
+        let work = async {
             let id = self.next_id;
             self.next_id = id.checked_add(1).ok_or(StorageFailure::Protocol)?;
             let frame = Request::new(kind).u32(id).string(argument).finish();
@@ -109,8 +116,20 @@ impl BrowseChannel {
                 kind: reply.kind,
                 payload: reply.payload[4..].to_vec(),
             })
-        })
-        .await
+        };
+        if let Some(control) = cleanup {
+            observe_cleanup(
+                io,
+                &control,
+                step,
+                wire_ceiling,
+                Instant::now() + Duration::from_secs(2),
+                work,
+            )
+            .await
+        } else {
+            observe(io, step, wire_ceiling, work).await
+        }
     }
 
     async fn frame(&mut self, io: &IoContext) -> Result<Frame, StorageFailure> {

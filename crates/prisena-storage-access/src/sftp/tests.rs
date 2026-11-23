@@ -233,6 +233,72 @@ async fn stopped_operations_cannot_move_ready_socket_bytes_before_connection_cle
 }
 
 #[tokio::test]
+async fn ssh_cleanup_pauses_between_tickets_and_shares_the_byte_limit_in_both_directions() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let endpoint = listener.local_addr().unwrap();
+    let access = StorageAccess::new().unwrap();
+    let (session, _) = fixture_session(
+        &access,
+        "cleanup-wire",
+        endpoint.port(),
+        0,
+        None,
+        "fixture-only",
+    );
+    let scope = new_scope(&access, session);
+    let io = IoContext::new(
+        access.sessions.operation(scope).unwrap(),
+        CancellationToken::new(),
+        Arc::clone(&access.sign_ins),
+        None,
+    );
+    let (tcp, accepted) = tokio::join!(TcpStream::connect(endpoint), listener.accept());
+    let (mut peer, _) = accepted.unwrap();
+    let control = socket::SocketControl::new();
+    let mut stream = socket::BoundedSocket::new(tcp.unwrap(), &io, Arc::clone(&control)).unwrap();
+    peer.write_all(b"xy").await.unwrap();
+    control.pause_for_cleanup();
+    let short = Duration::from_millis(20);
+    assert!(timeout(short, stream.read_u8()).await.is_err());
+    assert!(
+        timeout(short, stream.write_all(b"between tickets"))
+            .await
+            .is_err()
+    );
+    assert_eq!(io.usage().wire_bytes, 0);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    {
+        let _ticket = control.cleanup_window(8, deadline).unwrap();
+        stream.write_all(b"ab").await.unwrap();
+        let mut bytes = [0u8; 2];
+        peer.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"ab");
+        assert_eq!(stream.read_u8().await.unwrap(), b'x');
+    }
+    assert!(timeout(short, stream.read_u8()).await.is_err());
+    assert!(
+        timeout(short, stream.write_all(b"still paused"))
+            .await
+            .is_err()
+    );
+    assert_eq!(io.usage().wire_bytes, 3);
+    {
+        let _ticket = control.cleanup_window(1, deadline).unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), b'y');
+        assert!(stream.write_all(b"outside allowance").await.is_err());
+    }
+    assert_eq!(io.usage().wire_bytes, 4);
+    assert_eq!(
+        control.failure(),
+        Some(StorageFailure::Limit(LimitAxis::WireBytes))
+    );
+    assert!(control.cancellation().is_cancelled());
+    drop(stream);
+    io.drain_tasks().await;
+    access.finish_operation(scope.operation);
+}
+
+#[tokio::test]
 async fn an_operation_created_before_lock_cannot_borrow_from_the_drained_session() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let access = StorageAccess::new().unwrap();

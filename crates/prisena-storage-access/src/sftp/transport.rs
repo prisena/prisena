@@ -17,7 +17,7 @@ use tokio_util::sync::DropGuard;
 
 use crate::{IoContext, StorageFailure, lock};
 
-use super::admission::observe;
+use super::admission::{observe, observe_cleanup};
 use super::credential::{SftpAuthentication, SftpSecret};
 use super::socket::{BoundedSocket, CONTROL_BYTES, SocketControl};
 use super::trust::{self, HostKeyDecision, HostKeyPin, ObservedHostKey};
@@ -239,33 +239,34 @@ impl SftpConnection {
     pub(super) async fn finish(mut self, io: &IoContext) -> Result<(), StorageFailure> {
         let deadline: Instant = io.deadline().into();
         let wait = (Instant::now() + Duration::from_secs(2)).min(deadline);
-        let closed = observe(io, SftpBrowseStep::SendEof, 2 * CONTROL_BYTES, async {
-            self.control.expect_reply(0);
-            if Instant::now() < wait
-                && matches!(timeout_at(wait, self.channel.eof()).await, Ok(Ok(())))
-            {
+        let eof = observe_cleanup(
+            io,
+            &self.control,
+            SftpBrowseStep::SendEof,
+            2 * CONTROL_BYTES,
+            wait,
+            async {
+                self.control.expect_reply(0);
+                self.channel.eof().await.map_err(|_| self.failure())?;
                 loop {
-                    match timeout_at(wait, self.channel.wait()).await {
-                        Ok(Some(ChannelMsg::Close) | None) => return Ok(true),
-                        Ok(Some(ChannelMsg::Data { .. })) => return Err(StorageFailure::Protocol),
-                        Ok(Some(_)) => {}
-                        Err(_) => break,
+                    match self.channel.wait().await {
+                        Some(ChannelMsg::Close) | None => return Ok(()),
+                        Some(ChannelMsg::Data { .. }) => return Err(StorageFailure::Protocol),
+                        Some(_) => {}
                     }
                 }
-            }
-            Ok(false)
-        })
-        .await?;
-        // R1: a client-first CLOSE's confirmation is invisible. Send it
-        // only after silence and retire the connection without waiting for it.
-        if !closed && Instant::now() < deadline {
-            observe(io, SftpBrowseStep::CloseChannel, 2 * CONTROL_BYTES, async {
-                let close_by = (Instant::now() + Duration::from_millis(100)).min(deadline);
-                let _ = timeout_at(close_by, self.channel.close()).await;
-                Ok(())
-            })
-            .await?;
+            },
+        )
+        .await;
+        if let Err(error) = eof
+            && (error != StorageFailure::Deadline
+                || Instant::now() >= deadline
+                || self.control.failure().is_some())
+        {
+            return Err(error);
         }
+        // R1: on silence retire the TCP socket locally. A client-first CLOSE
+        // has no visible confirmation and could outlive its transport ticket.
         observe(io, SftpBrowseStep::JoinConnection, 0, async {
             self.control.cancellation().cancel();
             let join_by = (Instant::now() + Duration::from_millis(250)).min(deadline);

@@ -355,8 +355,10 @@ async fn check_root(
     let reply = channel.call(wire::FXP_READDIR, &handle, io).await?;
     match reply.kind {
         wire::FXP_NAME => {
-            let count = wire::visit_names(&reply.payload, channel.limits(), 1, |_| {})
-                .map_err(wire_failure)?;
+            let limits = channel.limits();
+            let count =
+                wire::visit_names(&reply.payload, limits, limits.max_names_per_reply, |_| {})
+                    .map_err(wire_failure)?;
             if count == 0 {
                 return Err(StorageFailure::Protocol);
             }

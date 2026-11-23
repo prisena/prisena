@@ -1178,7 +1178,10 @@ key authentication. Each Operation retires its connection and releases its
 credential. A draining Session refuses new acquisition. The TCP stream
 checks the original Operation before each poll, charges actual wire bytes
 and caps input to one reply and its SSH control traffic. The call settles
-the stream and its charges before producing the terminal usage. A directory
+the stream and its charges before producing the terminal usage. During
+cleanup the socket pauses between tickets and uses one byte ceiling for
+both directions. It sends EOF first and retires locally on server silence.
+A directory
 walk reports EOF or its stopping limit. Ambiguous v3 path statuses stay
 indeterminate. The backend's stock
 OpenSSH test drives the Storage Access interface and typed authority.

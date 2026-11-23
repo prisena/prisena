@@ -6,8 +6,10 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, ready};
 
+use futures::task::AtomicWaker;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 
@@ -23,9 +25,55 @@ struct ReceiveWindow {
     end: u64,
 }
 
+#[derive(Default)]
+enum Cleanup {
+    #[default]
+    Before,
+    Paused,
+    Active {
+        remaining: u64,
+        deadline: Instant,
+    },
+}
+
+impl Cleanup {
+    fn available(
+        &self,
+        waker: &AtomicWaker,
+        cx: &Context<'_>,
+    ) -> Poll<Result<u64, StorageFailure>> {
+        match self {
+            Self::Before => Poll::Ready(Ok(u64::MAX)),
+            Self::Paused => {
+                waker.register(cx.waker());
+                Poll::Pending
+            }
+            Self::Active {
+                remaining,
+                deadline,
+            } => Poll::Ready(if Instant::now() >= *deadline {
+                Err(StorageFailure::Deadline)
+            } else if *remaining == 0 {
+                Err(StorageFailure::Limit(LimitAxis::WireBytes))
+            } else {
+                Ok(*remaining)
+            }),
+        }
+    }
+
+    fn consumed(&mut self, bytes: u64) {
+        if let Self::Active { remaining, .. } = self {
+            *remaining -= bytes;
+        }
+    }
+}
+
 pub(super) struct SocketControl {
     cancel: CancellationToken,
     receive: Mutex<ReceiveWindow>,
+    cleanup: Mutex<Cleanup>,
+    reading: AtomicWaker,
+    writing: AtomicWaker,
     failure: Mutex<Option<StorageFailure>>,
 }
 
@@ -37,6 +85,9 @@ impl SocketControl {
                 delivered: 0,
                 end: CONTROL_BYTES,
             }),
+            cleanup: Mutex::default(),
+            reading: AtomicWaker::new(),
+            writing: AtomicWaker::new(),
             failure: Mutex::new(None),
         })
     }
@@ -52,13 +103,49 @@ impl SocketControl {
         receive.end = receive.delivered + u64::from(payload_limit) + CONTROL_BYTES;
     }
 
+    pub(super) fn pause_for_cleanup(&self) {
+        let mut cleanup = lock(&self.cleanup);
+        if matches!(*cleanup, Cleanup::Before) {
+            *cleanup = Cleanup::Paused;
+        }
+    }
+
+    pub(super) fn cleanup_window(
+        &self,
+        remaining: u64,
+        deadline: Instant,
+    ) -> Result<CleanupWindow<'_>, StorageFailure> {
+        {
+            let mut cleanup = lock(&self.cleanup);
+            if !matches!(*cleanup, Cleanup::Paused) {
+                return Err(StorageFailure::Internal);
+            }
+            *cleanup = Cleanup::Active {
+                remaining,
+                deadline,
+            };
+        }
+        self.reading.wake();
+        self.writing.wake();
+        Ok(CleanupWindow(self))
+    }
+
     pub(super) fn failure(&self) -> Option<StorageFailure> {
         lock(&self.failure).clone()
     }
 
     fn fail(&self, reason: StorageFailure) -> io::Error {
         lock(&self.failure).get_or_insert(reason);
+        self.cancel.cancel();
         io::Error::other("SFTP socket stopped")
+    }
+}
+
+pub(super) struct CleanupWindow<'a>(&'a SocketControl);
+
+impl Drop for CleanupWindow<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.cleanup) = Cleanup::Paused;
     }
 }
 
@@ -109,10 +196,18 @@ impl AsyncRead for BoundedSocket {
         }
         self.check_live(cx)?;
         let socket = &mut *self;
+        socket
+            .usage
+            .checkpoint()
+            .map_err(|error| socket.control.fail(error))?;
+        let mut cleanup = lock(&socket.control.cleanup);
+        let cleanup_bytes = ready!(cleanup.available(&socket.control.reading, cx))
+            .map_err(|error| socket.control.fail(error))?;
         let mut receive = lock(&socket.control.receive);
         let wanted = target.remaining().min(socket.buffer.len());
         let count = (wanted as u64)
             .min(receive.end - receive.delivered)
+            .min(cleanup_bytes)
             .min(socket.usage.remaining()) as usize;
         if count == 0 {
             let axis = if socket.usage.remaining() == 0 {
@@ -133,6 +228,7 @@ impl AsyncRead for BoundedSocket {
             .usage
             .consumed(count)
             .map_err(|error| socket.control.fail(error))?;
+        cleanup.consumed(count);
         receive.delivered += count;
         target.put_slice(input.filled());
         Poll::Ready(Ok(()))
@@ -149,19 +245,32 @@ impl AsyncWrite for BoundedSocket {
             return Poll::Ready(Ok(0));
         }
         self.check_live(cx)?;
-        let count = (bytes.len() as u64).min(self.usage.remaining()) as usize;
+        let socket = &mut *self;
+        socket
+            .usage
+            .checkpoint()
+            .map_err(|error| socket.control.fail(error))?;
+        let mut cleanup = lock(&socket.control.cleanup);
+        let cleanup_bytes = ready!(cleanup.available(&socket.control.writing, cx))
+            .map_err(|error| socket.control.fail(error))?;
+        let count = (bytes.len() as u64)
+            .min(socket.usage.remaining())
+            .min(cleanup_bytes) as usize;
         if count == 0 {
-            return Poll::Ready(Err(self
+            return Poll::Ready(Err(socket
                 .control
                 .fail(StorageFailure::Limit(LimitAxis::WireBytes))));
         }
-        self.usage
+        socket
+            .usage
             .checkpoint()
-            .map_err(|error| self.control.fail(error))?;
-        let written = ready!(Pin::new(&mut self.tcp).poll_write(cx, &bytes[..count]))?;
-        self.usage
+            .map_err(|error| socket.control.fail(error))?;
+        let written = ready!(Pin::new(&mut socket.tcp).poll_write(cx, &bytes[..count]))?;
+        socket
+            .usage
             .consumed(written as u64)
-            .map_err(|error| self.control.fail(error))?;
+            .map_err(|error| socket.control.fail(error))?;
+        cleanup.consumed(written as u64);
         Poll::Ready(Ok(written))
     }
 
