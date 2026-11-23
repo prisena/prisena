@@ -270,11 +270,15 @@ async fn loopback_lists_and_reads_exact_ranges_from_the_same_witness() {
                 name: "child".into(),
                 kind: EntryKind::Directory,
                 hdfs: None,
+                #[cfg(feature = "s3")]
+                s3: None,
             },
             EntryObservation {
                 name: "source".into(),
                 kind: EntryKind::File,
                 hdfs: None,
+                #[cfg(feature = "s3")]
+                s3: None,
             },
         ],
     );

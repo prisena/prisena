@@ -10,6 +10,8 @@ mod session;
 pub mod hdfs;
 #[cfg(any(test, feature = "loopback"))]
 pub mod loopback;
+#[cfg(feature = "s3")]
+pub mod s3;
 
 #[cfg(test)]
 mod tests;

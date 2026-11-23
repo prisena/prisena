@@ -1,6 +1,6 @@
 # Connection-based S3-compatible remote reading
 
-> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+> Historical record of `remote-storage-development`. The [Storage Access Layer](ARCHITECTURE.md#storage-access-layer) tracks the current S3 restart on `main`.
 
 The [S3 loopback fixture](../spikes/storage-browser-s3-fixture/README.md)
 provides protocol verification for the S3 restart under

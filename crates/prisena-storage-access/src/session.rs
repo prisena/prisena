@@ -226,6 +226,8 @@ impl Sessions {
             lifecycle: Mutex::default(),
             #[cfg(feature = "hdfs")]
             hdfs: std::sync::OnceLock::new(),
+            #[cfg(feature = "s3")]
+            s3: std::sync::OnceLock::new(),
             #[cfg(feature = "hdfs-kerberos")]
             registry: Arc::downgrade(self),
             #[cfg(feature = "hdfs-kerberos")]
@@ -688,6 +690,8 @@ pub(crate) struct Operation {
     lifecycle: Mutex<OperationLifecycle>,
     #[cfg(feature = "hdfs")]
     pub(crate) hdfs: std::sync::OnceLock<crate::hdfs::OperationState>,
+    #[cfg(feature = "s3")]
+    pub(crate) s3: std::sync::OnceLock<crate::s3::OperationState>,
     #[cfg(feature = "hdfs-kerberos")]
     registry: Weak<Sessions>,
     #[cfg(feature = "hdfs-kerberos")]

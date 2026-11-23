@@ -299,7 +299,7 @@ impl IoContext {
         self.operation.id.deadline()
     }
 
-    #[cfg(feature = "hdfs-kerberos")]
+    #[cfg(any(feature = "hdfs-kerberos", feature = "s3"))]
     pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
         &self.operation.session.key
     }
@@ -480,7 +480,14 @@ impl IoContext {
             .get_or_init(crate::hdfs::OperationState::default)
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(feature = "s3")]
+    pub(crate) fn s3_state(&self) -> &crate::s3::OperationState {
+        self.operation
+            .s3
+            .get_or_init(crate::s3::OperationState::default)
+    }
+
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub(crate) fn can_read_source(&self) -> bool {
         self.operation.budget.envelope.source_bytes != 0
     }
