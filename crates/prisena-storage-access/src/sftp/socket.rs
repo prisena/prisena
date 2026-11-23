@@ -9,6 +9,7 @@ use std::task::{Context, Poll, ready};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::task_tracker::TaskTrackerToken;
 
 use crate::{ByteAllowance, IoContext, LimitAxis, StorageFailure, lock};
 
@@ -67,6 +68,9 @@ pub(super) struct BoundedSocket {
     canceled: Pin<Box<dyn Future<Output = ()> + Send>>,
     usage: ByteAllowance,
     buffer: Box<[u8]>,
+    // The call waits for this token after dropping its cancellation guard.
+    // It drops after the socket and its final byte charges.
+    _retirement: TaskTrackerToken,
 }
 
 impl BoundedSocket {
@@ -82,6 +86,7 @@ impl BoundedSocket {
             control,
             usage,
             buffer: vec![0; READ_BUFFER_BYTES].into_boxed_slice(),
+            _retirement: io.track_socket(),
         })
     }
 
@@ -118,6 +123,10 @@ impl AsyncRead for BoundedSocket {
             return Poll::Ready(Err(socket.control.fail(StorageFailure::Limit(axis))));
         }
         let mut input = ReadBuf::new(&mut socket.buffer[..count]);
+        socket
+            .usage
+            .checkpoint()
+            .map_err(|error| socket.control.fail(error))?;
         ready!(Pin::new(&mut socket.tcp).poll_read(cx, &mut input))?;
         let count = input.filled().len() as u64;
         socket
@@ -146,6 +155,9 @@ impl AsyncWrite for BoundedSocket {
                 .control
                 .fail(StorageFailure::Limit(LimitAxis::WireBytes))));
         }
+        self.usage
+            .checkpoint()
+            .map_err(|error| self.control.fail(error))?;
         let written = ready!(Pin::new(&mut self.tcp).poll_write(cx, &bytes[..count]))?;
         self.usage
             .consumed(written as u64)
@@ -155,6 +167,9 @@ impl AsyncWrite for BoundedSocket {
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.check_live(cx)?;
+        self.usage
+            .checkpoint()
+            .map_err(|error| self.control.fail(error))?;
         Pin::new(&mut self.tcp).poll_flush(cx)
     }
 

@@ -413,9 +413,10 @@ pub fn range_failure(reason: &StorageFailure) -> Failure {
     let (code, axis) = match reason {
         Canceled => (FailureCode::Canceled, None),
         Deadline => (FailureCode::Deadline, None),
-        EndpointUnavailable | UnsupportedConfiguration | UnsupportedDataProtection => {
-            (FailureCode::EndpointUnavailable, None)
-        }
+        EndpointUnavailable
+        | PathIndeterminate
+        | UnsupportedConfiguration
+        | UnsupportedDataProtection => (FailureCode::EndpointUnavailable, None),
         SourceChanged | NotDirectory | NotFile => (FailureCode::SourceChanged, None),
         Limit(axis) => (
             FailureCode::Limit,
@@ -432,7 +433,7 @@ pub fn range_failure(reason: &StorageFailure) -> Failure {
                 StorageLimit::ProtocolInput => LimitAxis::ProtocolInput,
             }),
         ),
-        PermissionDenied => (FailureCode::PermissionDenied, None),
+        PermissionDenied | UnsupportedPath => (FailureCode::PermissionDenied, None),
         Unauthorized { .. } => (FailureCode::Unauthorized, None),
         Protocol => (FailureCode::Protocol, None),
         Internal => (FailureCode::Internal, None),

@@ -267,7 +267,7 @@ pub struct IoContext {
     canceled: CancellationToken,
     sign_ins: Arc<SignInLimiter>,
     accounting: Arc<Mutex<CallAccounting>>,
-    blocking: TaskTracker,
+    tasks: TaskTracker,
     admission: Option<crate::CallAdmission>,
 }
 
@@ -290,7 +290,7 @@ impl IoContext {
             canceled,
             sign_ins,
             accounting: Arc::default(),
-            blocking: TaskTracker::new(),
+            tasks: TaskTracker::new(),
             admission,
         }
     }
@@ -451,7 +451,7 @@ impl IoContext {
     {
         self.checkpoint()?;
         let context = self.clone();
-        let tracked = self.blocking.token();
+        let tracked = self.tasks.token();
         tokio::task::spawn_blocking(move || {
             let _tracked = tracked;
             context.checkpoint()?;
@@ -504,8 +504,8 @@ impl IoContext {
             .get_or_init(crate::s3::OperationState::default)
     }
 
-    #[cfg(feature = "s3")]
-    pub(crate) fn authorize_s3_credential<T>(
+    #[cfg(any(feature = "s3", feature = "sftp"))]
+    pub(crate) fn authorize_credential<T>(
         &self,
         admit: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
@@ -522,9 +522,14 @@ impl IoContext {
         self.operation.budget.envelope.source_bytes != 0
     }
 
-    pub(crate) async fn drain_blocking(&self) {
-        self.blocking.close();
-        self.blocking.wait().await;
+    #[cfg(feature = "sftp")]
+    pub(crate) fn track_socket(&self) -> tokio_util::task::task_tracker::TaskTrackerToken {
+        self.tasks.token()
+    }
+
+    pub(crate) async fn drain_tasks(&self) {
+        self.tasks.close();
+        self.tasks.wait().await;
     }
 }
 
@@ -587,6 +592,11 @@ impl ByteAllowance {
     #[cfg(any(feature = "s3", feature = "sftp"))]
     pub(crate) fn remaining(&self) -> u64 {
         self.remaining
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn checkpoint(&self) -> Result<(), StorageFailure> {
+        self.context.checkpoint()
     }
 
     pub fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {

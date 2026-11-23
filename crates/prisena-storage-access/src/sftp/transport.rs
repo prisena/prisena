@@ -248,6 +248,7 @@ impl SftpConnection {
                         closed = true;
                         break;
                     }
+                    Ok(Some(ChannelMsg::Data { .. })) => return Err(StorageFailure::Protocol),
                     Ok(Some(_)) => {}
                     Err(_) => break,
                 }

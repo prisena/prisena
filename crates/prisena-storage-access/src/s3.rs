@@ -679,7 +679,7 @@ impl OperationState {
         if self.authorized.get().is_some() {
             return Ok(());
         }
-        let read = io.authorize_s3_credential(|| Ok(())).and_then(|()| {
+        let read = io.authorize_credential(|| Ok(())).and_then(|()| {
             let key = io.session_key();
             let credential = match (use_vault, revision_check) {
                 (false, RevisionCheck::Current) => {
@@ -706,7 +706,7 @@ impl OperationState {
                 credential,
             })
         });
-        let publish = io.authorize_s3_credential(|| {
+        let publish = io.authorize_credential(|| {
             self.authorized
                 .set(read)
                 .map_err(|_| StorageFailure::Internal)

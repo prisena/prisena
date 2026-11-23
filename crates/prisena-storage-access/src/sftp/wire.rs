@@ -19,6 +19,7 @@ pub(super) const FX_OK: u32 = 0;
 pub(super) const FX_EOF: u32 = 1;
 pub(super) const FX_NO_SUCH_FILE: u32 = 2;
 pub(super) const FX_PERMISSION_DENIED: u32 = 3;
+pub(super) const FX_FAILURE: u32 = 4;
 pub(super) const FX_NO_CONNECTION: u32 = 6;
 pub(super) const FX_CONNECTION_LOST: u32 = 7;
 pub(super) const FX_OP_UNSUPPORTED: u32 = 8;
@@ -222,12 +223,13 @@ pub(super) struct NameEntry<'a> {
     pub attrs: Attrs,
 }
 
-/// Visit each entry of a NAME payload (after the request id) without
-/// allocating per entry. The count is checked against the configured maximum
-/// and the bytes actually present before iteration.
+/// Visit the admitted prefix of a NAME payload without allocating per entry.
+/// Check the whole count against the frame, then decode at most the caller's
+/// remaining entry limit.
 pub(super) fn visit_names<'a>(
     payload: &'a [u8],
     limits: &ProtocolLimits,
+    remaining_entries: u32,
     mut visit: impl FnMut(NameEntry<'a>),
 ) -> Result<u32, WireError> {
     let mut reader = Reader::new(payload);
@@ -245,13 +247,15 @@ pub(super) fn visit_names<'a>(
             remaining: reader.remaining() as u64,
         });
     }
-    for _ in 0..count {
+    for _ in 0..count.min(remaining_entries) {
         let filename = reader.framed("filename")?;
         reader.framed("longname")?;
         let attrs = read_attrs(&mut reader, limits)?;
         visit(NameEntry { filename, attrs });
     }
-    reader.end("name reply")?;
+    if count <= remaining_entries {
+        reader.end("name reply")?;
+    }
     Ok(count)
 }
 
@@ -395,7 +399,7 @@ mod tests {
             (b"caf\xe9", ATTR_SIZE | ATTR_PERMISSIONS),
         ]);
         let mut seen = Vec::new();
-        let count = visit_names(&payload, &limits(), |entry| {
+        let count = visit_names(&payload, &limits(), u32::MAX, |entry| {
             seen.push((entry.filename.to_vec(), entry.attrs))
         })
         .unwrap();
@@ -413,14 +417,17 @@ mod tests {
         let mut payload = Vec::new();
         payload.extend_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
         payload.extend_from_slice(&[0u8; 24]);
-        let error =
-            visit_names(&payload, &limits(), |_| panic!("no entry is visited")).unwrap_err();
+        let error = visit_names(&payload, &limits(), u32::MAX, |_| {
+            panic!("no entry is visited")
+        })
+        .unwrap_err();
         assert!(matches!(error, WireError::TooMany { .. }), "{error:?}");
         let wide = ProtocolLimits {
             max_names_per_reply: u32::MAX,
             ..limits()
         };
-        let error = visit_names(&payload, &wide, |_| panic!("no entry is visited")).unwrap_err();
+        let error =
+            visit_names(&payload, &wide, u32::MAX, |_| panic!("no entry is visited")).unwrap_err();
         assert!(
             matches!(
                 error,
@@ -434,13 +441,29 @@ mod tests {
     }
 
     #[test]
+    fn the_inspected_entry_limit_does_not_decode_an_over_limit_suffix() {
+        let mut payload = name_payload(&[(b"first", 0), (b"second", 0)]);
+        let last = payload.len() - 4;
+        payload[last..].copy_from_slice(&0x4000_0000u32.to_be_bytes());
+        let mut names = Vec::new();
+        let declared =
+            visit_names(&payload, &limits(), 1, |entry| names.push(entry.filename)).unwrap();
+        assert_eq!(declared, 2);
+        assert_eq!(names, [b"first".as_slice()]);
+        assert!(matches!(
+            visit_names(&payload, &limits(), 2, |_| {}),
+            Err(WireError::UnknownAttrFlags(_))
+        ));
+    }
+
+    #[test]
     fn a_declared_string_longer_than_its_reply_is_truncation_not_allocation() {
         let mut payload = Vec::new();
         payload.extend_from_slice(&1u32.to_be_bytes());
         payload.extend_from_slice(&0x7FFF_FFFFu32.to_be_bytes());
         payload.extend_from_slice(&[0u8; 16]);
         assert_eq!(
-            visit_names(&payload, &limits(), |_| {}).unwrap_err(),
+            visit_names(&payload, &limits(), u32::MAX, |_| {}).unwrap_err(),
             WireError::Truncated("filename")
         );
         let handle = [0xFF, 0xFF, 0xFF, 0xFF];
@@ -454,13 +477,13 @@ mod tests {
     fn unknown_attr_flags_and_trailing_bytes_are_errors() {
         let payload = name_payload(&[(b"x", 0x10)]);
         assert_eq!(
-            visit_names(&payload, &limits(), |_| {}).unwrap_err(),
+            visit_names(&payload, &limits(), u32::MAX, |_| {}).unwrap_err(),
             WireError::UnknownAttrFlags(0x10)
         );
         let mut payload = name_payload(&[(b"x", 0)]);
         payload.push(0);
         assert!(matches!(
-            visit_names(&payload, &limits(), |_| {}).unwrap_err(),
+            visit_names(&payload, &limits(), u32::MAX, |_| {}).unwrap_err(),
             WireError::TrailingBytes { .. }
         ));
     }
@@ -479,7 +502,7 @@ mod tests {
             payload.extend_from_slice(field);
         }
         let mut pairs = 0;
-        visit_names(&payload, &limits(), |entry| {
+        visit_names(&payload, &limits(), u32::MAX, |entry| {
             pairs = entry.attrs.extended_pairs
         })
         .unwrap();
@@ -501,7 +524,7 @@ mod tests {
         let status = read_status(&FX_EOF.to_be_bytes(), &limits()).unwrap();
         assert_eq!(status.code, FX_EOF);
         assert_eq!(status.message_bytes, 0);
-        let mut long = 4u32.to_be_bytes().to_vec(); // SSH_FX_FAILURE
+        let mut long = FX_FAILURE.to_be_bytes().to_vec();
         long.extend_from_slice(&100_000u32.to_be_bytes());
         assert!(matches!(
             read_status(&long, &limits()).unwrap_err(),

@@ -97,7 +97,7 @@ pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
         StorageFailure::PermissionDenied => failure(Code::PermissionDenied),
         StorageFailure::Unauthorized { .. } => failure(Code::Unauthorized),
         StorageFailure::Protocol => failure(Code::Protocol),
-        StorageFailure::Internal => failure(Code::UnknownCause),
+        StorageFailure::Internal | StorageFailure::PathIndeterminate => failure(Code::UnknownCause),
         StorageFailure::CredentialUnavailable => failure(Code::CredentialUnavailable),
         StorageFailure::Revoked => failure(Code::Revoked),
         StorageFailure::TrustChanged
@@ -105,7 +105,9 @@ pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
         | StorageFailure::UnsupportedConfiguration => failure(Code::TrustChanged),
         StorageFailure::NotFound => failure(Code::NotFound),
         StorageFailure::CredentialExpired => failure(Code::Expired),
-        StorageFailure::UnsupportedSource(_) => failure(Code::UnsupportedPath),
+        StorageFailure::UnsupportedSource(_) | StorageFailure::UnsupportedPath => {
+            failure(Code::UnsupportedPath)
+        }
         StorageFailure::UnsupportedDataProtection => failure(Code::EndpointUnavailable),
         StorageFailure::Throttled => failure(Code::Throttled),
     }

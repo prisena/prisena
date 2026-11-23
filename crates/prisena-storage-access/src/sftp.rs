@@ -199,8 +199,11 @@ impl SftpBackend {
         let source = Arc::clone(&self.source);
         let material = io
             .run_blocking(move |work| {
+                work.authorize_credential(|| Ok(()))?;
                 let material = source.acquire(work.session_key())?;
                 material.validate()?;
+                work.checkpoint()?;
+                work.authorize_credential(|| Ok(()))?;
                 Ok(material)
             })
             .await?;
@@ -232,10 +235,8 @@ fn append_names(
     max_entries: u32,
     limits: &wire::ProtocolLimits,
 ) -> Result<(), StorageFailure> {
-    let count = wire::visit_names(bytes, limits, |entry| {
-        if batch.inspected_entries == MAX_DIRECTORY_ENTRIES {
-            return;
-        }
+    let available = MAX_DIRECTORY_ENTRIES - batch.inspected_entries;
+    let count = wire::visit_names(bytes, limits, available, |entry| {
         batch.inspected_entries += 1;
         let name = entry.filename;
         if matches!(name, b"." | b"..") {
@@ -295,10 +296,10 @@ fn status(reply: &Frame, limits: &wire::ProtocolLimits) -> Result<u32, StorageFa
 
 fn status_failure(status: u32) -> StorageFailure {
     match status {
-        wire::FX_NO_SUCH_FILE => StorageFailure::NotFound,
+        wire::FX_NO_SUCH_FILE | wire::FX_FAILURE => StorageFailure::PathIndeterminate,
         wire::FX_PERMISSION_DENIED => StorageFailure::PermissionDenied,
         wire::FX_NO_CONNECTION | wire::FX_CONNECTION_LOST => StorageFailure::EndpointUnavailable,
-        wire::FX_OP_UNSUPPORTED => StorageFailure::UnsupportedConfiguration,
+        wire::FX_OP_UNSUPPORTED => StorageFailure::UnsupportedPath,
         _ => StorageFailure::Protocol,
     }
 }

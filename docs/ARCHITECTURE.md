@@ -1175,9 +1175,12 @@ authentication the native owner receives the observed host key and the
 decision for the configured pin. A first contact or key change ends the
 connection. A matching pin admits the chosen password or bounded OpenSSH
 key authentication. Each Operation retires its connection and releases its
-credential. The TCP stream charges the operation's wire budget and bounds
-receive capacity to one reply and its SSH control traffic. A directory
-walk reports EOF or the specific stopping limit. The backend's stock
+credential. A draining Session refuses new acquisition. The TCP stream
+checks the original Operation before each poll, charges actual wire bytes
+and caps input to one reply and its SSH control traffic. The call settles
+the stream and its charges before producing the terminal usage. A directory
+walk reports EOF or its stopping limit. Ambiguous v3 path statuses stay
+indeterminate. The backend's stock
 OpenSSH test drives the Storage Access interface and typed authority.
 [SFTP verification](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
 [Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1244) ·

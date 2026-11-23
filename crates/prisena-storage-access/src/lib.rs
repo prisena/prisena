@@ -369,7 +369,7 @@ async fn execute_call<T>(
         reason = io.stopped() => Err(reason),
         result = work => result,
     };
-    io.drain_blocking().await;
+    io.drain_tasks().await;
     io.checkpoint()?;
     result
 }

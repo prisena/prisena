@@ -379,13 +379,18 @@ pub enum StorageFailure {
     SourceChanged,
     Limit(LimitAxis),
     PermissionDenied,
-    Unauthorized { method_mismatch: bool },
+    Unauthorized {
+        method_mismatch: bool,
+    },
     Protocol,
     Internal,
     CredentialUnavailable,
     Revoked,
     TrustChanged,
     NotFound,
+    /// A status that cannot distinguish absence from another path refusal.
+    PathIndeterminate,
+    UnsupportedPath,
     NotDirectory,
     NotFile,
     CredentialExpired,
@@ -418,7 +423,7 @@ impl fmt::Display for StorageError {
         }
         match self.reason {
             StorageFailure::UnsupportedConfiguration => {
-                return f.write_str("This build cannot honor the HDFS Connection configuration");
+                return f.write_str("This build cannot honor the Connection configuration");
             }
             StorageFailure::UnsupportedDataProtection => {
                 return f.write_str(

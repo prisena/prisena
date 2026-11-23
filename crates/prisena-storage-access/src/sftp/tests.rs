@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use tokio::io::AsyncReadExt;
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::*;
@@ -15,6 +17,7 @@ struct FixtureSource {
     key: StorageSessionKey,
     secret: FixtureSecret,
     observations: Mutex<Vec<(ObservedHostKey, HostKeyDecision)>>,
+    acquisitions: AtomicUsize,
 }
 
 enum FixtureSecret {
@@ -33,6 +36,7 @@ impl From<&str> for FixtureSecret {
 
 impl SftpBindingSource for FixtureSource {
     fn acquire(&self, key: &StorageSessionKey) -> Result<SftpSecret, StorageFailure> {
+        self.acquisitions.fetch_add(1, Ordering::AcqRel);
         if key != &self.key {
             return Err(StorageFailure::Revoked);
         }
@@ -80,6 +84,7 @@ fn fixture_session(
         key: key.clone(),
         secret: secret.into(),
         observations: Mutex::default(),
+        acquisitions: AtomicUsize::new(0),
     });
     let endpoint = SftpEndpoint::new("127.0.0.1".into(), port, "browse".into()).unwrap();
     let session = access
@@ -161,6 +166,84 @@ async fn assert_stopped_handshake(expected: StorageFailure) {
         .unwrap()
         .unwrap();
     assert!(lock(&source.observations).is_empty());
+}
+
+#[tokio::test]
+async fn stopped_operations_cannot_move_ready_socket_bytes_before_connection_cleanup() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let endpoint = listener.local_addr().unwrap();
+    let access = StorageAccess::new().unwrap();
+    let (session, _) = fixture_session(
+        &access,
+        "ready-socket",
+        endpoint.port(),
+        0,
+        None,
+        "fixture-only",
+    );
+    let scope = new_scope(&access, session);
+    let operation = access.sessions.operation(scope).unwrap();
+    let io = IoContext::new(
+        operation,
+        CancellationToken::new(),
+        Arc::clone(&access.sign_ins),
+        None,
+    );
+    let (tcp, accepted) = tokio::join!(TcpStream::connect(endpoint), listener.accept());
+    let (mut peer, _) = accepted.unwrap();
+    let control = socket::SocketControl::new();
+    let mut stream = socket::BoundedSocket::new(tcp.unwrap(), &io, Arc::clone(&control)).unwrap();
+    peer.write_all(b"ready before the operation stops")
+        .await
+        .unwrap();
+    access.cancel_operation(scope.operation);
+
+    // This is the transport before its connection-local drop guard has run.
+    assert!(!control.cancellation().is_cancelled());
+    assert!(stream.read_u8().await.is_err());
+    assert!(stream.write_all(b"must remain unsent").await.is_err());
+    assert_eq!(control.failure(), Some(StorageFailure::Canceled));
+    assert_eq!(io.usage().wire_bytes, 0);
+    let mut bytes = [0; 32];
+    assert_eq!(
+        peer.try_read(&mut bytes).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert!(
+        timeout(Duration::from_millis(20), io.drain_tasks())
+            .await
+            .is_err()
+    );
+    drop(stream);
+    timeout(Duration::from_secs(1), io.drain_tasks())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_operation_created_before_lock_cannot_borrow_from_the_drained_session() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let access = StorageAccess::new().unwrap();
+    let (session, source) = fixture_session(
+        &access,
+        "locked-fixture",
+        listener.local_addr().unwrap().port(),
+        0,
+        None,
+        "fixture-only",
+    );
+    let scope = new_scope(&access, session);
+    access.set_vault_locked(true);
+    access.set_vault_locked(false);
+    let refused = access
+        .list(list_request(scope, "data", 4))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(source.acquisitions.load(Ordering::Acquire), 0);
+    assert_eq!(refused.usage.sign_ins, 0);
+    assert_eq!(refused.usage.physical_attempts, 0);
+    access.finish_operation(scope.operation);
 }
 
 #[tokio::test]
@@ -302,7 +385,7 @@ async fn stock_openssh_directory_operations_pin_trust_and_count_connection_attem
         "key-fixture",
         port,
         1,
-        Some(pin),
+        Some(pin.clone()),
         FixtureSecret::Key {
             openssh,
             passphrase: Zeroizing::new(passphrase.trim_end().to_owned()),
@@ -319,6 +402,39 @@ async fn stock_openssh_directory_operations_pin_trust_and_count_connection_attem
         .unwrap();
     assert_eq!(reply.value.kind, EntryKind::Directory);
     assert_eq!(reply.usage.sign_ins, 1);
+    access.finish_operation(scope.operation);
+
+    let (ambiguous, _) = fixture_session(
+        &access,
+        "ambiguous-fixture",
+        port,
+        1,
+        Some(pin),
+        password.trim_end(),
+    );
+    for path in [
+        "data/lookup/missing",
+        "data/lookup/regular.txt/child",
+        "data/lookup/loop/child",
+    ] {
+        let scope = new_scope(&access, ambiguous);
+        let failure = access
+            .stat(StatRequest {
+                scope,
+                locator: RemoteLocator::relative(PathBuf::from(path)).unwrap(),
+                kind: StatKind::Entry,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(failure.reason, StorageFailure::PathIndeterminate);
+        access.finish_operation(scope.operation);
+    }
+    let scope = new_scope(&access, ambiguous);
+    let failure = access
+        .list(list_request(scope, "data/lookup/missing", 5))
+        .await
+        .unwrap_err();
+    assert_eq!(failure.reason, StorageFailure::PathIndeterminate);
     access.finish_operation(scope.operation);
 
     access.set_vault_locked(true);
