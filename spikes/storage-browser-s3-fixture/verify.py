@@ -103,7 +103,12 @@ class Fixture:
             self.reader.join()
         self.process.stderr.close()
 
+    def require_live(self):
+        if self.process.poll() is not None:
+            raise SystemExit("owned fixture exited during verification")
+
     def raw_control(self, method, path, body=None, headers=None):
+        self.require_live()
         connection = http.client.HTTPConnection(HOST, self.control_port, timeout=30)
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
@@ -116,6 +121,7 @@ class Fixture:
             self.stderr.append(line)
 
     def control(self, method, path, payload=None, *, timeout=30, limit=None):
+        self.require_live()
         body = None if payload is None else json.dumps(payload)
         with closing(http.client.HTTPConnection(HOST, self.control_port, timeout=timeout)) as connection:
             connection.request(method, path, body=body, headers={"Content-Type": "application/json"})
@@ -134,6 +140,7 @@ class Fixture:
         return self.control("POST", "/rules", spec)
 
     def get(self, path, headers=None, timeout=30, method="GET"):
+        self.require_live()
         connection = http.client.HTTPConnection(HOST, self.port, timeout=timeout)
         started = time.monotonic()
         connection.request(method, path, headers=headers or {})
@@ -185,7 +192,13 @@ def run(args):
 def checks(args, fx, log_path):
     results = []
 
+    def record(name, ok, detail, started):
+        results.append({"check": name, "ok": ok, "seconds": round(time.monotonic() - started, 3),
+                        "detail": detail})
+        print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
+
     def check(name, function):
+        fx.require_live()
         started = time.monotonic()
         try:
             detail = function()
@@ -195,9 +208,7 @@ def checks(args, fx, log_path):
             ok = False
         fx.control("POST", "/rules/clear", {})
         fx.control("POST", "/outage", {"on": False})
-        results.append({"check": name, "ok": ok, "seconds": round(time.monotonic() - started, 3),
-                        "detail": detail})
-        print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
+        record(name, ok, detail, started)
 
     def listing_pages(prefix, **extra):
         pages, token = [], None
@@ -216,6 +227,7 @@ def checks(args, fx, log_path):
             assert token
 
     def bind():
+        fx.require_live()
         for port in (fx.port, fx.control_port, fx.stall_port):
             out = subprocess.run(
                 ["lsof", "-anP", "-p", str(fx.process.pid), f"-iTCP:{port}", "-sTCP:LISTEN"],
@@ -570,25 +582,26 @@ def checks(args, fx, log_path):
         return "non-integer since/limit -> 400; non-JSON POST -> 415; POST with an Origin -> 403; state unchanged"
 
     def cli():
-        state = json.loads(subprocess.run(
-            [sys.executable, "-I", str(FIXTURE), "ctl", "--control-port", str(fx.control_port), "state"],
-            capture_output=True, text=True, check=True).stdout)
-        mark = json.loads(subprocess.run(
-            [sys.executable, "-I", str(FIXTURE), "ctl", "--control-port", str(fx.control_port), "mark", "verify"],
-            capture_output=True, text=True, check=True).stdout)["seq"]
-        added = json.loads(subprocess.run(
-            [sys.executable, "-I", str(FIXTURE), "ctl", "--control-port", str(fx.control_port), "add", "status",
-             "--code", "503", "--retry-after", "1", "--count", "1"], capture_output=True, text=True, check=True).stdout)
+        def run_ctl(*arguments):
+            fx.require_live()
+            command = [sys.executable, "-I", str(FIXTURE), "ctl", "--control-port", str(fx.control_port)]
+            return json.loads(subprocess.run(
+                command + list(arguments), capture_output=True, text=True, check=True,
+            ).stdout)
+
+        state = run_ctl("state")
+        mark = run_ctl("mark", "verify")["seq"]
+        added = run_ctl("add", "status", "--code", "503", "--retry-after", "1", "--count", "1")
         status = fx.get(query("owner", prefix="meta/"))[0]
-        stats = json.loads(subprocess.run(
-            [sys.executable, "-I", str(FIXTURE), "ctl", "--control-port", str(fx.control_port), "stats", "--since",
-             str(mark)], capture_output=True, text=True, check=True).stdout)
+        stats = run_ctl("stats", "--since", str(mark))
         assert state["port"] == fx.port and added["remaining"] == 1 and status == 503
         assert stats["lists"] == 1 and stats["byStatus"] == {"503": 1}, stats
         return "ctl state / mark / add / stats work from the command line"
 
+    started = time.monotonic()
+    record("bind-loopback-only", True, bind(), started)
     for name, function in (
-        ("bind-loopback-only", bind), ("list-buckets", list_buckets), ("head-bucket", head_bucket),
+        ("list-buckets", list_buckets), ("head-bucket", head_bucket),
         ("root-listing-echo", root_listing), ("pagination-5000", pagination), ("page-500", page500),
         ("start-after", start_after), ("directories", directories), ("names-url-encoding", names_url),
         ("names-plain-xml", names_plain), ("request-log", request_log), ("object-edits", edits),

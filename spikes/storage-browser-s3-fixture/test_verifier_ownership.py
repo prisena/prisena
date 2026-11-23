@@ -4,6 +4,7 @@
 import importlib.util
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -47,6 +48,29 @@ class VerifierOwnershipTests(unittest.TestCase):
             poll=(None, 1, 1),
         )
         process.kill.assert_not_called()
+
+    def test_failed_listener_ownership_check_sends_no_control_writes(self):
+        fixture = mock.Mock(port=19384, control_port=19385, stall_port=19386)
+        fixture.process.pid = 123
+        with mock.patch.object(VERIFIER.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["lsof"])):
+            with self.assertRaises(subprocess.CalledProcessError):
+                VERIFIER.checks(mock.Mock(), fixture, Path("unused.jsonl"))
+        fixture.control.assert_not_called()
+        fixture.get.assert_not_called()
+
+    def test_child_exit_prevents_control_and_data_connections(self):
+        fixture = object.__new__(VERIFIER.Fixture)
+        fixture.process = mock.Mock()
+        fixture.process.poll.return_value = 1
+        with mock.patch.object(VERIFIER.http.client, "HTTPConnection") as connect:
+            for action in (
+                lambda: fixture.control("POST", "/rules/clear", {}),
+                lambda: fixture.raw_control("POST", "/outage", body="{}"),
+                lambda: fixture.get("/"),
+            ):
+                with self.assertRaisesRegex(SystemExit, "owned fixture exited"):
+                    action()
+        connect.assert_not_called()
 
 
 if __name__ == "__main__":

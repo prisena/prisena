@@ -197,8 +197,8 @@ control call succeeding despite a controlled unusable loopback proxy. This is
 fixture behavior evidence; application/native Open remains separate.
 
 
-`python3 -I -B test_verifier_ownership.py` checks startup refusals and child
-reaping when another run answers on the chosen control port.
+`python3 -I -B test_verifier_ownership.py` checks startup refusals, child
+reaping and the ownership prerequisites for HTTP requests.
 
 `python3 -I verify.py [--out FILE]` starts its own fixture on ports
 19184–19186 and checks the listing/control/failure behaviors with a plain HTTP client: loopback
@@ -220,8 +220,8 @@ passed 31 checks on macOS 27.0.1 arm64 with Python 3.12.10. The verifier
 reported cleanup of its process, S3 listener and scratch directory. Those
 results qualify the fixture's protocol behavior to a standard client.
 
-On 2026-11-23 the restored fixture passed eight object-read tests, three
-verifier startup tests and all 31 protocol checks on macOS 27.0.1 arm64
+On 2026-11-23 the restored fixture passed eight object-read tests, five
+verifier ownership tests and all 31 protocol checks on macOS 27.0.1 arm64
 with Python 3.12.10. The verifier used ports 19384–19386 and closed all
 three listeners. A second verifier targeting the same ports as an owned
 sibling fixture refused that responder and preserved the sibling's state.
