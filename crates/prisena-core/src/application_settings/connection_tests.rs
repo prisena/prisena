@@ -506,7 +506,11 @@ fn legacy_upgrade_publishes_only_a_durable_revision_and_reuses_the_mount_identit
     );
     assert_eq!(
         snapshot.connections[2].availability,
-        ConnectionAvailability::Unsupported
+        if cfg!(feature = "sftp") {
+            ConnectionAvailability::Unchecked
+        } else {
+            ConnectionAvailability::Unsupported
+        }
     );
     assert_eq!(
         std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap(),
