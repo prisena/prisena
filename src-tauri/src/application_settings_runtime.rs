@@ -154,6 +154,7 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
             .install_s3_credential_source(vault.s3_credential_source())
             .map_err(|_| "vaultUnavailable".to_owned())?;
         tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
+        app.manage(vault.sftp_authority(app.handle().clone()));
         app.manage(vault);
     }
     app.manage(state.clone());

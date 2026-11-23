@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { applyConnectionMutation, connectConnectionRegistryChanges, readConnectionRegistry, recoverConnectionRegistry, saveHdfsKeytab, saveS3Credential, transferConnectionSettings } from "../../api/connections";
+import { applyConnectionMutation, connectConnectionRegistryChanges, readConnectionRegistry, recoverConnectionRegistry, saveHdfsKeytab, saveS3Credential, saveSftpCredential, transferConnectionSettings } from "../../api/connections";
 import { isTauri } from "../../api/realm";
 import type { ConnectionMutation, PortableSettingsTransferResponse } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
@@ -70,7 +70,9 @@ export function useConnectionsRegistry(visible: boolean) {
         && mutation.config.authentication.kind === "kerberos";
       const s3 = (mutation.kind === "createS3Connection" || mutation.kind === "updateS3Connection")
         && mutation.credential === "vaultStatic";
-      const saved = keytab ? await saveHdfsKeytab(request) : s3 ? await saveS3Credential(request) : null;
+      const sftp = mutation.kind === "createSftpConnection" || mutation.kind === "updateSftpConnection";
+      const saved = keytab ? await saveHdfsKeytab(request) : s3 ? await saveS3Credential(request)
+        : sftp ? await saveSftpCredential(request) : null;
       if (saved?.kind === "canceled") {
         dispatch({ type: "operation/settled", failure: null, notice: keytab
           ? "connections.hdfsKeytabCanceled" : "connections.nativeHandoffCanceled" });
@@ -146,6 +148,13 @@ function mutationFailure(code: string): MessageKey {
     case "settingsRecoveryCommitIndeterminate": return "connections.settingsRecoveryCommitIndeterminate";
     case "connectionOwnerUnavailable": return "connections.connectionOwnerUnavailable";
     case "s3CredentialInvalid": return "connections.s3CredentialInvalid";
+    case "sftpCredentialInvalid": return "connections.connectionSettingsInvalid";
+    case "sftpCredentialSheetUnavailable": return "connections.sftp.error.sheetUnavailable";
+    case "sftpKeyUnreadable": return "connections.sftp.error.keyUnreadable";
+    case "sftpKeyUnsupported": return "connections.sftp.error.keyUnsupported";
+    case "sftpKeyChanged": return "connections.sftp.error.keyChanged";
+    case "sftpPassphraseRequired": return "connections.sftp.error.passphraseRequired";
+    case "sftpPassphraseIncorrect": return "connections.sftp.error.passphraseIncorrect";
     case "hdfsKeytabPickerUnavailable": return "connections.hdfsKeytabPickerUnavailable";
     case "hdfsKeytabUnreadable": return "connections.hdfsKeytabUnreadable";
     case "hdfsKeytabUnsupportedFile": return "connections.hdfsKeytabUnsupportedFile";

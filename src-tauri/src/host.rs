@@ -531,6 +531,7 @@ impl SelectedHostState {
             if let Some(browser) = workbench.existing_storage_browser() {
                 browser.revoke_hdfs_settings_authority();
                 browser.revoke_s3_settings_authority();
+                browser.revoke_sftp_settings_authority();
             }
         }
     }
@@ -551,6 +552,15 @@ impl SelectedHostState {
         mount: prisena_core::workspace_root::S3WorkspaceMount,
     ) -> Result<prisena_core::workspace_root::WorkspaceRootSummary, String> {
         self.bind_remote_workspace(window, |workspace| workspace.bind_s3(mount))
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn bind_sftp_workspace<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        mount: prisena_core::workspace_root::SftpWorkspaceMount,
+    ) -> Result<prisena_core::workspace_root::WorkspaceRootSummary, String> {
+        self.bind_remote_workspace(window, |workspace| workspace.bind_sftp(mount))
     }
 
     #[cfg(prisena_remote_sources)]
@@ -740,6 +750,115 @@ impl SelectedHostState {
                         browser.remove_root(&root.root_id);
                     }
                 }
+            }
+        }
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn reconcile_sftp_settings(
+        &self,
+        previous: &prisena_core::application_settings::SettingsSnapshot,
+        current: &prisena_core::application_settings::SettingsSnapshot,
+    ) {
+        use prisena_core::workspace_root::{SftpConnectionBinding, SftpWorkspaceMount};
+
+        for record in previous.connections() {
+            let Ok(old) = SftpConnectionBinding::select(previous, &record.connection_id) else {
+                continue;
+            };
+            match SftpConnectionBinding::select(current, &record.connection_id) {
+                Ok(next) if old.key.credential_binding != next.key.credential_binding => {
+                    let _ = self.inner.process.revoke_remote_credential_binding(
+                        &old.key.connection_id,
+                        &old.key.credential_binding,
+                    );
+                }
+                Ok(next) if old.key.trust_epoch != next.key.trust_epoch => {
+                    if let Ok(storage) = self.inner.process.storage_access() {
+                        storage.revoke_session_key(&old.key);
+                    }
+                }
+                Ok(next) if old.key != next.key => {
+                    let _ = self.inner.process.drain_remote_storage_session(&old.key);
+                }
+                Err(_) => {
+                    let _ = self
+                        .inner
+                        .process
+                        .revoke_remote_storage_connection(&record.connection_id);
+                }
+                Ok(_) => {}
+            }
+        }
+        let workbenches: Vec<_> = self
+            .inner
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .workbenches
+            .values()
+            .cloned()
+            .collect();
+        for workbench in workbenches {
+            let workspace = workbench.workspace();
+            let Ok(Some(root)) = workspace.current() else {
+                continue;
+            };
+            let Ok(Some(old)) = workspace.sftp_source(&root.root_id) else {
+                continue;
+            };
+            match SftpWorkspaceMount::select(
+                current,
+                &old.mount_id,
+                Arc::clone(&old.binding_source),
+            ) {
+                Ok(next) => {
+                    let source_changed = !next.same_source(&old);
+                    if (source_changed
+                        || next.display_name != old.display_name
+                        || next.connection.display_name != old.connection.display_name)
+                        && let Ok(summary) =
+                            workspace.rebind_sftp(&root.root_id, &old, next.clone())
+                        && source_changed
+                        && let Some(browser) = workbench.existing_storage_browser()
+                    {
+                        if summary.root_id == root.root_id {
+                            browser.rebind_sftp_root(&root.root_id, &next);
+                        } else {
+                            browser.remove_root(&root.root_id);
+                        }
+                    }
+                }
+                Err(_) => {
+                    if workspace.remove(&root.root_id).unwrap_or(false)
+                        && let Some(browser) = workbench.existing_storage_browser()
+                    {
+                        browser.remove_root(&root.root_id);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn refresh_sftp_roots(&self, connection_id: &str) {
+        let workbenches: Vec<_> = self
+            .inner
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .workbenches
+            .values()
+            .cloned()
+            .collect();
+        for workbench in workbenches {
+            let workspace = workbench.workspace();
+            if let Ok(Some(root)) = workspace.current()
+                && let Ok(Some(mount)) = workspace.sftp_source(&root.root_id)
+                && mount.connection.key.connection_id == connection_id
+                && let Some(browser) = workbench.existing_storage_browser()
+            {
+                browser.rebind_sftp_root(&root.root_id, &mount);
             }
         }
     }
@@ -1508,6 +1627,21 @@ async fn observe_browser<R: Runtime>(
                     #[cfg(prisena_remote_sources)]
                     if workbench
                         .workspace()
+                        .sftp_source(&root)
+                        .ok()
+                        .flatten()
+                        .is_some()
+                    {
+                        let storage = process
+                            .storage_access()
+                            .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
+                        return source_browser
+                            .prepare_sftp_source(workbench, source_document, root, &permit, storage)
+                            .await;
+                    }
+                    #[cfg(prisena_remote_sources)]
+                    if workbench
+                        .workspace()
                         .hdfs_source(&root)
                         .ok()
                         .flatten()
@@ -2227,6 +2361,18 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         application_settings_runtime::connections::s3::open_s3_mounted_root,
         #[cfg(all(prisena_remote_sources, target_os = "macos"))]
         application_settings_runtime::connections::s3::save_s3_credential,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::sftp::open_sftp_mounted_root,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::sftp::check_sftp_mounted_root,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::sftp::save_sftp_credential,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::sftp::read_sftp_trust,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::sftp::confirm_sftp_host_key,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::sftp::dismiss_sftp_host_key,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::hdfs::check_hdfs_connection,
         #[cfg(prisena_remote_sources)]

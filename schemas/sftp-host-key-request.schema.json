@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "connectionId": {
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "type": "string"
+    },
+    "expectedDocumentRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "observationId": {
+      "pattern": "^sftp-host-key-observation-[0-9a-f]{32}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "connectionId",
+    "expectedDocumentRevision",
+    "observationId"
+  ],
+  "title": "SftpHostKeyRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

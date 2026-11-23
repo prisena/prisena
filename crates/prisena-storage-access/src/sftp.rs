@@ -16,17 +16,17 @@ use std::sync::Arc;
 
 use crate::{
     Backend, BackendFuture, DirectoryBatch, EntryKind, EntryObservation, EntryStat, IoContext,
-    LimitAxis, ListRequest, MAX_DIRECTORY_ENTRIES, ReadRangeRequest, RemoteEntryAttributes,
-    RemoteLocator, StatKind, StatRequest, StorageAccess, StorageError, StorageFailure,
-    StorageSessionHandle, StorageSessionKey,
+    LimitAxis, ListRequest, ReadRangeRequest, RemoteEntryAttributes, RemoteLocator, RequestScope,
+    StatKind, StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
+    StorageSessionKey,
 };
 
 use channel::{BrowseChannel, Frame, wire_failure};
 use wire::Attrs;
 
 pub use credential::{
-    MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, SftpKeyImportError, SftpSecret,
-    sftp_key_needs_passphrase,
+    MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, SftpKeyHeader, SftpKeyImportError, SftpSecret,
+    inspect_sftp_key, sftp_key_needs_passphrase,
 };
 pub use trust::{HostKeyDecision, HostKeyPin, ObservedHostKey};
 
@@ -92,6 +92,29 @@ impl StorageAccess {
             source,
         })
     }
+
+    /// Borrow one credential for this operation before the Browser admits
+    /// its Directory Slice. The credential belongs to the Storage Operation.
+    pub async fn prepare_sftp_operation(&self, scope: RequestScope) -> Result<(), StorageError> {
+        let operation = self.sessions.operation(scope)?;
+        self.dispatch(operation, None, |operation, io| async move {
+            crate::execute_call(
+                &io,
+                operation.session.backend.prepare_credentials(io.clone()),
+            )
+            .await
+        })
+        .await
+        .map(|_| ())
+    }
+}
+
+#[derive(Default)]
+pub(crate) enum OperationCredentials {
+    #[default]
+    Unprepared,
+    Prepared(SftpSecret),
+    Consumed,
 }
 
 struct SftpBackend {
@@ -101,12 +124,30 @@ struct SftpBackend {
 }
 
 impl Backend for SftpBackend {
+    fn prepare_credentials(&self, io: IoContext) -> BackendFuture<'_, ()> {
+        Box::pin(async move {
+            let mut state = io.sftp_credentials().lock().await;
+            match &*state {
+                OperationCredentials::Unprepared => {
+                    *state = OperationCredentials::Prepared(self.acquire(&io).await?);
+                    Ok(())
+                }
+                OperationCredentials::Prepared(_) => Ok(()),
+                OperationCredentials::Consumed => Err(StorageFailure::PermissionDenied),
+            }
+        })
+    }
+
     fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch> {
         Box::pin(async move {
             if request.continuation.is_some() {
                 return Err(StorageFailure::Protocol);
             }
             let path = absolute(&request.directory)?;
+            let inspected_limit = io.inspected_entry_ceiling();
+            if inspected_limit == 0 {
+                return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries));
+            }
             let mut channel = self.open(&io).await?;
             let reply = channel.call(wire::FXP_OPENDIR, &path, &io).await?;
             let handle = match reply.kind {
@@ -141,10 +182,11 @@ impl Backend for SftpBackend {
                     &reply.payload,
                     path.len(),
                     request.max_entries,
+                    inspected_limit,
                     channel.limits(),
                 )?;
                 if batch.entries.len() == request.max_entries as usize
-                    || batch.inspected_entries == MAX_DIRECTORY_ENTRIES
+                    || batch.inspected_entries == inspected_limit
                 {
                     batch.partial_limit = Some(LimitAxis::DirectoryEntries);
                     break;
@@ -194,19 +236,29 @@ impl Backend for SftpBackend {
 }
 
 impl SftpBackend {
-    async fn open(&self, io: &IoContext) -> Result<BrowseChannel, StorageFailure> {
-        io.claim_sftp_connection()?;
+    async fn acquire(&self, io: &IoContext) -> Result<SftpSecret, StorageFailure> {
         let source = Arc::clone(&self.source);
-        let material = io
-            .run_blocking(move |work| {
-                work.authorize_credential(|| Ok(()))?;
-                let material = source.acquire(work.session_key())?;
-                material.validate()?;
-                work.checkpoint()?;
-                work.authorize_credential(|| Ok(()))?;
-                Ok(material)
-            })
-            .await?;
+        io.run_blocking(move |work| {
+            work.authorize_credential(|| Ok(()))?;
+            let material = source.acquire(work.session_key())?;
+            material.validate()?;
+            work.checkpoint()?;
+            work.authorize_credential(|| Ok(()))?;
+            Ok(material)
+        })
+        .await
+    }
+
+    async fn open(&self, io: &IoContext) -> Result<BrowseChannel, StorageFailure> {
+        let state = std::mem::replace(
+            &mut *io.sftp_credentials().lock().await,
+            OperationCredentials::Consumed,
+        );
+        let material = match state {
+            OperationCredentials::Unprepared => self.acquire(io).await?,
+            OperationCredentials::Prepared(material) => material,
+            OperationCredentials::Consumed => return Err(StorageFailure::PermissionDenied),
+        };
         let link =
             transport::open(&self.endpoint, self.pin.clone(), material, &self.source, io).await?;
         BrowseChannel::start(link, io).await
@@ -233,9 +285,10 @@ fn append_names(
     bytes: &[u8],
     directory_length: usize,
     max_entries: u32,
+    inspected_limit: u32,
     limits: &wire::ProtocolLimits,
 ) -> Result<(), StorageFailure> {
-    let available = MAX_DIRECTORY_ENTRIES - batch.inspected_entries;
+    let available = inspected_limit - batch.inspected_entries;
     let count = wire::visit_names(bytes, limits, available, |entry| {
         batch.inspected_entries += 1;
         let name = entry.filename;

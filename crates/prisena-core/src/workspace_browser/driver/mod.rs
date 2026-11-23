@@ -6,5 +6,10 @@ pub(crate) mod hdfs;
 pub(crate) mod local;
 #[cfg(all(target_os = "macos", feature = "s3"))]
 pub(crate) mod s3;
-#[cfg(all(target_os = "macos", any(feature = "hdfs", feature = "s3")))]
+#[cfg(all(target_os = "macos", feature = "sftp"))]
+pub(crate) mod sftp;
+#[cfg(all(
+    target_os = "macos",
+    any(feature = "hdfs", feature = "s3", feature = "sftp")
+))]
 mod storage;

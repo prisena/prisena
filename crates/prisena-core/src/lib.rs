@@ -24,6 +24,8 @@ pub mod open_budget_config;
 pub mod performance_capture;
 pub mod performance_capture_file;
 pub mod performance_recorder;
+#[cfg(feature = "sftp")]
+pub mod sftp_host_key;
 mod sftp_settings;
 mod source_authority;
 /// The Workbench State Document: the remembered layout and presentation choices.

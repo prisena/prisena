@@ -28,11 +28,25 @@ pub struct OperationEnvelope {
     physical_attempts: u64,
     source_bytes: u64,
     wire_bytes: u64,
+    inspected_entries: u32,
 }
 
 impl OperationEnvelope {
     pub fn wall_time(self) -> Duration {
         self.duration
+    }
+
+    pub fn wire_byte_ceiling(self) -> u64 {
+        self.wire_bytes
+    }
+
+    /// Keep an adapter's admitted directory Slice inside the shared envelope.
+    pub fn narrow_directory(self, wire_bytes: u64, inspected_entries: u32) -> Self {
+        Self {
+            wire_bytes: self.wire_bytes.min(wire_bytes),
+            inspected_entries: self.inspected_entries.min(inspected_entries),
+            ..self
+        }
     }
 }
 
@@ -49,6 +63,7 @@ const fn envelope(
         physical_attempts,
         source_bytes: source_mib as u64 * MIB as u64,
         wire_bytes: wire_mib as u64 * MIB as u64,
+        inspected_entries: crate::MAX_DIRECTORY_ENTRIES,
     }
 }
 
@@ -305,9 +320,15 @@ impl IoContext {
     }
 
     #[cfg(feature = "sftp")]
-    pub(crate) fn claim_sftp_connection(&self) -> Result<(), StorageFailure> {
-        self.checkpoint()?;
-        self.operation.claim_sftp_connection()
+    pub(crate) fn sftp_credentials(
+        &self,
+    ) -> &tokio::sync::Mutex<crate::sftp::OperationCredentials> {
+        &self.operation.sftp
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn inspected_entry_ceiling(&self) -> u32 {
+        self.operation.budget.envelope.inspected_entries
     }
 
     #[cfg(feature = "hdfs-kerberos")]

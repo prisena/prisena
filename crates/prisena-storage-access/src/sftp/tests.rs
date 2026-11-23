@@ -235,6 +235,9 @@ async fn an_operation_created_before_lock_cannot_borrow_from_the_drained_session
     let scope = new_scope(&access, session);
     access.set_vault_locked(true);
     access.set_vault_locked(false);
+    let preparation = access.prepare_sftp_operation(scope).await.unwrap_err();
+    assert_eq!(preparation.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(preparation.usage.physical_attempts, 0);
     let refused = access
         .list(list_request(scope, "data", 4))
         .await
@@ -286,6 +289,9 @@ async fn stock_openssh_directory_operations_pin_trust_and_count_connection_attem
         password.trim_end(),
     );
     let scope = new_scope(&access, pinned);
+    access.prepare_sftp_operation(scope).await.unwrap();
+    assert_eq!(source.acquisitions.load(Ordering::Acquire), 1);
+    assert!(lock(&source.observations).is_empty());
     let reply = access
         .list(list_request(scope, "data/nonutf8", 20))
         .await
@@ -308,6 +314,7 @@ async fn stock_openssh_directory_operations_pin_trust_and_count_connection_attem
     );
     assert_eq!(reply.usage.sign_ins, 1);
     assert!(reply.usage.wire_bytes > 0);
+    assert_eq!(source.acquisitions.load(Ordering::Acquire), 1);
     assert_eq!(lock(&source.observations)[0].1, HostKeyDecision::Matched);
     let repeated = access
         .list(list_request(scope, "data/nonutf8", 20))

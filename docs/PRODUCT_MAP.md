@@ -2,8 +2,8 @@
 
 Prisena is a macOS data engineering application under development. Its current
 default product is local Parquet inspection, read-only SQL and Parquet
-test-data generation. The opt-in remote development selection adds stock
-SIMPLE and Kerberos HDFS through the Host Storage Access Layer.
+test-data generation. The opt-in remote development selection uses the Host
+Storage Access Layer for stock SIMPLE and Kerberos HDFS, S3 and SFTP browsing.
 [Architecture](ARCHITECTURE.md) ·
 [Remote storage restart plan](research/remote-storage-restart-plan-20261119.md)
 
@@ -58,13 +58,14 @@ Session for the authorized source. Selecting another local directory opens a
 Window or focuses that directory's owner. A Workspace Root scopes discovery.
 Closing or refreshing it leaves the resulting Tabs and their Sessions intact.
 
-The bounded Storage Browser owns local discovery and opt-in HDFS and S3
+The bounded Storage Browser owns local discovery and opt-in HDFS, S3 and SFTP
 browsing through saved Mounts. Opening a saved Mount in the current Window
 replaces its Explorer Root.
 For an opened HDFS file, the Host Storage Access Layer freezes its file
 witness for later live reads.
 [Native HDFS reading](HDFS_REMOTE_READING.md) ·
-[S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection)
+[S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection) ·
+[SFTP browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection)
 
 The remote development selection can open an explicitly selected S3
 Parquet object and run bounded Preview, Page reads and read-only SQL
@@ -313,7 +314,7 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- SFTP and FTPS browsing and captured copies through the Storage Access Layer.
+- FTPS browsing and SFTP/FTPS captured copies through the Storage Access Layer.
   [Remote storage stages](research/remote-storage-restart-plan-20261119.md#7-分阶段计划)
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,

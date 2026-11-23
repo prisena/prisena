@@ -17,6 +17,12 @@ import type {
   PortableSettingsTransferResponse,
   S3ConnectionAccess,
   S3CredentialSaveResponse,
+  SftpCredentialSaveResponse,
+  SftpHostKeyActionResponse,
+  SftpHostKeyRequest,
+  SftpMountedRootRequest,
+  SftpPathCheck,
+  SftpTrustView,
   WorkspaceRootSummary,
 } from "../generated/wire/types";
 import {
@@ -30,12 +36,18 @@ import {
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
   validateS3CredentialSaveResponse,
+  validateSftpCredentialSaveResponse,
+  validateSftpHostKeyActionResponse,
+  validateSftpPathCheck,
+  validateSftpTrustChanged,
+  validateSftpTrustView,
 } from "../generated/wire/validators";
 import { decodeWorkspaceRoot } from "./decode";
 import { isTauri } from "./realm";
 import { utf8ByteLength, validateWire, WireValidationError } from "./wire";
 
 const CHANGED_EVENT = "prisena://connection-registry/changed";
+const SFTP_TRUST_CHANGED_EVENT = "sftp-trust-changed";
 
 export async function readConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
   const raw = isTauri()
@@ -175,6 +187,81 @@ export async function openS3MountedRoot(mountId: string, expectedDocumentRevisio
     throw new WireValidationError("Workspace Root", "does not echo the S3 mounted path");
   }
   return root;
+}
+
+export async function openSftpMountedRoot(mountId: string, expectedDocumentRevision: number): Promise<WorkspaceRootSummary> {
+  const request = { mountId, expectedDocumentRevision } satisfies SftpMountedRootRequest;
+  const root = decodeWorkspaceRoot(await invoke<unknown>("open_sftp_mounted_root", { request }));
+  if (root.kind !== "remoteDirectory" || root.remote?.mountId !== mountId
+    || root.remote.transport !== "sshPinnedHostKey") {
+    throw new WireValidationError("Workspace Root", "does not echo the SFTP mounted path");
+  }
+  return root;
+}
+
+export async function checkSftpRoot(
+  request: SftpMountedRootRequest, connectionRevision: string, path: string,
+): Promise<SftpPathCheck> {
+  const raw = await invoke<unknown>("check_sftp_mounted_root", { request });
+  return validateWire(raw, validateSftpPathCheck, "SFTP Path Check", {
+    check(value) {
+      if (value.mountId !== request.mountId || value.connectionRevision !== connectionRevision || value.path !== path) {
+        throw new WireValidationError("SFTP Path Check", "does not echo the mounted path");
+      }
+    },
+  });
+}
+
+export async function saveSftpCredential(request: ConnectionMutationRequest): Promise<SftpCredentialSaveResponse> {
+  const { mutation } = request;
+  if (mutation.kind !== "createSftpConnection" && mutation.kind !== "updateSftpConnection") {
+    throw new Error("invalidConnectionSettings");
+  }
+  const raw = await invoke<unknown>("save_sftp_credential", { request });
+  return validateWire(raw, validateSftpCredentialSaveResponse, "SFTP credential save", {
+    check(value) {
+      if (value.kind === "canceled") return;
+      const current = checkMutationResult(value.response, request, "SFTP credential save");
+      const config = current?.access.protocol === "sftp" ? current.access.config : undefined;
+      const expected = mutation.config;
+      if (!value.response.changed || current?.credentialSource.kind !== "vaultStatic"
+        || current.displayName !== mutation.displayName || !config || config.host !== expected.host
+        || config.port !== expected.port || config.username !== expected.username
+        || config.authentication !== expected.authentication
+        || (mutation.kind === "updateSftpConnection" && current.connectionRevision === mutation.expectedConnectionRevision)) {
+        throw new WireValidationError("SFTP credential save", "does not echo the committed credential action");
+      }
+    },
+  });
+}
+
+export async function readSftpTrust(connectionId: string, host: string, port: number): Promise<SftpTrustView> {
+  const raw = await invoke<unknown>("read_sftp_trust", { connectionId });
+  return validateWire(raw, validateSftpTrustView, "SFTP host key", {
+    check(value) {
+      if ([value.trusted, value.pending].some((key) => key !== undefined && (key.host !== host || key.port !== port))) {
+        throw new WireValidationError("SFTP host key", "does not match the Connection endpoint");
+      }
+    },
+  });
+}
+
+export async function changeSftpTrust(action: "confirm" | "dismiss", request: SftpHostKeyRequest): Promise<SftpHostKeyActionResponse> {
+  const raw = await invoke<unknown>(action === "confirm" ? "confirm_sftp_host_key" : "dismiss_sftp_host_key", { request });
+  return validateWire(raw, validateSftpHostKeyActionResponse, "SFTP host key action", {
+    check(value) {
+      if (value.kind === "applied" && (value.connectionId !== request.connectionId
+        || value.documentRevision !== request.expectedDocumentRevision + Number(action === "confirm"))) {
+        throw new WireValidationError("SFTP host key action", "does not echo the Connection");
+      }
+    },
+  });
+}
+
+export function connectSftpTrustChanges(onChange: () => void): Promise<() => void> {
+  return listen<unknown>(SFTP_TRUST_CHANGED_EVENT, (event) => {
+    if (validateSftpTrustChanged(event.payload)) onChange();
+  });
 }
 
 export async function checkHdfsConnection(request: HdfsConnectionCheckRequest): Promise<HdfsConnectionCheckResponse> {

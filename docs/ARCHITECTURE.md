@@ -1182,8 +1182,15 @@ the stream and its charges before producing the terminal usage. A directory
 walk reports EOF or its stopping limit. Ambiguous v3 path statuses stay
 indeterminate. The backend's stock
 OpenSSH test drives the Storage Access interface and typed authority.
+The remote development selection borrows the password or OpenSSH private
+key from the native Vault for each Explorer operation. The original
+Connection Revision, Binding and trust epoch identify that operation. The
+WebView receives only non-secret status and observed host-key facts. A native
+sheet confirms the original observation against the current saved identity.
+The Explorer publishes directory rows and Check Path reports the result of
+`LSTAT`. File capture is tracked separately.
 [SFTP verification](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
-[Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1244) ·
+[SFTP browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
 [Captured copy work](https://github.com/prisena/prisena/issues/1246)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in

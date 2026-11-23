@@ -232,10 +232,8 @@ impl SelectedWorkspaceRegistry {
             .filter(|root| root.summary.root_id == root_id)
             .ok_or_else(|| selected_hdfs_error("workspace-root"))?;
         match &root.source {
-            SelectedRootSource::Local(_) => Ok(None),
             SelectedRootSource::Hdfs(mount) => Ok(Some(Arc::clone(mount))),
-            #[cfg(feature = "s3")]
-            SelectedRootSource::S3(_) => Ok(None),
+            _ => Ok(None),
         }
     }
 

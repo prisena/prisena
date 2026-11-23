@@ -21,8 +21,10 @@ SFTP backend with the same owned OpenSSH fixture. This mode builds
 `prisena-storage-access` with `--locked --features sftp`. The ignored test
 checks first-contact and changed-key refusal, password and Ed25519
 authentication, raw names and `LSTAT`, partial directory output, Vault Lock
-and the four-attempt limit across Connection Revisions. The runner records
-its Storage Access source digests, endpoint bindings and cleanup outcome.
+and the four-attempt limit across Connection Revisions. The same mode builds
+`prisena-core` with SFTP and exercises Settings, native trust authority and
+Explorer projection on the fixture. The runner records both source digests,
+endpoint bindings and cleanup outcome.
 [SFTP restart](https://github.com/prisena/prisena/issues/1244)
 
 The 2026-11-23 run used `35d6fb495f0f05d2ce4570d45a703d9ae89d730f` with

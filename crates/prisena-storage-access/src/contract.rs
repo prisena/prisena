@@ -446,6 +446,11 @@ pub type BackendFuture<'a, T> =
 /// Successful, clean exchanges may return a connection to this instance.
 /// Use the I/O context for operation counters and bounded blocking work.
 pub trait Backend: Send + Sync + 'static {
+    #[cfg(feature = "sftp")]
+    fn prepare_credentials(&self, _io: IoContext) -> BackendFuture<'_, ()> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
     fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch>;
     fn stat(&self, request: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat>;
     fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>>;

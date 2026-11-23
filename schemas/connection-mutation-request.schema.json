@@ -205,6 +205,66 @@
           "additionalProperties": false,
           "properties": {
             "config": {
+              "$ref": "#/definitions/SftpConnectionSettingsV1"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createSftpConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "displayName",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/SftpConnectionSettingsV1"
+            },
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "expectedConnectionRevision": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateSftpConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "connectionId",
+            "displayName",
+            "expectedConnectionRevision",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
               "$ref": "#/definitions/HdfsConnectionSettingsV2"
             },
             "displayName": {
@@ -336,6 +396,66 @@
             },
             "root": {
               "$ref": "#/definitions/S3MountedRootV1"
+            }
+          },
+          "required": [
+            "displayName",
+            "kind",
+            "mountId",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createSftpMountedRoot"
+              ],
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/SftpMountedRootSettingsV1"
+            }
+          },
+          "required": [
+            "connectionId",
+            "displayName",
+            "kind",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateSftpMountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/SftpMountedRootSettingsV1"
             }
           },
           "required": [
@@ -640,6 +760,78 @@
         "bucket",
         "prefix",
         "regionBinding"
+      ],
+      "type": "object"
+    },
+    "SftpAuthenticationMethodV1": {
+      "description": "The only authentication methods D6 admits. The secret itself lives in the vault; this non-secret choice decides which native sheet collects it.",
+      "oneOf": [
+        {
+          "enum": [
+            "password"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ed25519 or ECDSA in OpenSSH format, optionally passphrase-protected.",
+          "enum": [
+            "openSshPrivateKey"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SftpConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/SftpAuthenticationMethodV1"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._@\\\\][A-Za-z0-9._@\\\\-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authentication",
+        "host",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "SftpMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
       ],
       "type": "object"
     },

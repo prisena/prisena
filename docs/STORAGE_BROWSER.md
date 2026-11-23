@@ -1,8 +1,8 @@
 # Storage Browser architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock HDFS and S3 browsing. The
-> historical SFTP, FTPS and controlled HDFS records describe the paused branch.
+> uses the Host Storage Access Layer for stock HDFS, S3 and SFTP browsing.
+> The later WP10–WP12 and controlled HDFS sections describe the paused branch.
 > [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
 ### HDFS on the remote development selection
@@ -69,6 +69,33 @@ and in-progress credential acquisition. Explorer listings carry metadata.
 An explicit Parquet Open checks the retained object row against the saved
 Mount and binds the literal key for conditional Host reads.
 [Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
+
+### SFTP on the remote development selection
+
+Connections stores the endpoint, username, authentication method and
+literal absolute mounted path. A native sheet collects the password. For
+OpenSSH key authentication, the native picker reads the selected file and
+requests a passphrase when the key is encrypted. The Vault entry owns that
+material. Portable Settings carries connection and mount data and requires
+fresh local credentials and trust after import.
+
+On first contact or a key change the SSH handshake ends before
+authentication. Connections shows the observed key. A native comparison
+sheet confirms a specific host-key observation against the current
+Connection and Settings revision. The trusted pin is local to that Binding.
+Check Path does one `LSTAT`. It can report an indeterminate path when
+SFTP v3 cannot distinguish lack of visibility from absence.
+
+The Window's Root uses `FreshPerOperation` and explicit activation. Each
+directory Slice borrows the current Vault Binding and opens one disposable
+SSH connection and one SFTP channel. It preserves raw names and the
+server's enumeration order. EOF qualifies completion. Reaching an operation
+limit keeps the observed rows with partial coverage. Vault lock fences new
+borrows. Binding replacement and deletion revoke the old Storage Session.
+A trust-epoch change refreshes the Root and requires a new browsing gesture.
+Files are browse-only in this selection until captured copies are enabled.
+[ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md) ·
+[Captured copy stage](https://github.com/prisena/prisena/issues/1246)
 
 ### Observation contract and earlier implementations
 

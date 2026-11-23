@@ -204,6 +204,11 @@ uses stock Hadoop 3.5.0. Paired native acceptance is tracked in the run-sheet.
 [HDFS Connections](docs/HDFS_CONNECTIONS.md) ·
 [Native run-sheets](docs/LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance)
 
+The same development selection supports SFTP mounted directory browsing.
+Save credentials in the native Vault and use Check Path to see the presented
+host key. Verify its fingerprint before browsing in Explorer.
+[SFTP browsing](docs/STORAGE_BROWSER.md#sftp-on-the-remote-development-selection)
+
 ## Current limitations
 
 - macOS development builds only; there is no signed/notarized release,
