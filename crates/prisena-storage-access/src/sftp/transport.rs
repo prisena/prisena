@@ -239,14 +239,15 @@ impl SftpConnection {
     pub(super) async fn finish(mut self, io: &IoContext) -> Result<(), StorageFailure> {
         let deadline: Instant = io.deadline().into();
         let wait = (Instant::now() + Duration::from_secs(2)).min(deadline);
+        let control = Arc::clone(&self.control);
         let eof = observe_cleanup(
             io,
-            &self.control,
+            &control,
             SftpBrowseStep::SendEof,
             2 * CONTROL_BYTES,
             wait,
             async {
-                self.control.expect_reply(0);
+                control.expect_reply(0);
                 self.channel.eof().await.map_err(|_| self.failure())?;
                 loop {
                     match self.channel.wait().await {

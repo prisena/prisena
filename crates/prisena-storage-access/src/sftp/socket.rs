@@ -4,9 +4,8 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, ready};
+use std::task::{Context, Poll, Waker, ready};
 
-use futures::task::AtomicWaker;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
@@ -39,13 +38,13 @@ enum Cleanup {
 impl Cleanup {
     fn available(
         &self,
-        waker: &AtomicWaker,
+        waiting: &mut Option<Waker>,
         cx: &Context<'_>,
     ) -> Poll<Result<u64, StorageFailure>> {
         match self {
             Self::Before => Poll::Ready(Ok(u64::MAX)),
             Self::Paused => {
-                waker.register(cx.waker());
+                *waiting = Some(cx.waker().clone());
                 Poll::Pending
             }
             Self::Active {
@@ -68,12 +67,17 @@ impl Cleanup {
     }
 }
 
+#[derive(Default)]
+struct CleanupFlow {
+    phase: Cleanup,
+    reading: Option<Waker>,
+    writing: Option<Waker>,
+}
+
 pub(super) struct SocketControl {
     cancel: CancellationToken,
     receive: Mutex<ReceiveWindow>,
-    cleanup: Mutex<Cleanup>,
-    reading: AtomicWaker,
-    writing: AtomicWaker,
+    cleanup: Mutex<CleanupFlow>,
     failure: Mutex<Option<StorageFailure>>,
 }
 
@@ -86,8 +90,6 @@ impl SocketControl {
                 end: CONTROL_BYTES,
             }),
             cleanup: Mutex::default(),
-            reading: AtomicWaker::new(),
-            writing: AtomicWaker::new(),
             failure: Mutex::new(None),
         })
     }
@@ -105,8 +107,8 @@ impl SocketControl {
 
     pub(super) fn pause_for_cleanup(&self) {
         let mut cleanup = lock(&self.cleanup);
-        if matches!(*cleanup, Cleanup::Before) {
-            *cleanup = Cleanup::Paused;
+        if matches!(cleanup.phase, Cleanup::Before) {
+            cleanup.phase = Cleanup::Paused;
         }
     }
 
@@ -115,18 +117,20 @@ impl SocketControl {
         remaining: u64,
         deadline: Instant,
     ) -> Result<CleanupWindow<'_>, StorageFailure> {
-        {
+        let waiting = {
             let mut cleanup = lock(&self.cleanup);
-            if !matches!(*cleanup, Cleanup::Paused) {
+            if !matches!(cleanup.phase, Cleanup::Paused) {
                 return Err(StorageFailure::Internal);
             }
-            *cleanup = Cleanup::Active {
+            cleanup.phase = Cleanup::Active {
                 remaining,
                 deadline,
             };
+            [cleanup.reading.take(), cleanup.writing.take()]
+        };
+        for waker in waiting.into_iter().flatten() {
+            waker.wake();
         }
-        self.reading.wake();
-        self.writing.wake();
         Ok(CleanupWindow(self))
     }
 
@@ -145,7 +149,7 @@ pub(super) struct CleanupWindow<'a>(&'a SocketControl);
 
 impl Drop for CleanupWindow<'_> {
     fn drop(&mut self) {
-        *lock(&self.0.cleanup) = Cleanup::Paused;
+        lock(&self.0.cleanup).phase = Cleanup::Paused;
     }
 }
 
@@ -201,7 +205,8 @@ impl AsyncRead for BoundedSocket {
             .checkpoint()
             .map_err(|error| socket.control.fail(error))?;
         let mut cleanup = lock(&socket.control.cleanup);
-        let cleanup_bytes = ready!(cleanup.available(&socket.control.reading, cx))
+        let flow = &mut *cleanup;
+        let cleanup_bytes = ready!(flow.phase.available(&mut flow.reading, cx))
             .map_err(|error| socket.control.fail(error))?;
         let mut receive = lock(&socket.control.receive);
         let wanted = target.remaining().min(socket.buffer.len());
@@ -228,7 +233,7 @@ impl AsyncRead for BoundedSocket {
             .usage
             .consumed(count)
             .map_err(|error| socket.control.fail(error))?;
-        cleanup.consumed(count);
+        flow.phase.consumed(count);
         receive.delivered += count;
         target.put_slice(input.filled());
         Poll::Ready(Ok(()))
@@ -251,7 +256,8 @@ impl AsyncWrite for BoundedSocket {
             .checkpoint()
             .map_err(|error| socket.control.fail(error))?;
         let mut cleanup = lock(&socket.control.cleanup);
-        let cleanup_bytes = ready!(cleanup.available(&socket.control.writing, cx))
+        let flow = &mut *cleanup;
+        let cleanup_bytes = ready!(flow.phase.available(&mut flow.writing, cx))
             .map_err(|error| socket.control.fail(error))?;
         let count = (bytes.len() as u64)
             .min(socket.usage.remaining())
@@ -270,7 +276,7 @@ impl AsyncWrite for BoundedSocket {
             .usage
             .consumed(written as u64)
             .map_err(|error| socket.control.fail(error))?;
-        cleanup.consumed(written as u64);
+        flow.phase.consumed(written as u64);
         Poll::Ready(Ok(written))
     }
 
