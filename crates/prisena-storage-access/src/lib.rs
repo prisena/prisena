@@ -12,6 +12,8 @@ pub mod hdfs;
 pub mod loopback;
 #[cfg(feature = "s3")]
 pub mod s3;
+#[cfg(feature = "sftp")]
+pub mod sftp;
 
 #[cfg(test)]
 mod tests;
@@ -367,7 +369,7 @@ async fn execute_call<T>(
         reason = io.stopped() => Err(reason),
         result = work => result,
     };
-    io.drain_blocking().await;
+    io.drain_tasks().await;
     io.checkpoint()?;
     result
 }

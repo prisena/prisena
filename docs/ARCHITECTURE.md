@@ -1166,6 +1166,26 @@ this Host route at 174.9% of the archive's median throughput.
 [Query benchmark](research/s3-query-throughput-20261123.md) ·
 [S3 restart](https://github.com/prisena/prisena/issues/1095)
 
+**SFTP backend.** The engine-free `sftp` feature of `prisena-storage-access`
+uses the archived russh 0.65.0 `ring` selection and bounded SFTP v3 browse
+codec. It provides directory listing and `LSTAT` over a single SSH channel
+inside one Storage Operation. Before network I/O the backend resolves that
+operation's original Binding through its credential source. Before
+authentication the native owner receives the observed host key and the
+decision for the configured pin. A first contact or key change ends the
+connection. A matching pin admits the chosen password or bounded OpenSSH
+key authentication. Each Operation retires its connection and releases its
+credential. A draining Session refuses new acquisition. The TCP stream
+checks the original Operation before each poll, charges actual wire bytes
+and caps input to one reply and its SSH control traffic. The call settles
+the stream and its charges before producing the terminal usage. A directory
+walk reports EOF or its stopping limit. Ambiguous v3 path statuses stay
+indeterminate. The backend's stock
+OpenSSH test drives the Storage Access interface and typed authority.
+[SFTP verification](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
+[Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1244) ·
+[Captured copy work](https://github.com/prisena/prisena/issues/1246)
+
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
 obtain a Storage Session during preparation. A Workspace Root authorizes

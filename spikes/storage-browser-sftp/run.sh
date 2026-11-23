@@ -10,6 +10,7 @@
 #                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
 #                            used to re-test a russh version (WP10a)
 #   ./run.sh --driver --only layout  WP14 finite marker/request-count cases
+#   ./run.sh --storage-access  exercise the current Host SFTP backend
 #   --debug-harness          layout protocol correctness only; default remains release
 #   ./run.sh --driver        drive the formal Driver instead: release-build the
 #                            prisena-core unit-test binary and run its ignored
@@ -45,6 +46,7 @@ DOCKER="$(command -v docker)"
 KEEP_IMAGE=0
 ONLY=""
 DRIVER=0
+STORAGE_ACCESS=0
 FAIL_CHECK=0
 DEBUG_HARNESS=0
 DRIVER_PROFILE=release
@@ -58,6 +60,7 @@ while [ $# -gt 0 ]; do
         --only) ONLY="$2"; shift ;;
         --lane-b) ENGINES="mini"; CARGO_FEATURES=(--no-default-features) ;;
         --driver) DRIVER=1 ;;
+        --storage-access) STORAGE_ACCESS=1 ;;
         --debug-harness) DEBUG_HARNESS=1 ;;
         --fail-check) FAIL_CHECK=1 ;;
         --results)
@@ -86,6 +89,10 @@ LIST_MODE="${SB_LIST_MODE:-complete}"
 case "$LIST_MODE" in complete|production-slice) ;; *) echo "invalid SB_LIST_MODE" >&2; exit 2 ;; esac
 if [ "$LIST_MODE" = production-slice ] && { [ "$DRIVER" != 1 ] || [ "$ONLY" != list ]; }; then
     echo "SB_LIST_MODE=production-slice requires --driver --only list" >&2
+    exit 2
+fi
+if [ "$STORAGE_ACCESS" = 1 ] && { [ "$DRIVER" = 1 ] || [ -n "$ONLY" ]; }; then
+    echo "--storage-access is a separate harness selection" >&2
     exit 2
 fi
 has_engine() { case " $ENGINES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
@@ -182,7 +189,19 @@ export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_RSA_ADDR="$RSA_ADDR" SB_REKE
 export SB_USER=browse SB_SECRETS="$WORK/client"
 export SB_CONTAINER="$CONTAINER" SB_DOCKER="$DOCKER"
 
-if [ "$DRIVER" = 1 ]; then
+if [ "$STORAGE_ACCESS" = 1 ]; then
+    DRIVER_PROFILE=debug
+    REPO="$(cd "$HERE/../.." && pwd)"
+    (cd "$REPO" && cargo test -p prisena-storage-access --locked --features sftp \
+        sftp::tests::stock_openssh_directory_operations_pin_trust_and_count_connection_attempts \
+        -- --ignored --exact --nocapture) > "$RESULTS/storage-access.log" 2>&1
+    if ! grep -q 'test result: ok. 1 passed; 0 failed' "$RESULTS/storage-access.log"; then
+        echo "the Storage Access fixture test did not run" >&2
+        exit 1
+    fi
+    DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"
+    DRIVER_DIRTY="$(cd "$REPO" && git status --porcelain -- crates/prisena-storage-access Cargo.lock | wc -l | tr -d ' ')"
+elif [ "$DRIVER" = 1 ]; then
     # ---- formal Driver (prisena-core, release unit-test binary) --------------
     REPO="$(cd "$HERE/../.." && pwd)"
     TEST_BIN="$(cd "$REPO" && cargo test -p prisena-core ${DRIVER_PROFILE_ARGS[@]+"${DRIVER_PROFILE_ARGS[@]}"} --locked --no-run --message-format=json 2>/dev/null \
@@ -414,7 +433,10 @@ if "$DRIVER" == "1":
     paths += list((root / "crates/prisena-core/src/workspace_browser").rglob("*.rs"))
     paths += [root / p for p in ["Cargo.toml", "Cargo.lock", "crates/prisena-core/src/workspace_root.rs",
         "crates/prisena-format-plugin-host/src/recognition.rs", "src-tauri/src/format_plugin_runtime.rs"]]
-base = root if "$DRIVER" == "1" else spike
+if "$STORAGE_ACCESS" == "1":
+    paths += list((root / "crates/prisena-storage-access/src").rglob("*.rs"))
+    paths += [root / p for p in ("Cargo.lock", "crates/prisena-storage-access/Cargo.toml")]
+base = root if "$DRIVER" == "1" or "$STORAGE_ACCESS" == "1" else spike
 json.dump({
     "date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
     "host": "$(uname -sm)",

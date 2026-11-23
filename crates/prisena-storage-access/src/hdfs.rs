@@ -242,12 +242,14 @@ impl HdfsBackend {
                 .map(|entry| EntryObservation {
                     kind: entry_kind(entry.kind),
                     hdfs: Some(hdfs_facts(&entry)),
+                    attributes: None,
                     #[cfg(feature = "s3")]
                     s3: None,
                     name: OsString::from(entry.name),
                 })
                 .collect(),
             continuation,
+            partial_limit: None,
         })
     }
 
@@ -277,6 +279,7 @@ impl HdfsBackend {
                     kind: entry_kind(entry.kind),
                     witness: None,
                     hdfs: Some(hdfs_facts(&entry)),
+                    attributes: None,
                 };
                 (value, observed_name_node(&operation)?)
             }
@@ -312,6 +315,7 @@ impl HdfsBackend {
                     kind: EntryKind::File,
                     witness: Some(witness),
                     hdfs: None,
+                    attributes: None,
                 };
                 (value, protection)
             }

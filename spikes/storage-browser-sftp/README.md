@@ -14,6 +14,27 @@ refer to their archived source cohort.
 [Current reference run](../../docs/research/sftp-ftps-reference-fixtures-20261123.md) ·
 [Pinned archive](https://github.com/prisena/prisena/tree/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-sftp)
 
+## Host Storage Access
+
+Run `./run.sh --storage-access --results /absolute/path` to drive the Host
+SFTP backend with the same owned OpenSSH fixture. This mode builds
+`prisena-storage-access` with `--locked --features sftp`. The ignored test
+checks first-contact and changed-key refusal, password and Ed25519
+authentication, raw names and `LSTAT`, partial directory output, Vault Lock
+and the four-attempt limit across Connection Revisions. The runner records
+its Storage Access source digests, endpoint bindings and cleanup outcome.
+[SFTP restart](https://github.com/prisena/prisena/issues/1244)
+
+The 2026-11-23 run used `35d6fb495f0f05d2ce4570d45a703d9ae89d730f` with
+OpenSSH 10.3p1 and OpenSSL 3.5.9. The image SHA-256 was
+`a37c1ff9994590f7274c00204be896601ac3f1cbb30a3c046d9b62a1a0cc8695`.
+The four port mappings used 127.0.0.1 ports 54096, 54097, 54094 and 54095.
+The ignored test passed with 62 recorded input hashes and verified cleanup.
+It reproduced the same non-definitive result for absent, non-directory and
+symlink-loop paths. The combined Storage Access suite passed 65 tests,
+including handshake cancellation, revocation and deadline, scope cutoff for
+physical reads and writes, and Vault Lock and Unlock around an old scope.
+
 The prototype's findings are in
 [storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md);
 the formal Driver's evidence, the russh 0.64.1/0.65.0 re-test and the russh

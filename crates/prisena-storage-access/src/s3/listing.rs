@@ -86,6 +86,7 @@ pub(super) fn parse(
                             EntryKind::File
                         },
                         hdfs: None,
+                        attributes: None,
                         s3: (!is_prefix).then_some(facts),
                     }),
                     ListedName::Marker => {}
@@ -116,6 +117,7 @@ pub(super) fn parse(
     Ok(DirectoryBatch {
         entries,
         continuation,
+        partial_limit: None,
         inspected_entries,
         unrepresentable_entries,
     })

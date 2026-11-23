@@ -267,7 +267,7 @@ pub struct IoContext {
     canceled: CancellationToken,
     sign_ins: Arc<SignInLimiter>,
     accounting: Arc<Mutex<CallAccounting>>,
-    blocking: TaskTracker,
+    tasks: TaskTracker,
     admission: Option<crate::CallAdmission>,
 }
 
@@ -290,7 +290,7 @@ impl IoContext {
             canceled,
             sign_ins,
             accounting: Arc::default(),
-            blocking: TaskTracker::new(),
+            tasks: TaskTracker::new(),
             admission,
         }
     }
@@ -299,9 +299,15 @@ impl IoContext {
         self.operation.id.deadline()
     }
 
-    #[cfg(any(feature = "hdfs-kerberos", feature = "s3"))]
+    #[cfg(any(feature = "hdfs-kerberos", feature = "s3", feature = "sftp"))]
     pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
         &self.operation.session.key
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn claim_sftp_connection(&self) -> Result<(), StorageFailure> {
+        self.checkpoint()?;
+        self.operation.claim_sftp_connection()
     }
 
     #[cfg(feature = "hdfs-kerberos")]
@@ -401,22 +407,33 @@ impl IoContext {
     }
 
     pub fn source_io(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
-        self.allow_bytes(ByteKind::Source, maximum)
+        self.allow_bytes(ByteKind::Source, maximum, true)
     }
 
     pub fn wire_io(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
-        self.allow_bytes(ByteKind::Wire, maximum)
+        self.allow_bytes(ByteKind::Wire, maximum, true)
     }
 
-    fn allow_bytes(&self, kind: ByteKind, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+    #[cfg(feature = "sftp")]
+    pub(crate) fn wire_io_at_most(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+        self.allow_bytes(ByteKind::Wire, maximum, false)
+    }
+
+    fn allow_bytes(
+        &self,
+        kind: ByteKind,
+        maximum: u64,
+        exact: bool,
+    ) -> Result<ByteAllowance, StorageFailure> {
         self.checkpoint()?;
         let budget = &self.operation.budget;
         let mut counters = lock(&budget.counters);
         let (used, in_progress) = kind.counters(&mut counters);
         let remaining = kind.limit(budget.envelope) - *used - *in_progress;
-        if maximum > remaining {
+        if exact && maximum > remaining {
             return Err(StorageFailure::Limit(kind.axis()));
         }
+        let maximum = maximum.min(remaining);
         *in_progress += maximum;
         Ok(ByteAllowance {
             context: self.clone(),
@@ -434,7 +451,7 @@ impl IoContext {
     {
         self.checkpoint()?;
         let context = self.clone();
-        let tracked = self.blocking.token();
+        let tracked = self.tasks.token();
         tokio::task::spawn_blocking(move || {
             let _tracked = tracked;
             context.checkpoint()?;
@@ -487,8 +504,8 @@ impl IoContext {
             .get_or_init(crate::s3::OperationState::default)
     }
 
-    #[cfg(feature = "s3")]
-    pub(crate) fn authorize_s3_credential<T>(
+    #[cfg(any(feature = "s3", feature = "sftp"))]
+    pub(crate) fn authorize_credential<T>(
         &self,
         admit: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
@@ -505,9 +522,14 @@ impl IoContext {
         self.operation.budget.envelope.source_bytes != 0
     }
 
-    pub(crate) async fn drain_blocking(&self) {
-        self.blocking.close();
-        self.blocking.wait().await;
+    #[cfg(feature = "sftp")]
+    pub(crate) fn track_socket(&self) -> tokio_util::task::task_tracker::TaskTrackerToken {
+        self.tasks.token()
+    }
+
+    pub(crate) async fn drain_tasks(&self) {
+        self.tasks.close();
+        self.tasks.wait().await;
     }
 }
 
@@ -567,9 +589,14 @@ pub struct ByteAllowance {
 }
 
 impl ByteAllowance {
-    #[cfg(feature = "s3")]
+    #[cfg(any(feature = "s3", feature = "sftp"))]
     pub(crate) fn remaining(&self) -> u64 {
         self.remaining
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn checkpoint(&self) -> Result<(), StorageFailure> {
+        self.context.checkpoint()
     }
 
     pub fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {
