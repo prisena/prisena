@@ -1160,8 +1160,10 @@ The remote development selection uses it for saved S3 Connections,
 Explorer prefix browsing, and Parquet range reads. A browsing Slice
 checks the exact saved Connection Revision. An explicit Open holds that
 Revision and observes one file. Later Jobs borrow its still-live Binding
-and validate the original witness.
+and validate the original witness. The fixed-object Query benchmark qualified
+this Host route at 174.9% of the archive's median throughput.
 [S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection) ·
+[Query benchmark](research/s3-query-throughput-20261123.md) ·
 [S3 restart](https://github.com/prisena/prisena/issues/1095)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
