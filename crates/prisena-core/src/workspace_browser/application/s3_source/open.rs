@@ -54,7 +54,7 @@ impl BrowserOpenSource {
     pub(crate) fn s3_range_selection(
         &self,
         workspace: &SelectedWorkspaceRegistry,
-    ) -> Result<RemoteRangeSelection, SelectedHostError> {
+    ) -> Result<BrowserRangeOpen, SelectedHostError> {
         let mount = self.s3_mount(workspace)?;
         let entry = &self.entry;
         let root = &mount.location;
@@ -79,20 +79,22 @@ impl BrowserOpenSource {
             return Err(range_error(StorageFailure::Limit(LimitAxis::ProtocolInput)));
         }
         let connection = mount.connection.clone();
-        Ok(RemoteRangeSelection {
-            session_key: connection.key.clone(),
+        Ok(BrowserRangeOpen {
             s3_credential_source: Some(connection.credential.clone()),
-            resolve_session: Box::new(move |storage, key| {
-                if *key != connection.key {
-                    return Err(StorageFailure::Revoked.into());
-                }
-                connection.session(storage)
-            }),
-            locator: location.into(),
-            picked_file: None,
-            protocol: "s3".into(),
-            source_name: wire_name(&entry.native.key.name).display,
-            source_path,
+            selection: RemoteRangeSelection {
+                session_key: connection.key.clone(),
+                resolve_session: Box::new(move |storage, key| {
+                    if *key != connection.key {
+                        return Err(StorageFailure::Revoked.into());
+                    }
+                    connection.session(storage)
+                }),
+                locator: location.into(),
+                picked_file: None,
+                protocol: "s3".into(),
+                source_name: wire_name(&entry.native.key.name).display,
+                source_path,
+            },
         })
     }
 }

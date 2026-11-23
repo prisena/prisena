@@ -60,8 +60,6 @@ impl BrowserOpenSource {
             protocol: "hdfs".into(),
             source_name: name.into(),
             source_path,
-            #[cfg(feature = "s3")]
-            s3_credential_source: None,
         })
     }
 }

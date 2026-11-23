@@ -998,12 +998,10 @@ fn validate_remote_overview_bounds(
 }
 
 fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> CommandResult<()> {
+    let literal_name = provenance.source_path.starts_with("hdfs://")
+        || provenance.source_path.starts_with("s3://");
     let bounded = [
-        (
-            &provenance.source_name,
-            1_024_usize,
-            !provenance.source_path.starts_with("hdfs://"),
-        ),
+        (&provenance.source_name, 1_024_usize, !literal_name),
         (&provenance.source_path, 8_192_usize, true),
         (&provenance.source_revision, 1_024_usize, true),
         (&provenance.modified_at, 128_usize, true),
@@ -3997,55 +3995,59 @@ mod tests {
         let policy = ParquetOpenBudget::default();
         let (local, _) = inspect_parquet_file_with_policy(&path, 72, &policy)
             .expect("local fixture should open");
-        let (remote, overview) =
-            futures::executor::block_on(inspect_parquet_file_from_random_access(
-                &reader,
-                RemoteParquetOverviewProvenance {
-                    source_name: " prisena-demo.parquet ".to_owned(),
-                    source_path: "hdfs://nn.example:8020/tables/%20prisena-demo.parquet%20"
-                        .to_owned(),
-                    source_revision: "remote-revision.complete-fixture".to_owned(),
-                    modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
-                },
-                73,
-                &policy,
-            ))
-            .expect("random-access fixture should retain a complete structure arena");
+        for source_path in [
+            "hdfs://nn.example:8020/tables/%20prisena-demo.parquet%20",
+            "s3://bucket/tables/%20prisena-demo.parquet%20",
+        ] {
+            let (remote, overview) =
+                futures::executor::block_on(inspect_parquet_file_from_random_access(
+                    &reader,
+                    RemoteParquetOverviewProvenance {
+                        source_name: " prisena-demo.parquet ".to_owned(),
+                        source_path: source_path.to_owned(),
+                        source_revision: "remote-revision.complete-fixture".to_owned(),
+                        modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+                    },
+                    73,
+                    &policy,
+                ))
+                .expect("random-access fixture should retain a complete structure arena");
 
-        assert_eq!(remote.structure_counts(), local.structure_counts());
-        assert_eq!(
-            serde_json::to_value(get_row_groups(&remote, 0, 500)).unwrap(),
-            serde_json::to_value(get_row_groups(&local, 0, 500)).unwrap()
-        );
-        for row_group in 0..local.structure_counts().row_groups {
+            assert_eq!(remote.structure_counts(), local.structure_counts());
             assert_eq!(
-                serde_json::to_value(get_column_chunks(&remote, row_group, 0, 500)).unwrap(),
-                serde_json::to_value(get_column_chunks(&local, row_group, 0, 500)).unwrap()
+                serde_json::to_value(get_row_groups(&remote, 0, 500)).unwrap(),
+                serde_json::to_value(get_row_groups(&local, 0, 500)).unwrap()
             );
-            let columns = local.structure.column_chunks[row_group].len();
-            for column in 0..columns {
+            for row_group in 0..local.structure_counts().row_groups {
                 assert_eq!(
-                    serde_json::to_value(
-                        get_parquet_pages(&remote, row_group, column, 0, 500).unwrap()
-                    )
-                    .unwrap(),
-                    serde_json::to_value(
-                        get_parquet_pages(&local, row_group, column, 0, 500).unwrap()
-                    )
-                    .unwrap()
+                    serde_json::to_value(get_column_chunks(&remote, row_group, 0, 500)).unwrap(),
+                    serde_json::to_value(get_column_chunks(&local, row_group, 0, 500)).unwrap()
                 );
+                let columns = local.structure.column_chunks[row_group].len();
+                for column in 0..columns {
+                    assert_eq!(
+                        serde_json::to_value(
+                            get_parquet_pages(&remote, row_group, column, 0, 500).unwrap()
+                        )
+                        .unwrap(),
+                        serde_json::to_value(
+                            get_parquet_pages(&local, row_group, column, 0, 500).unwrap()
+                        )
+                        .unwrap()
+                    );
+                }
             }
+            assert_eq!(overview.source_revision, "remote-revision.complete-fixture");
+            assert_eq!(overview.source_name, " prisena-demo.parquet ");
+            assert!(remote.retained_bytes() > overview.footer_bytes);
+            assert!(remote.metadata_source_read_bytes() >= overview.footer_bytes);
+            assert!(
+                overview
+                    .warnings
+                    .iter()
+                    .all(|warning| !warning.contains("does not publish"))
+            );
         }
-        assert_eq!(overview.source_revision, "remote-revision.complete-fixture");
-        assert_eq!(overview.source_name, " prisena-demo.parquet ");
-        assert!(remote.retained_bytes() > overview.footer_bytes);
-        assert!(remote.metadata_source_read_bytes() >= overview.footer_bytes);
-        assert!(
-            overview
-                .warnings
-                .iter()
-                .all(|warning| !warning.contains("does not publish"))
-        );
     }
 
     #[test]

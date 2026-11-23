@@ -22,6 +22,13 @@ enum OpenBacking {
     S3,
 }
 
+#[cfg(any(feature = "hdfs", feature = "s3"))]
+pub(crate) struct BrowserRangeOpen {
+    pub selection: crate::RemoteRangeSelection,
+    #[cfg(feature = "s3")]
+    pub s3_credential_source: Option<crate::application_settings::CredentialSource>,
+}
+
 #[cfg(feature = "hdfs")]
 #[path = "hdfs_source/open.rs"]
 mod hdfs;
@@ -53,10 +60,14 @@ impl BrowserOpenSource {
     pub(crate) fn range_selection(
         &self,
         workspace: &crate::workspace_root::SelectedWorkspaceRegistry,
-    ) -> Result<crate::RemoteRangeSelection, SelectedHostError> {
+    ) -> Result<BrowserRangeOpen, SelectedHostError> {
         match self.backing {
             #[cfg(feature = "hdfs")]
-            OpenBacking::Hdfs => self.hdfs_range_selection(workspace),
+            OpenBacking::Hdfs => Ok(BrowserRangeOpen {
+                selection: self.hdfs_range_selection(workspace)?,
+                #[cfg(feature = "s3")]
+                s3_credential_source: None,
+            }),
             #[cfg(feature = "s3")]
             OpenBacking::S3 => self.s3_range_selection(workspace),
             OpenBacking::Local(_) => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),

@@ -38,8 +38,6 @@ pub struct RemoteRangeSelection {
     pub protocol: String,
     pub source_name: String,
     pub source_path: String,
-    #[cfg(feature = "s3")]
-    pub(crate) s3_credential_source: Option<crate::application_settings::CredentialSource>,
 }
 
 /// An opening's previously observed identity, checked once against the
@@ -238,7 +236,21 @@ impl RangeSources {
 
     pub(crate) fn bind(
         &mut self,
+        selection: RemoteRangeSelection,
+    ) -> Result<Arc<RangeBinding>, SelectedHostError> {
+        self.bind_selection(
+            selection,
+            #[cfg(feature = "s3")]
+            None,
+        )
+    }
+
+    pub(crate) fn bind_selection(
+        &mut self,
         mut selection: RemoteRangeSelection,
+        #[cfg(feature = "s3")] s3_credential_source: Option<
+            crate::application_settings::CredentialSource,
+        >,
     ) -> Result<Arc<RangeBinding>, SelectedHostError> {
         #[cfg(feature = "hdfs-kerberos")]
         if self.settings_authority_revoked {
@@ -282,6 +294,8 @@ impl RangeSources {
         let identity = Arc::new(RangeIdentity {
             storage: self.storage()?,
             selection,
+            #[cfg(feature = "s3")]
+            s3_credential_source,
             fence: watch::channel(None).0,
         });
         self.sources.push(Arc::downgrade(&identity));
@@ -366,6 +380,8 @@ impl RangeSources {
 struct RangeIdentity {
     storage: Arc<StorageAccess>,
     selection: RemoteRangeSelection,
+    #[cfg(feature = "s3")]
+    s3_credential_source: Option<crate::application_settings::CredentialSource>,
     fence: watch::Sender<Option<StorageFailure>>,
 }
 
@@ -472,7 +488,7 @@ impl RangeBinding {
             return Err(reason);
         }
         #[cfg(feature = "s3")]
-        if let Some(credential) = &self.identity.selection.s3_credential_source {
+        if let Some(credential) = &self.identity.s3_credential_source {
             self.identity
                 .storage
                 .prepare_opened_s3_source(

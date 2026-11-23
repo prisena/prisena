@@ -828,7 +828,7 @@ It drops the observation if the Job left readiness. Only a matching witness
 allows the Format Plugin Host to create the socketpair and send supply.
 After the HDFS Open's final source fence, its attachment carries the Host's
 observed protection projection. The Workbench requires an explicit gesture
-for live reads on this source. Retained projections use the existing Worker
+for live reads on HDFS and S3. Retained projections use the existing Worker
 Session without range supply.
 
 `JobRequest` reserves tag `8` and name `reader_range`. Its body uses

@@ -156,8 +156,6 @@ impl Harness {
             protocol: "loopback".into(),
             source_name: "source.parquet".into(),
             source_path: "loopback:///source.parquet".into(),
-            #[cfg(feature = "s3")]
-            s3_credential_source: None,
         }
     }
 

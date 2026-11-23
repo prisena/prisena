@@ -74,8 +74,6 @@ pub fn loopback_range_selection(
         protocol: "loopback".into(),
         source_name: name.to_string_lossy().into_owned(),
         source_path: location.into(),
-        #[cfg(feature = "s3")]
-        s3_credential_source: None,
     })
 }
 

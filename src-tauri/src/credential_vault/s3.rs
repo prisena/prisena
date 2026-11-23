@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use prisena_core::application_settings::{NativeSettings, SettingsSnapshot, SettingsStartup};
+use prisena_core::application_settings::{
+    CredentialSource, NativeSettings, SettingsSnapshot, SettingsStartup,
+};
 use prisena_core::connection_registry::{
     ConnectionMutationResponse, PreparedS3CredentialMutation, S3_CREDENTIAL_BINDING_PREFIX,
     parse_s3_credential_expiry,
@@ -141,8 +143,8 @@ impl VaultS3Credentials {
     fn with_saved_binding<T>(
         &self,
         key: &StorageSessionKey,
-        use_vault: bool,
-        current_revision_only: bool,
+        expected_source: CredentialSource,
+        revision: RevisionAccess,
         use_binding: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
         let settings = self
@@ -159,8 +161,9 @@ impl VaultS3Credentials {
             .map_err(|_| StorageFailure::Revoked)?;
         if current.key.credential_binding != key.credential_binding
             || current.key.trust_epoch != key.trust_epoch
-            || current.uses_vault() != use_vault
-            || (current_revision_only && current.key.connection_revision != key.connection_revision)
+            || current.credential != expected_source
+            || (revision == RevisionAccess::Current
+                && current.key.connection_revision != key.connection_revision)
         {
             return Err(StorageFailure::Revoked);
         }
@@ -169,9 +172,9 @@ impl VaultS3Credentials {
     fn read_static(
         &self,
         key: &StorageSessionKey,
-        current_revision_only: bool,
+        revision: RevisionAccess,
     ) -> Result<S3StaticCredential, StorageFailure> {
-        self.with_saved_binding(key, true, current_revision_only, || {
+        self.with_saved_binding(key, CredentialSource::VaultStatic {}, revision, || {
             let vault = self
                 .vault
                 .upgrade()
@@ -194,27 +197,43 @@ impl VaultS3Credentials {
     }
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RevisionAccess {
+    Current,
+    OpenedSource,
+}
+
 impl S3CredentialSource for VaultS3Credentials {
     fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
-        self.with_saved_binding(key, false, true, || Ok(()))
+        self.with_saved_binding(
+            key,
+            CredentialSource::Anonymous {},
+            RevisionAccess::Current,
+            || Ok(()),
+        )
     }
 
     fn read_s3_credentials(
         &self,
         key: &StorageSessionKey,
     ) -> Result<S3StaticCredential, StorageFailure> {
-        self.read_static(key, true)
+        self.read_static(key, RevisionAccess::Current)
     }
 
     fn authorize_opened_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
-        self.with_saved_binding(key, false, false, || Ok(()))
+        self.with_saved_binding(
+            key,
+            CredentialSource::Anonymous {},
+            RevisionAccess::OpenedSource,
+            || Ok(()),
+        )
     }
 
     fn read_opened_s3_credentials(
         &self,
         key: &StorageSessionKey,
     ) -> Result<S3StaticCredential, StorageFailure> {
-        self.read_static(key, false)
+        self.read_static(key, RevisionAccess::OpenedSource)
     }
 }
 

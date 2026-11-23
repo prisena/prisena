@@ -407,7 +407,10 @@ mod tests {
         opened
             .verify_s3_open(workbench.workspace(), settings.snapshot())
             .unwrap();
-        let range = opened.range_selection(workbench.workspace()).unwrap();
+        let range = opened
+            .range_selection(workbench.workspace())
+            .unwrap()
+            .selection;
         assert_eq!(
             range.locator.as_s3().unwrap().object_key(),
             Some(b"oracle/sample.parquet".as_slice())

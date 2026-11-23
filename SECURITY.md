@@ -543,6 +543,27 @@ validate their own Window/source authority; the renderer has no generic dialog
 permission. The separate `prisena-editor-*` capability contains only
 `core:default`. Neither capability uses an unrestricted `*` Window pattern.
 
+## S3 Host range access
+
+The remote development selection uses native Settings to bind an explicit
+Parquet Open to a saved Connection Revision, Credential Binding, trust epoch
+and literal object key. Explorer receives bounded listing metadata. A
+reading operation borrows its credential from the native Vault and holds
+the original opened Revision. Binding revocation or Connection deletion
+fences affected Jobs and their late results.
+
+The Host uses HTTPS with system trust by default. Cleartext HTTP requires
+explicit selection and stays labeled in Explorer. The HTTP client refuses
+redirects. The Host observes length, Last-Modified, a strong ETag and any
+version ID, then conditions each GET with the retained ETag and version
+selector. Response ranges, lengths and validators must agree before bytes
+are delivered. The Host observes the witness again before publishing success.
+
+The confined Format Worker receives a Job-scoped Range Channel and bounded
+source facts. Its sandbox uses the same profile without network rules.
+[Storage Access Layer](docs/ARCHITECTURE.md#storage-access-layer) ·
+[Range Channel](docs/PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
+
 ## Historical S3 trust extension
 
 In the paused remote branch, ADR-0053 through ADR-0056 and
