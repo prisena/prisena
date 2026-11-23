@@ -171,7 +171,7 @@ pub(crate) async fn present_for_owner<R: Runtime>(
         .map_err(|_| "vaultSheetUnavailable".to_owned())?
 }
 
-fn read_field(value: &NSString, maximum: usize) -> Result<Zeroizing<String>, String> {
+pub(crate) fn read_field(value: &NSString, maximum: usize) -> Result<Zeroizing<String>, String> {
     let units = value.len_utf16();
     if units > maximum {
         return Err("vaultInvalidPassword".to_owned());

@@ -21,8 +21,10 @@ SFTP backend with the same owned OpenSSH fixture. This mode builds
 `prisena-storage-access` with `--locked --features sftp`. The ignored test
 checks first-contact and changed-key refusal, password and Ed25519
 authentication, raw names and `LSTAT`, partial directory output, Vault Lock
-and the four-attempt limit across Connection Revisions. The runner records
-its Storage Access source digests, endpoint bindings and cleanup outcome.
+and the four-attempt limit across Connection Revisions. The same mode builds
+`prisena-core` with SFTP and exercises Settings, native trust authority and
+Explorer projection on the fixture. The runner records both source digests,
+endpoint bindings and cleanup outcome.
 [SFTP restart](https://github.com/prisena/prisena/issues/1244)
 
 The 2026-11-23 run used `35d6fb495f0f05d2ce4570d45a703d9ae89d730f` with
@@ -34,6 +36,24 @@ It reproduced the same non-definitive result for absent, non-directory and
 symlink-loop paths. The combined Storage Access suite passed 65 tests,
 including handshake cancellation, revocation and deadline, scope cutoff for
 physical reads and writes, and Vault Lock and Unlock around an old scope.
+
+On 2026-11-24 the same harness passed both Host tests at
+`7a4f3c0ac494af687b80ff1255e69b686e66f92d`. It used OpenSSH 10.3p1 with
+OpenSSL 3.5.9 on macOS 27.0.1 and fixture image
+`sha256:177e0969c818013aa94640d86a7643c5fdea0b40ed259d3cf83df9f0eb662836`.
+The Explorer test confirmed an observed key, preserved raw names, retained
+more than 500 rows of the 100,000-entry fixture at the request ceiling, and
+reported `EndpointUnavailable` after a held five-second SSH handshake.
+Both tests released their fixture sockets and container. The separate
+macOS smoke used the same runtime commit and `loopback-development.json`.
+Computer Use exercised the Vault password sheet, local Connection Check,
+first-contact refusal, matching host-key fingerprint, Escape cancellation,
+explicit Trust, Check Path and four Explorer rows. The Cancel button was
+the highlighted default in the trust sheet. The Format Worker Build ID was
+`2f8f2c329e303e15`. The Host and bundled Worker SHA-256 digests were
+`d2c46c80665442d166cc10921b17727092edca4586b341f4b31a4ee282a6531c` and
+`c257aad3507f48f3d8f4091c68ea5760cd5caa30823f2b3a1feba7a47eb77d16`.
+[PR #1251](https://github.com/prisena/prisena/pull/1251)
 
 The prototype's findings are in
 [storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md);

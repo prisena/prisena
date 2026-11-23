@@ -15,14 +15,28 @@ mod hdfs;
 pub use hdfs::{HdfsConnectionBinding, HdfsWorkspaceMount};
 #[cfg(feature = "s3")]
 mod s3;
+#[cfg(feature = "sftp")]
+mod sftp;
+#[cfg(feature = "sftp")]
+pub use crate::sftp_settings::{
+    SftpAuthenticationMethodV1, SftpConnectionSettingsV1, SftpHostKeyTrustV1,
+    SftpMountedRootSettingsV1, escape_for_native_display,
+};
 #[cfg(feature = "hdfs-kerberos")]
 pub use prisena_storage_access::hdfs::{HdfsKeytabSource, HdfsVaultKeytab};
 #[cfg(feature = "s3")]
 pub use prisena_storage_access::s3::{S3CredentialSource, S3StaticCredential};
-#[cfg(any(feature = "hdfs-kerberos", feature = "s3"))]
+#[cfg(feature = "sftp")]
+pub use prisena_storage_access::sftp::{
+    HostKeyDecision, HostKeyPin, MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, ObservedHostKey,
+    SftpBindingSource, SftpKeyHeader, SftpKeyImportError, SftpSecret, inspect_sftp_key,
+};
+#[cfg(any(feature = "hdfs-kerberos", feature = "s3", feature = "sftp"))]
 pub use prisena_storage_access::{StorageFailure, StorageSessionKey};
 #[cfg(feature = "s3")]
 pub use s3::{S3ConnectionBinding, S3WorkspaceMount};
+#[cfg(feature = "sftp")]
+pub use sftp::{SftpConnectionBinding, SftpWorkspaceMount};
 
 macro_rules! count_browser_io {
     ($op:ident) => {
@@ -102,6 +116,39 @@ pub struct OpenS3MountedRootRequest {
     #[schemars(regex = "crate::connection_registry::REGISTRY_ID_PATTERN")]
     pub mount_id: String,
     pub expected_document_revision: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SftpMountedRootRequest {
+    #[schemars(regex = "crate::connection_registry::REGISTRY_ID_PATTERN")]
+    pub mount_id: String,
+    pub expected_document_revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SftpPathCheckStatus {
+    Directory,
+    NotDirectory,
+    Indeterminate,
+    TrustChanged,
+    CredentialUnavailable,
+    PermissionDenied,
+    Unauthorized,
+    Deadline,
+    EndpointUnavailable,
+    Throttled,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SftpPathCheck {
+    pub mount_id: String,
+    pub connection_revision: String,
+    pub trust_epoch: u64,
+    pub path: String,
+    pub status: SftpPathCheckStatus,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -212,6 +259,8 @@ enum SelectedRootSource {
     Hdfs(Arc<HdfsWorkspaceMount>),
     #[cfg(feature = "s3")]
     S3(Arc<S3WorkspaceMount>),
+    #[cfg(feature = "sftp")]
+    Sftp(Arc<SftpWorkspaceMount>),
 }
 
 struct RootRecord {
@@ -230,6 +279,11 @@ impl RootRecord {
             )),
             #[cfg(feature = "s3")]
             SelectedRootSource::S3(_) => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "local-workspace-root",
+            )),
+            #[cfg(feature = "sftp")]
+            SelectedRootSource::Sftp(_) => Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
                 "local-workspace-root",
             )),

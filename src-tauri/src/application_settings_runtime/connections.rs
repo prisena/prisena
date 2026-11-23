@@ -26,6 +26,8 @@ mod native_owner;
 pub(crate) mod portable;
 #[cfg(target_os = "macos")]
 pub(crate) mod s3;
+#[cfg(prisena_remote_sources)]
+pub(crate) mod sftp;
 
 #[tauri::command]
 pub(crate) async fn get_connection_registry(
@@ -83,6 +85,9 @@ async fn commit_connection_mutation<R: Runtime>(
     let host = app.state::<crate::SelectedHostState>();
     let startup = state.startup.clone();
     let effects = host.inner().clone();
+    let sftp_observations = app
+        .try_state::<crate::credential_vault::sftp::SftpAuthority>()
+        .map(|authority| authority.observations.clone());
     let (result, retired) = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
@@ -93,6 +98,10 @@ async fn commit_connection_mutation<R: Runtime>(
             let current = settings.snapshot();
             effects.reconcile_hdfs_settings(&previous, current);
             effects.reconcile_s3_settings(&previous, current);
+            effects.reconcile_sftp_settings(&previous, current);
+            if let Some(observations) = &sftp_observations {
+                observations.sync_settings(current);
+            }
             previous
                 .connections()
                 .iter()
@@ -100,7 +109,9 @@ async fn commit_connection_mutation<R: Runtime>(
                 .filter(|record| {
                     matches!(
                         &record.access,
-                        ConnectionAccess::Hdfs(_) | ConnectionAccess::S3(_)
+                        ConnectionAccess::Hdfs(_)
+                            | ConnectionAccess::S3(_)
+                            | ConnectionAccess::Sftp(_)
                     ) && matches!(
                         record.credential_binding.source,
                         CredentialSource::VaultStatic {}

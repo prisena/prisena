@@ -92,6 +92,27 @@ pub fn valid_sftp_username(username: &str) -> bool {
         })
 }
 
+/// Preserve the boundaries of facts presented in a native trust sheet.
+#[cfg(feature = "sftp")]
+pub fn escape_for_native_display(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    let mut previous: Option<char> = None;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let next = characters.peek().copied();
+        let lone_space = character == ' '
+            && previous.is_some_and(|c| c != ' ')
+            && next.is_some_and(|c| c != ' ');
+        if is_unsafe_display_character(character) || (character == ' ' && !lone_space) {
+            escaped.push_str(&format!("\\u{{{:04X}}}", character as u32));
+        } else {
+            escaped.push(character);
+        }
+        previous = Some(character);
+    }
+    escaped
+}
+
 /// Characters a native AppKit sheet could lay out as a new line, a reordered
 /// run or invisible text: Unicode general categories Cc (C0, DEL and C1,
 /// including U+0085), Zl and Zp (U+2028, U+2029) and Cf (bidi controls such as

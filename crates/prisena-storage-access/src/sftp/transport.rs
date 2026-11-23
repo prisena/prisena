@@ -17,10 +17,11 @@ use tokio_util::sync::DropGuard;
 
 use crate::{IoContext, StorageFailure, lock};
 
+use super::admission::{observe, observe_cleanup};
 use super::credential::{SftpAuthentication, SftpSecret};
-use super::socket::{BoundedSocket, SocketControl};
+use super::socket::{BoundedSocket, CONTROL_BYTES, SocketControl};
 use super::trust::{self, HostKeyDecision, HostKeyPin, ObservedHostKey};
-use super::{SftpBindingSource, SftpEndpoint};
+use super::{SftpBindingSource, SftpBrowseStep, SftpEndpoint};
 
 const KEX: &[kex::Name] = &[
     kex::MLKEM768X25519_SHA256,
@@ -238,33 +239,44 @@ impl SftpConnection {
     pub(super) async fn finish(mut self, io: &IoContext) -> Result<(), StorageFailure> {
         let deadline: Instant = io.deadline().into();
         let wait = (Instant::now() + Duration::from_secs(2)).min(deadline);
-        self.control.expect_reply(0);
-        let mut closed = false;
-        if Instant::now() < wait && matches!(timeout_at(wait, self.channel.eof()).await, Ok(Ok(())))
-        {
-            loop {
-                match timeout_at(wait, self.channel.wait()).await {
-                    Ok(Some(ChannelMsg::Close) | None) => {
-                        closed = true;
-                        break;
+        let control = Arc::clone(&self.control);
+        let eof = observe_cleanup(
+            io,
+            &control,
+            SftpBrowseStep::SendEof,
+            2 * CONTROL_BYTES,
+            wait,
+            async {
+                control.expect_reply(0);
+                self.channel.eof().await.map_err(|_| self.failure())?;
+                loop {
+                    match self.channel.wait().await {
+                        Some(ChannelMsg::Close) | None => return Ok(()),
+                        Some(ChannelMsg::Data { .. }) => return Err(StorageFailure::Protocol),
+                        Some(_) => {}
                     }
-                    Ok(Some(ChannelMsg::Data { .. })) => return Err(StorageFailure::Protocol),
-                    Ok(Some(_)) => {}
-                    Err(_) => break,
                 }
+            },
+        )
+        .await;
+        if let Err(error) = eof
+            && (error != StorageFailure::Deadline
+                || Instant::now() >= deadline
+                || self.control.failure().is_some())
+        {
+            return Err(error);
+        }
+        // R1: on silence retire the TCP socket locally. A client-first CLOSE
+        // has no visible confirmation and could outlive its transport ticket.
+        observe(io, SftpBrowseStep::JoinConnection, 0, async {
+            self.control.cancellation().cancel();
+            let join_by = (Instant::now() + Duration::from_millis(250)).min(deadline);
+            if timeout_at(join_by, &mut self.session).await.is_err() {
+                return Err(StorageFailure::Deadline);
             }
-        }
-        // R1: a client-first CLOSE's confirmation is invisible. Send it
-        // only after silence and retire the connection without waiting for it.
-        if !closed && Instant::now() < deadline {
-            let close_by = (Instant::now() + Duration::from_millis(100)).min(deadline);
-            let _ = timeout_at(close_by, self.channel.close()).await;
-        }
-        self.control.cancellation().cancel();
-        let join_by = (Instant::now() + Duration::from_millis(250)).min(deadline);
-        if timeout_at(join_by, &mut self.session).await.is_err() {
-            return Err(StorageFailure::Deadline);
-        }
+            Ok(())
+        })
+        .await?;
         if self.rekey_refused.load(Ordering::Acquire) {
             return Err(StorageFailure::Protocol);
         }
@@ -291,8 +303,12 @@ async fn connect_tcp(endpoint: &SftpEndpoint, io: &IoContext) -> Result<TcpStrea
         })
         .await?;
     for address in addresses {
-        io.attempt()?;
-        if let Ok(stream) = TcpStream::connect(address).await {
+        let connected = observe(io, SftpBrowseStep::Request, 0, async {
+            io.attempt()?;
+            Ok(TcpStream::connect(address).await.ok())
+        })
+        .await?;
+        if let Some(stream) = connected {
             stream
                 .set_nodelay(true)
                 .map_err(|_| StorageFailure::EndpointUnavailable)?;
@@ -309,9 +325,17 @@ pub(super) async fn open(
     source: &Arc<dyn SftpBindingSource>,
     io: &IoContext,
 ) -> Result<SftpConnection, StorageFailure> {
-    // One connection attempt is admitted per operation, before DNS or TCP.
-    let _sign_in = io.sign_in().await?;
-    let connect_by = (Instant::now() + Duration::from_secs(10)).min(io.deadline().into());
+    // A queued operation may already hold a secret when an earlier handshake
+    // records a key change. Recheck after taking the connection's sign-in slot.
+    let gate = io.reserve_sign_in().await?;
+    let owner = Arc::clone(source);
+    io.run_blocking(move |work| owner.authorize_connect(work.session_key()))
+        .await?;
+    let _sign_in = observe(io, SftpBrowseStep::Authenticate, 0, async {
+        io.debit_sign_in(gate, io.reserve_last_sftp_attempt())
+    })
+    .await?;
+    let connect_by = (Instant::now() + Duration::from_secs(5)).min(io.deadline().into());
     let control = SocketControl::new();
     let cancel = control.cancellation().drop_guard();
     let observed: Observation = Arc::default();
@@ -324,10 +348,11 @@ pub(super) async fn open(
     };
     let handshake = timeout_at(connect_by, async {
         let tcp = connect_tcp(endpoint, io).await?;
-        let socket = BoundedSocket::new(tcp, io, Arc::clone(&control))?;
-        Ok::<_, StorageFailure>(
-            client::connect_stream(Arc::new(client_config()), socket, handler).await,
-        )
+        observe(io, SftpBrowseStep::Request, 2 * CONTROL_BYTES, async {
+            let socket = BoundedSocket::new(tcp, io, Arc::clone(&control))?;
+            Ok(client::connect_stream(Arc::new(client_config()), socket, handler).await)
+        })
+        .await
     })
     .await;
     let observed = lock(&observed).take();
@@ -362,33 +387,64 @@ pub(super) async fn open(
     let authentication = io
         .run_blocking(move |_| material.prepare().map_err(Into::into))
         .await?;
-    let authenticated = match authentication {
-        SftpAuthentication::Password(password) => {
-            session
-                .authenticate_password(&endpoint.username, password.as_str())
-                .await
+    let authenticated = observe(io, SftpBrowseStep::Request, 2 * CONTROL_BYTES, async {
+        control.expect_reply(0);
+        match authentication {
+            SftpAuthentication::Password(password) => {
+                session
+                    .authenticate_password(&endpoint.username, password.as_str())
+                    .await
+            }
+            SftpAuthentication::PrivateKey(key) => {
+                session
+                    .authenticate_publickey(
+                        &endpoint.username,
+                        PrivateKeyWithHashAlg::new(key, None),
+                    )
+                    .await
+            }
         }
-        SftpAuthentication::PrivateKey(key) => {
-            session
-                .authenticate_publickey(&endpoint.username, PrivateKeyWithHashAlg::new(key, None))
-                .await
-        }
-    }
-    .map_err(|_| control.failure().unwrap_or(StorageFailure::Protocol))?;
+        .map_err(|_| control.failure().unwrap_or(StorageFailure::Protocol))
+    })
+    .await?;
     if !authenticated.success() {
         return Err(StorageFailure::Unauthorized {
             method_mismatch: false,
         });
     }
     io.checkpoint()?;
-    let channel = session
-        .channel_open_session()
-        .await
-        .map_err(|_| control.failure().unwrap_or(StorageFailure::Protocol))?;
-    channel
-        .request_subsystem(true, "sftp")
-        .await
-        .map_err(|_| control.failure().unwrap_or(StorageFailure::Protocol))?;
+    let mut channel = observe(io, SftpBrowseStep::Request, 2 * CONTROL_BYTES, async {
+        control.expect_reply(0);
+        session
+            .channel_open_session()
+            .await
+            .map_err(|_| control.failure().unwrap_or(StorageFailure::Protocol))
+    })
+    .await?;
+    observe(io, SftpBrowseStep::Request, 2 * CONTROL_BYTES, async {
+        control.expect_reply(0);
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|_| control.failure().unwrap_or(StorageFailure::Protocol))?;
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => return Ok(()),
+                Some(
+                    ChannelMsg::Data { .. }
+                    | ChannelMsg::ExtendedData { .. }
+                    | ChannelMsg::Failure
+                    | ChannelMsg::Close
+                    | ChannelMsg::Eof,
+                )
+                | None => {
+                    return Err(control.failure().unwrap_or(StorageFailure::Protocol));
+                }
+                Some(_) => {}
+            }
+        }
+    })
+    .await?;
     Ok(SftpConnection {
         channel,
         control,

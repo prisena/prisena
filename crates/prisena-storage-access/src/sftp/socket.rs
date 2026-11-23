@@ -4,16 +4,17 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, ready};
+use std::task::{Context, Poll, Waker, ready};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 
 use crate::{ByteAllowance, IoContext, LimitAxis, StorageFailure, lock};
 
-const CONTROL_BYTES: u64 = 64 * 1024;
+pub(super) const CONTROL_BYTES: u64 = 64 * 1024;
 const READ_BUFFER_BYTES: usize = 32 * 1024;
 const REKEY_SAFE_WIRE_BYTES: u64 = 768 * 1024 * 1024;
 
@@ -23,9 +24,60 @@ struct ReceiveWindow {
     end: u64,
 }
 
+#[derive(Default)]
+enum Cleanup {
+    #[default]
+    Before,
+    Paused,
+    Active {
+        remaining: u64,
+        deadline: Instant,
+    },
+}
+
+impl Cleanup {
+    fn available(
+        &self,
+        waiting: &mut Option<Waker>,
+        cx: &Context<'_>,
+    ) -> Poll<Result<u64, StorageFailure>> {
+        match self {
+            Self::Before => Poll::Ready(Ok(u64::MAX)),
+            Self::Paused => {
+                *waiting = Some(cx.waker().clone());
+                Poll::Pending
+            }
+            Self::Active {
+                remaining,
+                deadline,
+            } => Poll::Ready(if Instant::now() >= *deadline {
+                Err(StorageFailure::Deadline)
+            } else if *remaining == 0 {
+                Err(StorageFailure::Limit(LimitAxis::WireBytes))
+            } else {
+                Ok(*remaining)
+            }),
+        }
+    }
+
+    fn consumed(&mut self, bytes: u64) {
+        if let Self::Active { remaining, .. } = self {
+            *remaining -= bytes;
+        }
+    }
+}
+
+#[derive(Default)]
+struct CleanupFlow {
+    phase: Cleanup,
+    reading: Option<Waker>,
+    writing: Option<Waker>,
+}
+
 pub(super) struct SocketControl {
     cancel: CancellationToken,
     receive: Mutex<ReceiveWindow>,
+    cleanup: Mutex<CleanupFlow>,
     failure: Mutex<Option<StorageFailure>>,
 }
 
@@ -37,6 +89,7 @@ impl SocketControl {
                 delivered: 0,
                 end: CONTROL_BYTES,
             }),
+            cleanup: Mutex::default(),
             failure: Mutex::new(None),
         })
     }
@@ -52,13 +105,51 @@ impl SocketControl {
         receive.end = receive.delivered + u64::from(payload_limit) + CONTROL_BYTES;
     }
 
+    pub(super) fn pause_for_cleanup(&self) {
+        let mut cleanup = lock(&self.cleanup);
+        if matches!(cleanup.phase, Cleanup::Before) {
+            cleanup.phase = Cleanup::Paused;
+        }
+    }
+
+    pub(super) fn cleanup_window(
+        &self,
+        remaining: u64,
+        deadline: Instant,
+    ) -> Result<CleanupWindow<'_>, StorageFailure> {
+        let waiting = {
+            let mut cleanup = lock(&self.cleanup);
+            if !matches!(cleanup.phase, Cleanup::Paused) {
+                return Err(StorageFailure::Internal);
+            }
+            cleanup.phase = Cleanup::Active {
+                remaining,
+                deadline,
+            };
+            [cleanup.reading.take(), cleanup.writing.take()]
+        };
+        for waker in waiting.into_iter().flatten() {
+            waker.wake();
+        }
+        Ok(CleanupWindow(self))
+    }
+
     pub(super) fn failure(&self) -> Option<StorageFailure> {
         lock(&self.failure).clone()
     }
 
     fn fail(&self, reason: StorageFailure) -> io::Error {
         lock(&self.failure).get_or_insert(reason);
+        self.cancel.cancel();
         io::Error::other("SFTP socket stopped")
+    }
+}
+
+pub(super) struct CleanupWindow<'a>(&'a SocketControl);
+
+impl Drop for CleanupWindow<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.cleanup).phase = Cleanup::Paused;
     }
 }
 
@@ -109,10 +200,19 @@ impl AsyncRead for BoundedSocket {
         }
         self.check_live(cx)?;
         let socket = &mut *self;
+        socket
+            .usage
+            .checkpoint()
+            .map_err(|error| socket.control.fail(error))?;
+        let mut cleanup = lock(&socket.control.cleanup);
+        let flow = &mut *cleanup;
+        let cleanup_bytes = ready!(flow.phase.available(&mut flow.reading, cx))
+            .map_err(|error| socket.control.fail(error))?;
         let mut receive = lock(&socket.control.receive);
         let wanted = target.remaining().min(socket.buffer.len());
         let count = (wanted as u64)
             .min(receive.end - receive.delivered)
+            .min(cleanup_bytes)
             .min(socket.usage.remaining()) as usize;
         if count == 0 {
             let axis = if socket.usage.remaining() == 0 {
@@ -133,6 +233,7 @@ impl AsyncRead for BoundedSocket {
             .usage
             .consumed(count)
             .map_err(|error| socket.control.fail(error))?;
+        flow.phase.consumed(count);
         receive.delivered += count;
         target.put_slice(input.filled());
         Poll::Ready(Ok(()))
@@ -149,19 +250,33 @@ impl AsyncWrite for BoundedSocket {
             return Poll::Ready(Ok(0));
         }
         self.check_live(cx)?;
-        let count = (bytes.len() as u64).min(self.usage.remaining()) as usize;
+        let socket = &mut *self;
+        socket
+            .usage
+            .checkpoint()
+            .map_err(|error| socket.control.fail(error))?;
+        let mut cleanup = lock(&socket.control.cleanup);
+        let flow = &mut *cleanup;
+        let cleanup_bytes = ready!(flow.phase.available(&mut flow.writing, cx))
+            .map_err(|error| socket.control.fail(error))?;
+        let count = (bytes.len() as u64)
+            .min(socket.usage.remaining())
+            .min(cleanup_bytes) as usize;
         if count == 0 {
-            return Poll::Ready(Err(self
+            return Poll::Ready(Err(socket
                 .control
                 .fail(StorageFailure::Limit(LimitAxis::WireBytes))));
         }
-        self.usage
+        socket
+            .usage
             .checkpoint()
-            .map_err(|error| self.control.fail(error))?;
-        let written = ready!(Pin::new(&mut self.tcp).poll_write(cx, &bytes[..count]))?;
-        self.usage
+            .map_err(|error| socket.control.fail(error))?;
+        let written = ready!(Pin::new(&mut socket.tcp).poll_write(cx, &bytes[..count]))?;
+        socket
+            .usage
             .consumed(written as u64)
-            .map_err(|error| self.control.fail(error))?;
+            .map_err(|error| socket.control.fail(error))?;
+        flow.phase.consumed(written as u64);
         Poll::Ready(Ok(written))
     }
 

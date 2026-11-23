@@ -1,9 +1,16 @@
 //! Serial browsing requests on one SFTP subsystem channel.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use russh::ChannelMsg;
+use tokio::time::Instant;
 
 use crate::{IoContext, LimitAxis, StorageFailure};
 
+use super::SftpBrowseStep;
+use super::admission::{observe, observe_cleanup};
+use super::socket::CONTROL_BYTES;
 use super::transport::SftpConnection;
 use super::wire::{self, ProtocolLimits, Request};
 
@@ -32,29 +39,25 @@ impl BrowseChannel {
             received: Vec::new(),
             next_id: 1,
         };
-        loop {
-            match channel.connection.channel.wait().await {
-                Some(ChannelMsg::Success) => break,
-                Some(
-                    ChannelMsg::Data { .. }
-                    | ChannelMsg::ExtendedData { .. }
-                    | ChannelMsg::Failure
-                    | ChannelMsg::Close
-                    | ChannelMsg::Eof,
-                )
-                | None => return Err(channel.connection.failure()),
-                Some(_) => {}
-            }
-        }
         let init = Request::new(wire::FXP_INIT)
             .u32(wire::SFTP_VERSION)
             .finish();
-        channel.send(&init, io).await?;
-        let reply = channel.frame(io).await?;
-        if reply.kind != wire::FXP_VERSION || !channel.received.is_empty() {
-            return Err(StorageFailure::Protocol);
-        }
-        wire::read_version(&reply.payload, &channel.limits).map_err(wire_failure)?;
+        let maximum = channel.limits.max_packet;
+        observe(
+            io,
+            SftpBrowseStep::Request,
+            u64::from(maximum) + 2 * CONTROL_BYTES,
+            async {
+                channel.send(&init, maximum, io).await?;
+                let reply = channel.frame(io).await?;
+                if reply.kind != wire::FXP_VERSION || !channel.received.is_empty() {
+                    return Err(StorageFailure::Protocol);
+                }
+                wire::read_version(&reply.payload, &channel.limits).map_err(wire_failure)?;
+                Ok(())
+            },
+        )
+        .await?;
         Ok(channel)
     }
 
@@ -62,10 +65,15 @@ impl BrowseChannel {
         &self.limits
     }
 
-    async fn send(&mut self, frame: &[u8], io: &IoContext) -> Result<(), StorageFailure> {
+    async fn send(
+        &mut self,
+        frame: &[u8],
+        max_reply: u32,
+        io: &IoContext,
+    ) -> Result<(), StorageFailure> {
         io.request()?;
         io.attempt()?;
-        self.connection.control.expect_reply(self.limits.max_packet);
+        self.connection.control.expect_reply(max_reply);
         self.connection
             .channel
             .data(frame)
@@ -79,19 +87,49 @@ impl BrowseChannel {
         argument: &[u8],
         io: &IoContext,
     ) -> Result<Frame, StorageFailure> {
-        let id = self.next_id;
-        self.next_id = id.checked_add(1).ok_or(StorageFailure::Protocol)?;
-        let frame = Request::new(kind).u32(id).string(argument).finish();
-        self.send(&frame, io).await?;
-        let reply = self.frame(io).await?;
-        if !self.received.is_empty() || reply.payload.get(..4) != Some(id.to_be_bytes().as_slice())
-        {
-            return Err(StorageFailure::Protocol);
+        let step = match kind {
+            wire::FXP_READDIR => SftpBrowseStep::ReadDirectory,
+            wire::FXP_CLOSE => SftpBrowseStep::CloseDirectory,
+            _ => SftpBrowseStep::Request,
+        };
+        let max_reply = if kind == wire::FXP_CLOSE {
+            2 * self.limits.max_status_text + 32
+        } else {
+            self.limits.max_packet
+        };
+        let cleanup =
+            (step == SftpBrowseStep::CloseDirectory).then(|| Arc::clone(&self.connection.control));
+        let wire_ceiling = u64::from(max_reply) + 2 * CONTROL_BYTES;
+        let work = async {
+            let id = self.next_id;
+            self.next_id = id.checked_add(1).ok_or(StorageFailure::Protocol)?;
+            let frame = Request::new(kind).u32(id).string(argument).finish();
+            self.send(&frame, max_reply, io).await?;
+            let reply = self.frame(io).await?;
+            if !self.received.is_empty()
+                || reply.payload.get(..4) != Some(id.to_be_bytes().as_slice())
+                || reply.payload.len() + 1 > max_reply as usize
+            {
+                return Err(StorageFailure::Protocol);
+            }
+            Ok(Frame {
+                kind: reply.kind,
+                payload: reply.payload[4..].to_vec(),
+            })
+        };
+        if let Some(control) = cleanup {
+            observe_cleanup(
+                io,
+                &control,
+                step,
+                wire_ceiling,
+                Instant::now() + Duration::from_secs(2),
+                work,
+            )
+            .await
+        } else {
+            observe(io, step, wire_ceiling, work).await
         }
-        Ok(Frame {
-            kind: reply.kind,
-            payload: reply.payload[4..].to_vec(),
-        })
     }
 
     async fn frame(&mut self, io: &IoContext) -> Result<Frame, StorageFailure> {

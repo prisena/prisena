@@ -56,6 +56,21 @@ pub fn sftp_key_needs_passphrase(openssh: &str) -> Result<bool, SftpKeyImportErr
     parse_key(openssh).map(|key| key.is_encrypted())
 }
 
+/// The native selection sheet presents these facts before accepting a key.
+#[derive(Debug, Eq, PartialEq)]
+pub struct SftpKeyHeader {
+    pub algorithm: String,
+    pub encrypted: bool,
+}
+
+pub fn inspect_sftp_key(openssh: &str) -> Result<SftpKeyHeader, SftpKeyImportError> {
+    let key = parse_key(openssh)?;
+    Ok(SftpKeyHeader {
+        algorithm: key.algorithm().as_str().to_owned(),
+        encrypted: key.is_encrypted(),
+    })
+}
+
 pub(super) enum SftpAuthentication {
     Password(Zeroizing<String>),
     PrivateKey(Arc<PrivateKey>),

@@ -1,0 +1,152 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "SftpHostKeyObservationKind": {
+      "description": "The decisions that stop a connection before authentication.",
+      "oneOf": [
+        {
+          "description": "No key is trusted for this endpoint yet.",
+          "enum": [
+            "firstContact"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server presented another key than the trusted one.",
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server presented an OpenSSH certificate; v1 trusts no CA.",
+          "enum": [
+            "certificateRefused"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SftpHostKeyObservationProjection": {
+      "additionalProperties": false,
+      "description": "The facts the WebView may show; the reference is opaque and native-minted.",
+      "properties": {
+        "algorithm": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fingerprint": {
+          "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+          "type": "string"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/SftpHostKeyObservationKind"
+        },
+        "observationId": {
+          "pattern": "^sftp-host-key-observation-[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "observedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trustEpoch": {
+          "description": "The trust epoch of the Binding that observed it (0: nothing trusted).",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "algorithm",
+        "fingerprint",
+        "host",
+        "kind",
+        "observationId",
+        "observedAtUnixMs",
+        "port",
+        "trustEpoch"
+      ],
+      "type": "object"
+    },
+    "SftpHostKeyTrustV1": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "confirmedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fingerprint": {
+          "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+          "type": "string"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trustEpoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "algorithm",
+        "confirmedAtUnixMs",
+        "fingerprint",
+        "host",
+        "port",
+        "trustEpoch"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "lastMatchUnixMs": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pending": {
+      "$ref": "#/definitions/SftpHostKeyObservationProjection"
+    },
+    "trusted": {
+      "$ref": "#/definitions/SftpHostKeyTrustV1"
+    }
+  },
+  "title": "SftpTrustView",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

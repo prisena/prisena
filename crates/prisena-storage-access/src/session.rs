@@ -228,6 +228,8 @@ impl Sessions {
             hdfs: std::sync::OnceLock::new(),
             #[cfg(feature = "s3")]
             s3: std::sync::OnceLock::new(),
+            #[cfg(feature = "sftp")]
+            sftp: tokio::sync::Mutex::default(),
             #[cfg(feature = "hdfs-kerberos")]
             registry: Arc::downgrade(self),
             #[cfg(feature = "hdfs-kerberos")]
@@ -702,6 +704,8 @@ pub(crate) struct Operation {
     pub(crate) hdfs: std::sync::OnceLock<crate::hdfs::OperationState>,
     #[cfg(feature = "s3")]
     pub(crate) s3: std::sync::OnceLock<crate::s3::OperationState>,
+    #[cfg(feature = "sftp")]
+    pub(crate) sftp: tokio::sync::Mutex<crate::sftp::OperationCredentials>,
     #[cfg(feature = "hdfs-kerberos")]
     registry: Weak<Sessions>,
     #[cfg(feature = "hdfs-kerberos")]
@@ -714,8 +718,6 @@ struct OperationLifecycle {
     active_calls: usize,
     call_failed: bool,
     clean_finish: bool,
-    #[cfg(feature = "sftp")]
-    sftp_claimed: bool,
 }
 
 pub(crate) struct BackendCall {
@@ -738,18 +740,6 @@ impl Drop for BackendCall {
 }
 
 impl Operation {
-    #[cfg(feature = "sftp")]
-    pub(crate) fn claim_sftp_connection(&self) -> Result<(), StorageFailure> {
-        let mut lifecycle = lock(&self.lifecycle);
-        if let Some(reason) = &lifecycle.failure {
-            return Err(reason.clone());
-        }
-        if std::mem::replace(&mut lifecycle.sftp_claimed, true) {
-            return Err(StorageFailure::PermissionDenied);
-        }
-        Ok(())
-    }
-
     pub(crate) fn begin_call(self: &Arc<Self>) -> Result<BackendCall, StorageFailure> {
         let mut lifecycle = lock(&self.lifecycle);
         if let Some(reason) = &lifecycle.failure {

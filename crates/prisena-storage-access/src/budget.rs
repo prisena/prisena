@@ -28,11 +28,21 @@ pub struct OperationEnvelope {
     physical_attempts: u64,
     source_bytes: u64,
     wire_bytes: u64,
+    inspected_entries: u32,
 }
 
 impl OperationEnvelope {
     pub fn wall_time(self) -> Duration {
         self.duration
+    }
+
+    /// Keep an adapter's admitted directory Slice inside the shared envelope.
+    pub fn narrow_directory(self, wire_bytes: u64, inspected_entries: u32) -> Self {
+        Self {
+            wire_bytes: self.wire_bytes.min(wire_bytes),
+            inspected_entries: self.inspected_entries.min(inspected_entries),
+            ..self
+        }
     }
 }
 
@@ -49,6 +59,7 @@ const fn envelope(
         physical_attempts,
         source_bytes: source_mib as u64 * MIB as u64,
         wire_bytes: wire_mib as u64 * MIB as u64,
+        inspected_entries: crate::MAX_DIRECTORY_ENTRIES,
     }
 }
 
@@ -231,7 +242,7 @@ pub type RangeReply = Reply<RangeBytes>;
 pub(crate) struct SignInLimiter(Mutex<HashMap<String, VecDeque<Instant>>>);
 
 impl SignInLimiter {
-    fn attempt(&self, connection: &str) -> Result<(), StorageFailure> {
+    fn attempt(&self, connection: &str, reserve_last: bool) -> Result<(), StorageFailure> {
         let mut attempts = lock(&self.0);
         let now = Instant::now();
         attempts.retain(|_, times| {
@@ -244,12 +255,30 @@ impl SignInLimiter {
             !times.is_empty()
         });
         let history = attempts.entry(connection.to_owned()).or_default();
-        if history.len() >= SIGN_INS_PER_CONNECTION {
+        if history.len() >= SIGN_INS_PER_CONNECTION - usize::from(reserve_last) {
             return Err(StorageFailure::Limit(LimitAxis::SignInAttempts));
         }
         history.push_back(now);
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn only_foreground_may_spend_the_last_shared_connection_attempt() {
+    let limiter = SignInLimiter::default();
+    limiter.attempt("fixture", true).unwrap();
+    limiter.attempt("fixture", false).unwrap();
+    limiter.attempt("fixture", true).unwrap();
+    assert_eq!(
+        limiter.attempt("fixture", true),
+        Err(StorageFailure::Limit(LimitAxis::SignInAttempts)),
+    );
+    limiter.attempt("fixture", false).unwrap();
+    assert_eq!(
+        limiter.attempt("fixture", false),
+        Err(StorageFailure::Limit(LimitAxis::SignInAttempts)),
+    );
 }
 
 /// Hold through the sign-in exchange and any blocking credential lookup
@@ -269,6 +298,8 @@ pub struct IoContext {
     accounting: Arc<Mutex<CallAccounting>>,
     tasks: TaskTracker,
     admission: Option<crate::CallAdmission>,
+    #[cfg(feature = "sftp")]
+    pub(crate) sftp_admission: Option<Arc<dyn crate::sftp::SftpBrowseAdmission>>,
 }
 
 #[derive(Default)]
@@ -292,6 +323,8 @@ impl IoContext {
             accounting: Arc::default(),
             tasks: TaskTracker::new(),
             admission,
+            #[cfg(feature = "sftp")]
+            sftp_admission: None,
         }
     }
 
@@ -305,9 +338,15 @@ impl IoContext {
     }
 
     #[cfg(feature = "sftp")]
-    pub(crate) fn claim_sftp_connection(&self) -> Result<(), StorageFailure> {
-        self.checkpoint()?;
-        self.operation.claim_sftp_connection()
+    pub(crate) fn sftp_credentials(
+        &self,
+    ) -> &tokio::sync::Mutex<crate::sftp::OperationCredentials> {
+        &self.operation.sftp
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn inspected_entry_ceiling(&self) -> u32 {
+        self.operation.budget.envelope.inspected_entries
     }
 
     #[cfg(feature = "hdfs-kerberos")]
@@ -377,6 +416,12 @@ impl IoContext {
     }
 
     pub async fn sign_in(&self) -> Result<SignInPermit, StorageFailure> {
+        self.debit_sign_in(self.reserve_sign_in().await?, false)
+    }
+
+    pub(crate) async fn reserve_sign_in(
+        &self,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, StorageFailure> {
         self.checkpoint()?;
         let session = &self.operation.session;
         let permit = tokio::select! {
@@ -390,11 +435,21 @@ impl IoContext {
                 permit.map_err(|_| StorageFailure::Internal)?
             }
         };
+        Ok(permit)
+    }
+
+    pub(crate) fn debit_sign_in(
+        &self,
+        permit: tokio::sync::OwnedSemaphorePermit,
+        reserve_last: bool,
+    ) -> Result<SignInPermit, StorageFailure> {
         self.checkpoint()?;
+        let session = &self.operation.session;
         session.authorize_credential_acquisition(|| {
             #[cfg(feature = "hdfs-kerberos")]
             let attempt = crate::next_id()?;
-            self.sign_ins.attempt(&session.key.connection_id)?;
+            self.sign_ins
+                .attempt(&session.key.connection_id, reserve_last)?;
             lock(&self.accounting).usage.sign_ins += 1;
             #[cfg(feature = "hdfs-kerberos")]
             self.operation.record_sign_in(attempt);

@@ -1178,12 +1178,24 @@ key authentication. Each Operation retires its connection and releases its
 credential. A draining Session refuses new acquisition. The TCP stream
 checks the original Operation before each poll, charges actual wire bytes
 and caps input to one reply and its SSH control traffic. The call settles
-the stream and its charges before producing the terminal usage. A directory
+the stream and its charges before producing the terminal usage. During
+cleanup the socket pauses between tickets and uses one byte ceiling for
+both directions. It sends EOF first and retires locally on server silence.
+A directory
 walk reports EOF or its stopping limit. Ambiguous v3 path statuses stay
 indeterminate. The backend's stock
 OpenSSH test drives the Storage Access interface and typed authority.
+The remote development selection borrows the password or OpenSSH private
+key from the native Vault for each Explorer operation. The original
+Connection Revision, Binding and trust epoch identify that operation. The
+WebView receives only non-secret status and observed host-key facts. A native
+sheet confirms the original observation against the current saved identity.
+The Explorer uses the Browser's request and cleanup tickets and publishes
+bounded batches from the received directory pages. Connection Check validates
+the local credential envelope. Check Path uses `LSTAT` on a named path or
+one `OPENDIR` and `READDIR` at `/`. File capture is tracked separately.
 [SFTP verification](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
-[Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1244) ·
+[SFTP browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
 [Captured copy work](https://github.com/prisena/prisena/issues/1246)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in

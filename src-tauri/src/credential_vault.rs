@@ -22,6 +22,8 @@ use zeroize::Zeroizing;
 mod binding;
 mod hdfs;
 pub(crate) mod s3;
+pub(crate) mod sftp;
+pub(crate) mod sftp_credential;
 
 const CHANGED: &str = "prisena://credential-vault/changed";
 const DEFAULT_WARNING: &str = "Anyone with a copy of the credential database can decrypt it using Prisena's public default key. Existing tasks keep credentials they already received.";
@@ -219,6 +221,7 @@ impl CredentialVaultState {
             let before = settings.snapshot().document_revision();
             hdfs::retry_pending(settings, owner);
             s3::retry_pending(settings, owner);
+            sftp::retry_pending(settings, owner);
             let after = settings.snapshot().document_revision();
             Ok((before != after).then_some(after))
         })

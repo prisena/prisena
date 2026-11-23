@@ -17,6 +17,8 @@ use super::wire::*;
 mod hdfs_source;
 #[cfg(feature = "s3")]
 mod s3_source;
+#[cfg(feature = "sftp")]
+mod sftp_source;
 mod source;
 mod wake;
 use wake::WakeDriver;
@@ -99,6 +101,8 @@ enum Engine {
     Hdfs(StorageBrowser<WakeDriver<super::driver::hdfs::HdfsDriver>>),
     #[cfg(feature = "s3")]
     S3(StorageBrowser<WakeDriver<super::driver::s3::S3Driver>>),
+    #[cfg(feature = "sftp")]
+    Sftp(StorageBrowser<WakeDriver<super::driver::sftp::SftpDriver>>),
 }
 
 #[cfg(test)]
@@ -110,6 +114,8 @@ impl Engine {
             Self::Hdfs(_) => panic!("expected a local observation engine"),
             #[cfg(feature = "s3")]
             Self::S3(_) => panic!("expected a local observation engine"),
+            #[cfg(feature = "sftp")]
+            Self::Sftp(_) => panic!("expected a local observation engine"),
         }
     }
 
@@ -120,6 +126,8 @@ impl Engine {
             Self::Hdfs(_) => panic!("expected a local observation engine"),
             #[cfg(feature = "s3")]
             Self::S3(_) => panic!("expected a local observation engine"),
+            #[cfg(feature = "sftp")]
+            Self::Sftp(_) => panic!("expected a local observation engine"),
         }
     }
 }
@@ -139,6 +147,8 @@ macro_rules! with_engine {
             Engine::Hdfs($browser) => $body,
             #[cfg(feature = "s3")]
             Engine::S3($browser) => $body,
+            #[cfg(feature = "sftp")]
+            Engine::Sftp($browser) => $body,
         }
     };
 }

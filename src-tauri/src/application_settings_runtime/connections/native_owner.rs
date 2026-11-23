@@ -1,9 +1,7 @@
 use prisena_core::Workbench;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 use tauri::{EventId, Listener, Runtime, WebviewWindow};
+use tokio::sync::watch;
 
 use crate::SelectedHostState;
 
@@ -12,17 +10,16 @@ pub(super) struct ConnectionWindow<R: Runtime> {
     window: WebviewWindow<R>,
     host: SelectedHostState,
     workbench: Arc<Workbench>,
-    destroyed: Arc<AtomicBool>,
+    destroyed: watch::Receiver<bool>,
     listener: EventId,
 }
 
 impl<R: Runtime> ConnectionWindow<R> {
     pub(super) fn new(window: WebviewWindow<R>, host: &SelectedHostState) -> Result<Self, String> {
         let workbench = host.source_workbench(&window)?;
-        let destroyed = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&destroyed);
+        let (closed, destroyed) = watch::channel(false);
         let listener = window.listen("tauri://destroyed", move |_| {
-            flag.store(true, Ordering::Release)
+            closed.send_replace(true);
         });
         Ok(Self {
             window,
@@ -38,11 +35,16 @@ impl<R: Runtime> ConnectionWindow<R> {
     }
 
     pub(super) fn is_live(&self) -> bool {
-        !self.destroyed.load(Ordering::Acquire)
+        !*self.destroyed.borrow()
             && self
                 .host
                 .source_workbench(&self.window)
                 .is_ok_and(|current| Arc::ptr_eq(&current, &self.workbench))
+    }
+
+    pub(super) async fn closed(&self) {
+        let mut destroyed = self.destroyed.clone();
+        let _ = destroyed.wait_for(|value| *value).await;
     }
 }
 

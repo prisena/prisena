@@ -385,6 +385,16 @@ export type ConnectionMutation = ({
     readonly expectedConnectionRevision: string;
     readonly kind: "updateS3Connection";
 } | {
+    readonly config: SftpConnectionSettingsV1;
+    readonly displayName: string;
+    readonly kind: "createSftpConnection";
+} | {
+    readonly config: SftpConnectionSettingsV1;
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly expectedConnectionRevision: string;
+    readonly kind: "updateSftpConnection";
+} | {
     readonly config: HdfsConnectionSettingsV2;
     readonly displayName: string;
     readonly kind: "createHdfsConnection";
@@ -408,6 +418,16 @@ export type ConnectionMutation = ({
     readonly kind: "updateS3MountedRoot";
     readonly mountId: string;
     readonly root: S3MountedRootV1;
+} | {
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly kind: "createSftpMountedRoot";
+    readonly root: SftpMountedRootSettingsV1;
+} | {
+    readonly displayName: string;
+    readonly kind: "updateSftpMountedRoot";
+    readonly mountId: string;
+    readonly root: SftpMountedRootSettingsV1;
 } | {
     readonly connectionId: string;
     readonly displayName: string;
@@ -1986,6 +2006,28 @@ export type SettingsDomain = ("appearance" | "queryEngine" | "openBudget" | "evi
  * via the `definition` "SftpAuthenticationMethodV1".
  */
 export type SftpAuthenticationMethodV1 = ("password" | "openSshPrivateKey");
+export type SftpConnectionCheckScope = "localConstructionOnly";
+export type SftpCredentialSaveResponse = ({
+    readonly kind: "canceled";
+} | {
+    readonly kind: "saved";
+    readonly response: ConnectionMutationResponse;
+});
+export type SftpHostKeyActionResponse = ({
+    readonly kind: "canceled";
+} | {
+    readonly connectionId: string;
+    readonly documentRevision: number;
+    readonly kind: "applied";
+});
+/**
+ * The decisions that stop a connection before authentication.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpHostKeyObservationKind".
+ */
+export type SftpHostKeyObservationKind = ("firstContact" | "changed" | "certificateRefused");
+export type SftpPathCheckStatus = ("directory" | "notDirectory" | "indeterminate" | "trustChanged" | "credentialUnavailable" | "permissionDenied" | "unauthorized" | "deadline" | "endpointUnavailable" | "throttled");
 /**
  * Native accept/reopen result: an actual new Opening or an existing Session.
  *
@@ -2230,6 +2272,14 @@ export interface WireRoots {
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
+    readonly SftpConnectionCheck: SftpConnectionCheck;
+    readonly SftpCredentialSaveResponse: SftpCredentialSaveResponse;
+    readonly SftpHostKeyActionResponse: SftpHostKeyActionResponse;
+    readonly SftpHostKeyRequest: SftpHostKeyRequest;
+    readonly SftpMountedRootRequest: SftpMountedRootRequest;
+    readonly SftpPathCheck: SftpPathCheck;
+    readonly SftpTrustChanged: SftpTrustChanged;
+    readonly SftpTrustView: SftpTrustView;
     readonly SourceAcceptance: SourceAcceptance;
     readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
@@ -5689,6 +5739,12 @@ export interface SessionSourceReopenRequest {
     readonly sessionHandle: string;
     readonly workerGroupId?: string;
 }
+export interface SftpConnectionCheck {
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+    readonly credentialReadable: boolean;
+    readonly scope: SftpConnectionCheckScope;
+}
 export interface SftpConnectionSettingsV1 {
     readonly authentication: SftpAuthenticationMethodV1;
     readonly host: string;
@@ -5696,8 +5752,58 @@ export interface SftpConnectionSettingsV1 {
     readonly schemaVersion: number;
     readonly username: string;
 }
+/**
+ * The facts the WebView may show; the reference is opaque and native-minted.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpHostKeyObservationProjection".
+ */
+export interface SftpHostKeyObservationProjection {
+    readonly algorithm: string;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly kind: SftpHostKeyObservationKind;
+    readonly observationId: string;
+    readonly observedAtUnixMs: number;
+    readonly port: number;
+    /**
+     * The trust epoch of the Binding that observed it (0: nothing trusted).
+     */
+    readonly trustEpoch: number;
+}
+export interface SftpHostKeyRequest {
+    readonly connectionId: string;
+    readonly expectedDocumentRevision: number;
+    readonly observationId: string;
+}
+export interface SftpHostKeyTrustV1 {
+    readonly algorithm: string;
+    readonly confirmedAtUnixMs: number;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly port: number;
+    readonly trustEpoch: number;
+}
+export interface SftpMountedRootRequest {
+    readonly expectedDocumentRevision: number;
+    readonly mountId: string;
+}
 export interface SftpMountedRootSettingsV1 {
     readonly absolutePath: string;
+}
+export interface SftpPathCheck {
+    readonly connectionRevision: string;
+    readonly mountId: string;
+    readonly path: string;
+    readonly status: SftpPathCheckStatus;
+    readonly trustEpoch: number;
+}
+export interface SftpTrustChanged {
+}
+export interface SftpTrustView {
+    readonly lastMatchUnixMs?: number;
+    readonly pending?: SftpHostKeyObservationProjection;
+    readonly trusted?: SftpHostKeyTrustV1;
 }
 export interface StartupAdmissionDiagnostic {
     readonly code: StartupAdmissionDiagnosticCode;

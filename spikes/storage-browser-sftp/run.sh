@@ -10,7 +10,7 @@
 #                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
 #                            used to re-test a russh version (WP10a)
 #   ./run.sh --driver --only layout  WP14 finite marker/request-count cases
-#   ./run.sh --storage-access  exercise the current Host SFTP backend
+#   ./run.sh --storage-access  exercise the current Host SFTP backend and Explorer
 #   --debug-harness          layout protocol correctness only; default remains release
 #   ./run.sh --driver        drive the formal Driver instead: release-build the
 #                            prisena-core unit-test binary and run its ignored
@@ -199,8 +199,15 @@ if [ "$STORAGE_ACCESS" = 1 ]; then
         echo "the Storage Access fixture test did not run" >&2
         exit 1
     fi
+    (cd "$REPO" && cargo test -p prisena-core --locked --features sftp \
+        workspace_browser::application::sftp_source::tests::sftp_mount_requires_confirmed_trust_and_browses_raw_names \
+        -- --ignored --exact --nocapture) > "$RESULTS/sftp-explorer.log" 2>&1
+    if ! grep -q 'test result: ok. 1 passed; 0 failed' "$RESULTS/sftp-explorer.log"; then
+        echo "the SFTP Explorer fixture test did not run" >&2
+        exit 1
+    fi
     DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"
-    DRIVER_DIRTY="$(cd "$REPO" && git status --porcelain -- crates/prisena-storage-access Cargo.lock | wc -l | tr -d ' ')"
+    DRIVER_DIRTY="$(cd "$REPO" && git status --porcelain -- crates/prisena-storage-access crates/prisena-core Cargo.lock | wc -l | tr -d ' ')"
 elif [ "$DRIVER" = 1 ]; then
     # ---- formal Driver (prisena-core, release unit-test binary) --------------
     REPO="$(cd "$HERE/../.." && pwd)"
@@ -435,7 +442,9 @@ if "$DRIVER" == "1":
         "crates/prisena-format-plugin-host/src/recognition.rs", "src-tauri/src/format_plugin_runtime.rs"]]
 if "$STORAGE_ACCESS" == "1":
     paths += list((root / "crates/prisena-storage-access/src").rglob("*.rs"))
-    paths += [root / p for p in ("Cargo.lock", "crates/prisena-storage-access/Cargo.toml")]
+    paths += list((root / "crates/prisena-core/src").rglob("*.rs"))
+    paths += [root / p for p in ("Cargo.lock", "crates/prisena-storage-access/Cargo.toml",
+        "crates/prisena-core/Cargo.toml")]
 base = root if "$DRIVER" == "1" or "$STORAGE_ACCESS" == "1" else spike
 json.dump({
     "date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",

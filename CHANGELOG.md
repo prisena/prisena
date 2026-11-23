@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable SFTP Connections, native credential and host-key sheets, mounted
+  path checks and read-only Explorer browsing in the remote development build.
+
 - Restore the pinned loopback S3 fixture and its protocol checks.
 
 - Verify native HDFS XML import, Active NameNode failover and Parquet reads

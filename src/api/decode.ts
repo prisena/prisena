@@ -14,7 +14,7 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory" && root.remote) {
     const { transport, fileOpen } = root.remote;
     if ((isStockHdfsTransport(transport) && fileOpen.kind === "direct")
-      || (transport === "hdfsKerberos" && fileOpen.kind === "none")) return root;
+      || ((transport === "hdfsKerberos" || transport === "sshPinnedHostKey") && fileOpen.kind === "none")) return root;
   }
   throw new Error("Workspace Root has an unavailable source");
 }

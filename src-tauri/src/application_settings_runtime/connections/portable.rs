@@ -80,6 +80,9 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
     };
     let startup = state.startup.clone();
     let effects = host.inner().clone();
+    let sftp_observations = app
+        .try_state::<crate::credential_vault::sftp::SftpAuthority>()
+        .map(|authority| authority.observations.clone());
     let response = tauri::async_runtime::spawn_blocking(move || {
         let bytes = read_portable_settings_file(&path)?;
         let mut startup = startup.blocking_lock();
@@ -89,6 +92,10 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
             .map_err(mutation_error)?;
         effects.reconcile_hdfs_settings(&previous, settings.snapshot());
         effects.reconcile_s3_settings(&previous, settings.snapshot());
+        effects.reconcile_sftp_settings(&previous, settings.snapshot());
+        if let Some(observations) = &sftp_observations {
+            observations.sync_settings(settings.snapshot());
+        }
         Ok::<_, String>(outcome)
     })
     .await
