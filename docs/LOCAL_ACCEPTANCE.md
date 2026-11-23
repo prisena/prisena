@@ -427,6 +427,71 @@ Across the complete workflow, the fixture KDC recorded one AS issuance and
 two TGS issuances. The app, isolated profile, keytab copy and fixture were
 cleaned up.
 
+## Stock HA HDFS native Gate 3
+
+Use the paired `loopback-development.json` build with a dedicated app
+identifier and the [stock HA fixture](../spikes/hdfs-app-acceptance/README.md#stock-ha-and-replica-fixture).
+Start the fixture while all three DataNodes are live. Use its generated
+client `core-site.xml` and `hdfs-site.xml` from `/state/conf` in the
+native **Import Hadoop XML** form.
+
+1. Open the tracked local Parquet oracle and record Open, Preview and the
+   four-value aggregate below.
+2. Review the imported nameservice, ordered NameNodes, authentication,
+   minimum protection and address mode. Enter the fixture's SIMPLE user
+   `reader`, save, and mount `/browse`. Run both Checks, connect in
+   Explorer, and compare the remote file's Open, Preview and SQL.
+3. With the Root still open, use the fixture's `failover` control. Refresh
+   the Root and confirm the responding NameNode with Connection Check.
+4. Stop an owned DataNode with `stop-datanode`. Run both Checks, refresh and
+   expand the same Root, and use **Open Latest** on the observed file.
+   Check the new Tab's Revision and File witness NameNode. Repeat Preview
+   and SQL. Use the stock client to check the surviving replicas and the
+   read-back digest, then close the isolated app and remove the fixture.
+
+```sql
+SELECT count(*) AS row_count, min(trip_id) AS first_trip,
+       max(trip_id) AS last_trip, sum(trip_id) AS trip_id_sum
+FROM data
+```
+
+### Gate 3 result on 2026-11-23
+
+Computer Use ran the paired debug build from
+`5e8126cb498bfb4e3072bdde698ba12eb6a6bb37` on macOS 27.0.1 (26A434) arm64.
+The Host SHA-256 was
+`a71704ddcf52957dd4d82dcf6304bd0278fb408024414b09077ae858f3003278`.
+The Worker used `loopback-development.json`, build `3f3b87f09d2bb980` and
+protocol v4. Its SHA-256 was
+`cb1c41561c88dac996dcd5df9bd79b5071ea39ba2d59020dc9710f205479e3ac`.
+The fixture ran the pinned stock Hadoop 3.5.0 ARM64 image
+`sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775`.
+Two NameNodes used three JournalNodes through QJM. Three DataNodes published
+transfer ports 20666–20668 on host loopback.
+
+The imported `prisena-ha` draft showed `127.0.0.1:18620` then
+`127.0.0.1:18621`, SIMPLE, Follow cluster and Hostname. The saved settings
+matched those values, with user `reader` and mount `/browse`. Both initial
+Checks responded from `18620`, and the first remote Revision named that
+endpoint as its File witness NameNode.
+
+Active switched from `nn1` to `nn2`. The original Root refreshed and
+Connection Check showed `18621`. After stopping `dn1` at `20666`, both
+Checks showed `18621` with no NameNode protection and DataNode Unobserved.
+The same Root refreshed and opened `dir-01/nested`. **Open Latest** opened
+a new File Tab with Revision `hdfs-5fb30485b813fc2f1dda4f7e` and File witness
+NameNode `127.0.0.1:18621`.
+
+Local, initial remote and post-loss Open each showed 6,000 rows and 12 Row
+Groups. Preview showed the first four trip IDs 10,000,000 through
+10,000,003 in all three runs and rows 0–49 after the replica loss.
+SQL returned 6,000, 10,000,000, 10,005,999 and 60,017,997,000 each time.
+The stock client verified six
+blocks at two replicas each, down from three per block, and read SHA-256
+`78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`,
+also measured from the local fixture.
+[#1221](https://github.com/prisena/prisena/issues/1221)
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app

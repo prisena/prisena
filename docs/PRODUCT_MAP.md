@@ -332,11 +332,13 @@ The following are not current product capabilities or accepted guarantees:
   The Hadoop XML import fills a new HDFS Connection draft for review.
   Stock multi-DataNode verification stops the first replica after retaining
   the block plan and before sending the first DataNode request. Paired native
-  HA acceptance follows.
+  HA verification matched local Open, Preview and SQL after an Active
+  NameNode switch and one DataNode stopping.
   Explorer labels erasure-coded files and encryption-zone files separately.
   File reads refuse those layouts, symlinks and under-construction files.
   ViewFS, WebHDFS and writes are outside the HDFS scope.
-  [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)
+  [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope) ·
+  [Native HA Gate 3](LOCAL_ACCEPTANCE.md#stock-ha-hdfs-native-gate-3)
 
 Cancellation and cross-Session/plugin concurrency are implemented. They remain
 bounded by per-plugin policy and cooperative dependency behavior; the default
