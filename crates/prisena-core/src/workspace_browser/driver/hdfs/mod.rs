@@ -163,10 +163,16 @@ impl NamespaceDriver for HdfsDriver {
         parent: &DirectoryBinding,
         entry: &NativeEntry,
     ) -> Result<BoundedLocator, BrowserFailure> {
-        if entry.kind != BrowserEntryKind::File {
-            return self.child_locator(parent, entry);
-        }
+        let refusal = match entry.kind {
+            BrowserEntryKind::File => None,
+            BrowserEntryKind::HdfsErasureCoded => Some(BrowserErrorCode::HdfsErasureCoded),
+            BrowserEntryKind::HdfsEncryptionZone => Some(BrowserErrorCode::HdfsEncryptionZone),
+            _ => return self.child_locator(parent, entry),
+        };
         let directory = self.mount().root.directory_path(parent)?;
+        if let Some(code) = refusal {
+            return Err(failure(code));
+        }
         let name = entry.key.name.bytes();
         if entry.key.facet != BrowserFacet::Name
             || name.contains(&b'/')

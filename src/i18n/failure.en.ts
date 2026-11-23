@@ -193,6 +193,8 @@ export const failureEn = {
   "failure.shared.unsupportedMultiLink": "Prisena could not safely open a file with multiple hard links. Make a regular copy and open it.",
   "failure.shared.unsupportedOutputMember": "Generation encountered a folder entry it cannot use. Choose an empty local destination folder.",
   "failure.shared.unsupportedSource": "This source uses a format or location the selected Worker cannot read. Choose a supported local source.",
+  "failure.shared.hdfsErasureCoded": "Prisena cannot read erasure-coded HDFS files.",
+  "failure.shared.hdfsEncryptionZone": "Prisena cannot read HDFS files in an encryption zone.",
   "failure.shared.workerEpochFailed": "The Format Worker stopped during this operation. Retry the Worker in Format Workers and reopen the source.",
   "failure.shared.workerExited": "The Format Worker exited. Retry it in Format Workers, then reopen the source.",
   "failure.shared.workerFailure": "The Format Worker or its connection could not complete the operation. Retry it in Format Workers.",

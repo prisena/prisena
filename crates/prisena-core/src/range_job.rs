@@ -411,13 +411,19 @@ impl RangeBinding {
     }
 
     fn remember_drift(&self, reason: &StorageFailure) {
+        let mut observed = lock(&self.observed);
+        let refused_layout = matches!(
+            reason,
+            StorageFailure::UnsupportedSource(
+                UnsupportedSource::ErasureCoded | UnsupportedSource::EncryptionZone
+            )
+        );
         if matches!(
             reason,
             StorageFailure::SourceChanged | StorageFailure::NotFound
-        ) {
-            lock(&self.observed)
-                .drift
-                .get_or_insert_with(|| reason.clone());
+        ) || (refused_layout && observed.witness.is_some())
+        {
+            observed.drift.get_or_insert_with(|| reason.clone());
         }
     }
 
@@ -437,11 +443,11 @@ impl RangeBinding {
             .await
             .map_err(|error| match error.reason {
                 StorageFailure::NotFile
-                | StorageFailure::UnsupportedSource(
-                    UnsupportedSource::ErasureCoded
-                    | UnsupportedSource::EncryptionZone
-                    | UnsupportedSource::Symlink,
-                ) if lock(&self.observed).witness.is_some() => StorageFailure::SourceChanged,
+                | StorageFailure::UnsupportedSource(UnsupportedSource::Symlink)
+                    if lock(&self.observed).witness.is_some() =>
+                {
+                    StorageFailure::SourceChanged
+                }
                 reason => reason,
             })?;
         let witness = reply.value.witness.ok_or(StorageFailure::Protocol)?;

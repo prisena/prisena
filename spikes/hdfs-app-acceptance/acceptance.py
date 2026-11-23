@@ -132,8 +132,10 @@ def up(docker, args, run_id):
     check(image["Id"] == IMAGE and image["Os"] == "linux" and image["Architecture"] == "arm64",
         "the cached Hadoop image differs from the pinned ARM64 runtime")
     secure_data = docker.profile == KERBEROS_DATA
+    layout_samples = getattr(args, "layout_samples", False) or getattr(args, "prisena_transfer", None) == "ha-layouts"
     check(args.data_protection is None or secure_data,
           "data protection selects the kerberos-data profile")
+    check(not layout_samples or docker.profile == HA, "layout samples require the HA profile")
     options = ()
     if docker.profile in KERBEROS_PROFILES:
         service_port = args.kdc_port
@@ -156,6 +158,8 @@ def up(docker, args, run_id):
         data_ports = tuple(args.dn_port + index for index in range(len(HA_DATA_NODES)))
         ports = (*name_ports, *data_ports)
         serve_args = ("--name-nodes", *map(str, name_ports), "--data-nodes", *map(str, data_ports))
+        if layout_samples:
+            serve_args += ("--layout-samples",)
         memory = "8g"
     if docker.profile != KERBEROS:
         check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
@@ -353,15 +357,19 @@ def test_ha(docker, before, container, run_id):
           "the surviving replicas differ from the verified topology")
 
 
-def test_ha_replicas(docker, before, container, run_id):
-    require_running(docker, container, run_id)
-    transition = docker.fixture(container, "failover")
-    check(transition == {"previousActiveNameNode": "nn1", "activeNameNode": "nn2"}, "unexpected HA transition")
-    environment = {**os.environ,
+def ha_environment(docker, before, container, run_id):
+    return {**os.environ,
         "PRISENA_TEST_HA_NAME_NODES": ",".join(f"127.0.0.1:{port}" for port in before["nameNodePorts"]),
         "PRISENA_TEST_HA_DATA_PORTS": ",".join(map(str, before["dataNodePorts"])),
         "PRISENA_HDFS_FIXTURE_PATH": before["oracle"], "PRISENA_HDFS_FIXTURE_DOCKER": docker.cli,
         "PRISENA_HDFS_FIXTURE_CONTAINER": container, "PRISENA_HDFS_FIXTURE_RUN_ID": run_id}
+
+
+def test_ha_replicas(docker, before, container, run_id):
+    require_running(docker, container, run_id)
+    transition = docker.fixture(container, "failover")
+    check(transition == {"previousActiveNameNode": "nn1", "activeNameNode": "nn2"}, "unexpected HA transition")
+    environment = ha_environment(docker, before, container, run_id)
 
     def paired_reads():
         require_running(docker, container, run_id)
@@ -403,13 +411,35 @@ def test_ha_replicas(docker, before, container, run_id):
     paired_reads()
 
 
+def test_ha_layouts(docker, before, container, run_id):
+    check(before["layoutSamples"], "the stock HA fixture did not enable layout samples")
+    require_running(docker, container, run_id)
+    seeded = docker.fixture(container, "seed-layouts")
+    check(seeded["counts"] == {"erasureCoded": 1, "encryptionZone": 1}
+          and seeded["oracleSha256"] == ORACLE_SHA, "the initial unsupported sample counts differ")
+    print(json.dumps(seeded), flush=True)
+    environment = ha_environment(docker, before, container, run_id)
+    subprocess.run(["cargo", "test", "--locked", "-p", "prisena-core", "--features", "hdfs",
+        "stock_ha_explorer_preserves_unreadable_layout_evidence", "--", "--ignored", "--nocapture"],
+        cwd=REPO, env=environment, check=True)
+    subprocess.run(["cargo", "test", "--locked", "-p", "prisena-default-worker", "--lib",
+        "--no-default-features", "--features", "plugin-parquet,query,generate,query-test-controls,remote-sources",
+        "stock_ha_refuses_both_unsupported_layouts_on_open_and_live_read", "--", "--ignored", "--nocapture"],
+        cwd=REPO, env=environment, check=True)
+    require_running(docker, container, run_id)
+    final = docker.fixture(container, "verify-layouts")
+    check(final["counts"] == {"erasureCoded": 2, "encryptionZone": 2}
+          and final["oracleSha256"] == ORACLE_SHA, "the final unsupported sample counts differ")
+    print(json.dumps(final), flush=True)
+
+
 def run_all(docker, args):
     run_id = uuid.uuid4().hex
     container = None
     try:
         transfer = getattr(args, "prisena_transfer", None)
         if transfer:
-            profile = HA if transfer == "ha-replicas" else KERBEROS_DATA
+            profile = HA if transfer in ("ha-replicas", "ha-layouts") else KERBEROS_DATA
             check(docker.profile == profile, f"this Prisena test requires the {profile} profile")
         container = up(docker, args, run_id)
         proof = verify(docker, container, run_id)
@@ -419,6 +449,8 @@ def run_all(docker, args):
                   f"fixture proof differs from the requested settings {expected}")
         if transfer == "ha-replicas":
             test_ha_replicas(docker, proof, container, run_id)
+        elif transfer == "ha-layouts":
+            test_ha_layouts(docker, proof, container, run_id)
         elif docker.profile == HA:
             test_ha(docker, proof, container, run_id)
         elif transfer:
@@ -443,6 +475,7 @@ def main():
         profile.add_argument("--protection", choices=PROTECTIONS)
         profile.add_argument("--enctype", choices=ENCTYPES, type=int)
         profile.add_argument("--data-protection", choices=DATA_PROFILES)
+        profile.add_argument("--layout-samples", action="store_true")
         if name == "run":
             checks = profile.add_mutually_exclusive_group()
             checks.add_argument("--prisena-transfer", "--prisena-token-transfer",
@@ -453,9 +486,11 @@ def main():
                                 dest="prisena_transfer", action="store_const", const="host")
             checks.add_argument("--prisena-ha-replicas",
                                 dest="prisena_transfer", action="store_const", const="ha-replicas")
+            checks.add_argument("--prisena-ha-layouts",
+                                dest="prisena_transfer", action="store_const", const="ha-layouts")
     for name in ("verify", "status", "down"):
         sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
-    for name in ("failover", "stop-datanode", "replica-reads"):
+    for name in ("failover", "stop-datanode", "replica-reads", "replace-live-layouts"):
         control = sub.add_parser(name)
         control.set_defaults(profile=HA)
         control.add_argument("--container-id", help=argparse.SUPPRESS)
@@ -485,7 +520,9 @@ def main():
     elif args.command == "status":
         state = docker.owned()
         print(json.dumps({"profile": docker.profile, "running": bool(state and state["State"]["Running"])}))
-    elif args.command in ("failover", "stop-datanode", "replica-reads"):
+    elif args.command in ("failover", "stop-datanode", "replica-reads", "replace-live-layouts"):
+        if args.command == "replace-live-layouts":
+            check(args.container_id and args.run_id, "layout replacement requires the owned run identity")
         state = require_running(docker, args.container_id, args.run_id)
         node = (args.node,) if args.command == "stop-datanode" else ()
         print(json.dumps(docker.fixture(state["Id"], args.command, *node)))

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { en } from "../src/i18n/en";
 import { messages as catalog } from "../src/i18n";
+import { failureMessageKey } from "../src/i18n/failureCopy";
 import {
   browserOpenFailureKey,
   failureFact,
@@ -467,6 +468,19 @@ describe("protocol and Open are read from the transport (WP10b review)", () => {
     expect(storageBrowserOpensFiles({
       remote: { ...root.remote, fileOpen: { kind: "copy", limitBytes: 100 } },
     })).toBe(false);
+  });
+
+  test("unsupported HDFS file layouts keep their specific Open and live-read reasons", () => {
+    const root = { remote: remote("hdfsKerberos") };
+    const cases = [
+      ["hdfsErasureCoded", "storageBrowserErasureCoded", "erasure-coded", "failure.shared.hdfsErasureCoded"],
+      ["hdfsEncryptionZone", "storageBrowserEncryptionZone", "encryption-zone", "failure.shared.hdfsEncryptionZone"],
+    ] as const;
+    for (const [kind, openCode, subject, message] of cases) {
+      expect(storageBrowserFileAction(root, { ...entry("file-1", "oracle.parquet"), kind })).toBeNull();
+      expect(browserOpenFailureKey(openCode)).toBe(message);
+      expect(failureMessageKey("unsupportedSource", "parquet", subject)).toBe(message);
+    }
   });
 
   test("a refused Open reads as words, never as its native code", () => {

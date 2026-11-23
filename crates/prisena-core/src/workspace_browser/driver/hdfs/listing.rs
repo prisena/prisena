@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 use std::os::unix::ffi::OsStringExt;
 
-use prisena_storage_access::{EntryKind, EntryObservation, HdfsEntryFacts};
+use prisena_storage_access::{EntryKind, EntryObservation, HdfsEntryFacts, UnsupportedSource};
 
 use super::*;
 
@@ -23,10 +23,16 @@ pub(super) fn project(entry: EntryObservation) -> Result<NativeEntry, BrowserFai
             comparator: BrowserComparator::JavaSignedBytes,
             facet: BrowserFacet::Name,
         },
-        kind: match entry.kind {
-            EntryKind::Directory => BrowserEntryKind::Directory,
-            EntryKind::File => BrowserEntryKind::File,
-            EntryKind::Symlink | EntryKind::Other => BrowserEntryKind::Unsupported,
+        kind: match (entry.kind, facts.unsupported_source) {
+            (EntryKind::Directory, _) => BrowserEntryKind::Directory,
+            (EntryKind::File, _) => BrowserEntryKind::File,
+            (EntryKind::Other, Some(UnsupportedSource::ErasureCoded)) => {
+                BrowserEntryKind::HdfsErasureCoded
+            }
+            (EntryKind::Other, Some(UnsupportedSource::EncryptionZone)) => {
+                BrowserEntryKind::HdfsEncryptionZone
+            }
+            (EntryKind::Symlink | EntryKind::Other, _) => BrowserEntryKind::Unsupported,
         },
         identity: identity(facts),
         size: Some(facts.length),

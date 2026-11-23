@@ -88,6 +88,7 @@ pub struct HdfsEntryFacts {
     pub file_id: Option<u64>,
     pub length: u64,
     pub modified_ms: u64,
+    pub unsupported_source: Option<UnsupportedSource>,
 }
 
 #[derive(Clone, Debug)]

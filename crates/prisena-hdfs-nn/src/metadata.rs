@@ -300,10 +300,10 @@ fn parse_status<'a>(raw: &'a [u8], budget: &mut Budget, direct: bool) -> Result<
         EntryKind::UnavailablePath
     } else if kind == 3 {
         EntryKind::Unsupported(UnsupportedSource::Symlink)
-    } else if flags & 2 != 0 || encryption.is_some() {
-        EntryKind::Unsupported(UnsupportedSource::EncryptionZone)
     } else if kind == 1 {
         EntryKind::Directory
+    } else if flags & 2 != 0 || encryption.is_some() {
+        EntryKind::Unsupported(UnsupportedSource::EncryptionZone)
     } else if flags & 4 != 0 || erasure.is_some() {
         EntryKind::Unsupported(UnsupportedSource::ErasureCoded)
     } else {

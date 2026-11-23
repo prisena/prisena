@@ -16,11 +16,12 @@ import time
 from urllib.parse import urlencode
 
 if __package__:
-    from . import fixture
+    from . import fixture, ha_layouts
 else:
     # The controller runs this script with -I from its read-only /fixture mount.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import fixture
+    import ha_layouts
 
 
 NAMESERVICE = "prisena-ha"
@@ -34,17 +35,20 @@ DATA_NODE_IPC_PORTS = (24_900, 24_901, 24_902)
 ORACLE = f"{fixture.ROOT}/oracle.parquet"
 
 
-def write_configuration(name_ports, data_ports):
+def write_configuration(name_ports, data_ports, *, layout_samples=False):
     all_ports = (*name_ports, *data_ports, *JOURNAL_PORTS, *NAME_NODE_HTTP_PORTS,
                  *JOURNAL_HTTP_PORTS, *DATA_NODE_HTTP_PORTS, *DATA_NODE_IPC_PORTS)
     fixture.check(len(set(all_ports)) == len(all_ports), "HA RPC, transfer and internal ports must differ")
     fixture.CONF.mkdir()
     fixture.LOGS.mkdir()
-    core = fixture.xml({
+    core_settings = {
         "fs.defaultFS": f"hdfs://{NAMESERVICE}",
         "hadoop.security.authentication": "simple",
         "ipc.client.connect.max.retries": 1,
-    })
+    }
+    if layout_samples:
+        core_settings["hadoop.security.key.provider.path"] = ha_layouts.KEY_PROVIDER
+    core = fixture.xml(core_settings)
     journals = ";".join(f"127.0.0.1:{port}" for port in JOURNAL_PORTS)
     shared = {
         "dfs.nameservices": NAMESERVICE,
@@ -154,12 +158,14 @@ def supervise(services):
         time.sleep(0.25)
 
 
-def serve(name_ports, data_ports):
+def serve(name_ports, data_ports, *, layout_samples=False):
     fixture.check(hashlib.sha256(fixture.ORACLE.read_bytes()).hexdigest() == fixture.ORACLE_SHA,
                   "Parquet oracle differs")
-    write_configuration(name_ports, data_ports)
+    write_configuration(name_ports, data_ports, layout_samples=layout_samples)
     services = {}
     try:
+        if layout_samples:
+            ha_layouts.create_key()
         for number, port in enumerate(JOURNAL_PORTS, 1):
             start_service("journalnode", f"jn{number}", port, services)
         first, second = NAME_NODES
@@ -178,7 +184,7 @@ def serve(name_ports, data_ports):
         fixture.hdfs("dfs", "-setrep", "-w", str(len(DATA_NODES)), ORACLE)
         pending = fixture.READY.with_suffix(".tmp")
         pending.write_text(json.dumps({"nameservice": NAMESERVICE,
-            "nameNodePorts": name_ports, "dataNodePorts": data_ports}), encoding="utf-8")
+            "nameNodePorts": name_ports, "dataNodePorts": data_ports, "layoutSamples": layout_samples}), encoding="utf-8")
         pending.replace(fixture.READY)
         print("Stock HDFS HA ready", flush=True)
         supervise(services)
@@ -269,15 +275,29 @@ def main():
     started = commands.add_parser("serve")
     started.add_argument("--name-nodes", type=int, nargs=len(NAME_NODES), required=True)
     started.add_argument("--data-nodes", type=int, nargs=len(DATA_NODES), required=True)
+    started.add_argument("--layout-samples", action="store_true")
     commands.add_parser("verify")
     commands.add_parser("failover")
     commands.add_parser("replica-reads")
+    layout_commands = {
+        "seed-layouts": ha_layouts.seed,
+        "replace-live-layouts": ha_layouts.replace_live,
+        "verify-layouts": lambda: ha_layouts.verify(
+            (ha_layouts.STRIPED, ha_layouts.LIVE_STRIPED),
+            (ha_layouts.ENCRYPTED, ha_layouts.LIVE_ENCRYPTED),
+        ),
+    }
+    for command in layout_commands:
+        commands.add_parser(command)
     stop = commands.add_parser("stop-datanode")
     stop.add_argument("name", choices=DATA_NODES)
     args = parser.parse_args()
     if args.command == "serve":
         signal.signal(signal.SIGTERM, fixture.stop)
-        serve(args.name_nodes, args.data_nodes)
+        serve(args.name_nodes, args.data_nodes, layout_samples=args.layout_samples)
+    elif args.command in layout_commands:
+        fixture.check(ready().get("layoutSamples") is True, "this HA fixture does not own layout samples")
+        print(json.dumps(layout_commands[args.command]()))
     else:
         action = {"verify": verify, "failover": failover, "stop-datanode": stop_datanode,
                   "replica-reads": replica_reads}[args.command]

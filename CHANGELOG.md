@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show erasure-coded HDFS files and encryption-zone files in Explorer with
+  distinct refusal reasons for Open and live reads.
+
 - Define Browser v2 evidence and terminal Open refusals for the two unsupported
   HDFS file layouts.
 

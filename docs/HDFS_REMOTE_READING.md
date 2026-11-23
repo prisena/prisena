@@ -61,6 +61,12 @@ Document text bound. A successful Open publishes its source display facts and
 the authentication and per-link protection actually observed by the Host.
 An unused link is shown as unobserved.
 
+Explorer keeps erasure-coded files and encryption-zone files visible with
+their respective labels, length and modification time. The containing
+directories remain navigable. An attempted Open receives the specific
+refusal from the Host, including when an ordinary file changed to one of
+these layouts after it was listed.
+
 ## Range Channel and file revisions
 
 Open, Preview, Page detail, Page bytes and read-only SQL each use a per-Job
@@ -82,6 +88,11 @@ fences later live reads from the old Session and preserves retained evidence.
 An under-construction refusal permits a later check against the original
 witness. **Open Latest** obtains a new observation and opens a fresh Session
 under the original authority.
+
+If a fresh observation identifies an erasure-coded or encryption-zone file
+at a previously opened name, the Host fences subsequent live reads in the
+original Session with the specific refusal. Its retained projections
+remain available.
 
 The original envelope bounds RPCs, block segments, physical attempts, source
 bytes, wire bytes and time across every request and retry. The shared process
