@@ -39,12 +39,20 @@ pub struct RequestScope {
     pub operation: OperationId,
 }
 
-/// A location relative to the backend's authorized root. An empty path names
-/// the root. Opening this value requires a backend and an admitted operation.
+/// An address for a backend. Opening this value also requires an admitted
+/// operation and, for a range read, a matching file witness.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RemoteLocator(PathBuf);
+pub struct RemoteLocator(Location);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Location {
+    Path(PathBuf),
+    #[cfg(feature = "s3")]
+    S3(crate::s3::S3Location),
+}
 
 impl RemoteLocator {
+    /// An empty path names the backend's authorized root.
     pub fn relative(path: PathBuf) -> Result<Self, StorageFailure> {
         if path.as_os_str().as_encoded_bytes().len() > MAX_LOCATOR_BYTES {
             return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
@@ -59,11 +67,30 @@ impl RemoteLocator {
             }
             normalized.push(name);
         }
-        Ok(Self(normalized))
+        Ok(Self(Location::Path(normalized)))
     }
 
-    pub fn path(&self) -> &Path {
-        &self.0
+    pub fn as_path(&self) -> Option<&Path> {
+        match &self.0 {
+            Location::Path(path) => Some(path),
+            #[cfg(feature = "s3")]
+            Location::S3(_) => None,
+        }
+    }
+
+    #[cfg(feature = "s3")]
+    pub fn as_s3(&self) -> Option<&crate::s3::S3Location> {
+        match &self.0 {
+            Location::Path(_) => None,
+            Location::S3(location) => Some(location),
+        }
+    }
+}
+
+#[cfg(feature = "s3")]
+impl From<crate::s3::S3Location> for RemoteLocator {
+    fn from(location: crate::s3::S3Location) -> Self {
+        Self(Location::S3(location))
     }
 }
 
@@ -80,6 +107,8 @@ pub struct EntryObservation {
     pub name: OsString,
     pub kind: EntryKind,
     pub hdfs: Option<HdfsEntryFacts>,
+    #[cfg(feature = "s3")]
+    pub s3: Option<crate::s3::S3EntryFacts>,
 }
 
 /// Non-secret metadata and identity returned by a HDFS NameNode.
@@ -133,6 +162,8 @@ pub struct DirectoryBatch {
     pub entries: Vec<EntryObservation>,
     pub continuation: Option<ListContinuation>,
     pub inspected_entries: u32,
+    /// Rows whose names could not be represented by this backend's locator.
+    pub unrepresentable_entries: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -161,6 +192,8 @@ pub enum RevisionWitness {
     },
     #[cfg(feature = "hdfs")]
     Hdfs(crate::hdfs::HdfsFileWitness),
+    #[cfg(feature = "s3")]
+    S3(crate::s3::S3ObjectWitness),
 }
 
 impl RevisionWitness {
@@ -169,6 +202,8 @@ impl RevisionWitness {
             Self::Loopback { .. } => length,
             #[cfg(feature = "hdfs")]
             Self::Hdfs(_) => length + prisena_hdfs_dn::RANGE_TRANSFER_BYTES,
+            #[cfg(feature = "s3")]
+            Self::S3(_) => length,
         }
     }
 
@@ -177,6 +212,8 @@ impl RevisionWitness {
             Self::Loopback { len, .. } => *len,
             #[cfg(feature = "hdfs")]
             Self::Hdfs(witness) => witness.file_len(),
+            #[cfg(feature = "s3")]
+            Self::S3(witness) => witness.file_len(),
         }
     }
 
@@ -186,6 +223,8 @@ impl RevisionWitness {
         match *self {
             #[cfg(feature = "hdfs")]
             Self::Hdfs(ref witness) => witness.canonical_bytes(),
+            #[cfg(feature = "s3")]
+            Self::S3(ref witness) => witness.canonical_bytes(),
             Self::Loopback {
                 device,
                 inode,
@@ -217,6 +256,8 @@ impl RevisionWitness {
         match *self {
             #[cfg(feature = "hdfs")]
             Self::Hdfs(ref witness) => witness.modified_unix_time(),
+            #[cfg(feature = "s3")]
+            Self::S3(ref witness) => (witness.modified_seconds(), 0),
             Self::Loopback {
                 mtime_seconds,
                 mtime_nanoseconds,

@@ -1136,6 +1136,30 @@ ranges. The Host Range Channel applies the existing Job-start and final
 closed-file observations to those reads.
 [Protected HDFS range contract](HDFS_REMOTE_READING.md#protected-host-range-reads)
 
+**S3 backend.** The engine-free `s3` feature of `prisena-storage-access`
+provides bounded ListObjectsV2, HEAD and single-range GET for AWS Regional
+and explicitly configured S3-compatible origins. LIST keeps literal key bytes
+and scopes an opaque continuation to its directory and operation. Each
+operation acquires its configured static credentials from the native owner
+once and may reuse clean HTTP connections within that operation. It retains
+the first admitted HEAD witness of a reading operation, including bucket,
+region, key, length, strong ETag, modification time and an optional version
+ID. Each GET sends that ETag in `If-Match` and uses the witnessed version ID
+when present. The response's 206, range, length and validators must agree
+before the range is delivered. The HTTP path must preserve the encoded object
+key exactly. A canceled or failed exchange drops its client. A dispatch
+counts against the operation's shared request and attempt limits. S3's
+`WireBytes` charges the HTTP request, the final response fields exposed by
+reqwest and the body bytes it delivers, with estimates for chunk framing and
+read-ahead on interrupted exchanges. The stock HTTP client processes interim
+responses, raw headers and framing inside the request deadline and
+cancellation scope. Range buffers use the existing Job and process
+limits. Draining a session fences the initial Vault acquisition and its
+publication. An operation that acquired its credential can finish with it.
+Native Connection and Explorer integration and confined Parquet acceptance
+follow this backend.
+[S3 restart](https://github.com/prisena/prisena/issues/1095)
+
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
 obtain a Storage Session during preparation. A Workspace Root authorizes
@@ -1507,10 +1531,11 @@ of the row's deadline and the Slice's own. Both observations draw from the
 same counters as the range work, and the layer refuses success if the final
 observation runs out of budget. The sign-in cap is a sliding 60-second
 window per Connection and counts a Check's sign-in. Each protocol counts
-logical I/O and actual attempts and bytes, including retries and consumed
-wire overhead, in that operation. HDFS counts logical NameNode calls and
-DataNode block segments, decoded data toward source bytes and transport
-bytes sent and received toward wire bytes.
+its logical I/O and actual dispatch attempts, including retries, in the
+operation. HDFS counts logical NameNode calls and DataNode block segments,
+decoded data toward source bytes and transport bytes sent and received
+toward wire bytes. S3 uses the HTTP message accounting defined in the
+[Host interface](#host-interface-and-dependencies).
 
 The layer owns process-wide counters and semaphores. It holds each active
 buffer slot through response delivery or cancellation cleanup. A refusal for

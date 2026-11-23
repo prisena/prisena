@@ -299,7 +299,7 @@ impl IoContext {
         self.operation.id.deadline()
     }
 
-    #[cfg(feature = "hdfs-kerberos")]
+    #[cfg(any(feature = "hdfs-kerberos", feature = "s3"))]
     pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
         &self.operation.session.key
     }
@@ -385,7 +385,7 @@ impl IoContext {
             }
         };
         self.checkpoint()?;
-        session.authorize_sign_in(|| {
+        session.authorize_credential_acquisition(|| {
             #[cfg(feature = "hdfs-kerberos")]
             let attempt = crate::next_id()?;
             self.sign_ins.attempt(&session.key.connection_id)?;
@@ -480,7 +480,27 @@ impl IoContext {
             .get_or_init(crate::hdfs::OperationState::default)
     }
 
-    #[cfg(feature = "hdfs")]
+    #[cfg(feature = "s3")]
+    pub(crate) fn s3_state(&self) -> &crate::s3::OperationState {
+        self.operation
+            .s3
+            .get_or_init(crate::s3::OperationState::default)
+    }
+
+    #[cfg(feature = "s3")]
+    pub(crate) fn authorize_s3_credential<T>(
+        &self,
+        admit: impl FnOnce() -> Result<T, StorageFailure>,
+    ) -> Result<T, StorageFailure> {
+        self.operation.session.authorize_credential_acquisition(|| {
+            if let Some(reason) = self.operation.stop_reason() {
+                return Err(reason);
+            }
+            admit()
+        })
+    }
+
+    #[cfg(any(feature = "hdfs", feature = "s3"))]
     pub(crate) fn can_read_source(&self) -> bool {
         self.operation.budget.envelope.source_bytes != 0
     }
@@ -547,6 +567,11 @@ pub struct ByteAllowance {
 }
 
 impl ByteAllowance {
+    #[cfg(feature = "s3")]
+    pub(crate) fn remaining(&self) -> u64 {
+        self.remaining
+    }
+
     pub fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {
         if bytes > self.remaining {
             return Err(StorageFailure::Limit(self.kind.axis()));

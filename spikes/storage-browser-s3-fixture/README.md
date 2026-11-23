@@ -229,6 +229,21 @@ The tracked Parquet oracle is 346,300 bytes with SHA-256
 `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
 [#1233](https://github.com/prisena/prisena/issues/1233)
 
+Run the Host backend test from the repository root with an owned fixture
+running on the default port.
+
+```sh
+PRISENA_S3_FIXTURE_URL=http://127.0.0.1:19084 cargo test --locked \
+  -p prisena-storage-access --features s3 \
+  s3::tests::restored_fixture_serves_listing_and_the_exact_guarded_parquet_bytes \
+  -- --ignored --exact
+```
+
+The test uses synthetic credentials and compares the first and last 4 KiB
+of the oracle with the tracked file. Its request log should show three
+signed LISTs, two HEADs and two conditional GETs.
+[#1234](https://github.com/prisena/prisena/issues/1234)
+
 ## Limits
 
 This is not S3: no SigV4 verification, only the fixed oracle has an object

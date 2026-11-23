@@ -127,8 +127,9 @@ fn open(
     directory: bool,
     io: &IoContext,
 ) -> Result<File, StorageFailure> {
+    let path = locator.as_path().ok_or(StorageFailure::PermissionDenied)?;
     let mut current = open_child(root, Path::new("."), true)?;
-    let mut parts = locator.path().iter().peekable();
+    let mut parts = path.iter().peekable();
     while let Some(part) = parts.next() {
         io.checkpoint()?;
         current = open_child(
@@ -208,11 +209,14 @@ fn list(
             name: std::ffi::OsStr::from_bytes(name).to_owned(),
             kind,
             hdfs: None,
+            #[cfg(feature = "s3")]
+            s3: None,
         });
         position += 1;
     }
     Ok(DirectoryBatch {
         inspected_entries: entries.len() as u32,
+        unrepresentable_entries: 0,
         entries,
         continuation,
     })

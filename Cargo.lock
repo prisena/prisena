@@ -5966,11 +5966,17 @@ dependencies = [
 name = "prisena-storage-access"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "hex",
+ "hmac",
  "prisena-hdfs-auth",
  "prisena-hdfs-contract",
  "prisena-hdfs-dn",
  "prisena-hdfs-nn",
+ "quick-xml 0.39.4",
+ "reqwest 0.12.28",
  "rustix",
+ "sha2 0.11.0",
  "tempfile",
  "tokio",
  "tokio-util",

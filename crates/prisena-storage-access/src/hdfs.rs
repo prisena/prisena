@@ -236,11 +236,14 @@ impl HdfsBackend {
         io.observe_protection(observed_name_node(&operation)?);
         Ok(DirectoryBatch {
             inspected_entries: inspected_entries as u32,
+            unrepresentable_entries: 0,
             entries: entries
                 .into_iter()
                 .map(|entry| EntryObservation {
                     kind: entry_kind(entry.kind),
                     hdfs: Some(hdfs_facts(&entry)),
+                    #[cfg(feature = "s3")]
+                    s3: None,
                     name: OsString::from(entry.name),
                 })
                 .collect(),
@@ -552,8 +555,8 @@ struct ReadSource {
 
 fn absolute_path(locator: &RemoteLocator) -> Result<HdfsAbsolutePath, StorageFailure> {
     let relative = locator
-        .path()
-        .to_str()
+        .as_path()
+        .and_then(std::path::Path::to_str)
         .ok_or(StorageFailure::PermissionDenied)?;
     HdfsAbsolutePath::new(&format!("/{relative}")).map_err(|_| StorageFailure::PermissionDenied)
 }

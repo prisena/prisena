@@ -94,7 +94,10 @@ mod tests {
         let selection = loopback_range_selection(&path, &picked).unwrap();
         assert_eq!(selection.source_name, "fixture #.parquet");
         assert!(selection.source_path.ends_with("/fixture%20%23.parquet"));
-        assert_eq!(selection.locator.path(), Path::new("fixture #.parquet"));
+        assert_eq!(
+            selection.locator.as_path(),
+            Some(Path::new("fixture #.parquet"))
+        );
         std::fs::rename(&path, path.with_extension("original")).unwrap();
         std::fs::write(&path, b"data").unwrap();
         let Err(refusal) = loopback_range_selection(&path, &picked) else {
