@@ -431,8 +431,9 @@ cleaned up.
 
 Use the paired `loopback-development.json` build with a dedicated app
 identifier and the [stock HA fixture](../spikes/hdfs-app-acceptance/README.md#stock-ha-and-replica-fixture).
-Start the fixture while all three DataNodes are live. Use its generated
-client `core-site.xml` and `hdfs-site.xml` from `/state/conf` in the
+Start the fixture with all three DataNodes live. Copy its generated
+`core-site.xml` and `hdfs-site.xml` from `/state/conf` inside the owned
+container to a temporary macOS directory. Select those local files in the
 native **Import Hadoop XML** form.
 
 1. Open the tracked local Parquet oracle and record Open, Preview and the
@@ -472,22 +473,23 @@ transfer ports 20666–20668 on host loopback.
 The imported `prisena-ha` draft showed `127.0.0.1:18620` then
 `127.0.0.1:18621`, SIMPLE, Follow cluster and Hostname. The saved settings
 matched those values, with user `reader` and mount `/browse`. Both initial
-Checks responded from `18620`, and the first remote Revision named that
-endpoint as its File witness NameNode.
+Checks responded from `18620`. The first remote tab showed Revision
+`hdfs-5fb30485b813fc2f1dda4f7e` with `127.0.0.1:18620` as its File witness
+NameNode.
 
 Active switched from `nn1` to `nn2`. The original Root refreshed and
 Connection Check showed `18621`. After stopping `dn1` at `20666`, both
 Checks showed `18621` with no NameNode protection and DataNode Unobserved.
 The same Root refreshed and opened `dir-01/nested`. **Open Latest** opened
-a new File Tab with Revision `hdfs-5fb30485b813fc2f1dda4f7e` and File witness
-NameNode `127.0.0.1:18621`.
+a new File Tab with the same Revision and File witness NameNode
+`127.0.0.1:18621`.
 
 Local, initial remote and post-loss Open each showed 6,000 rows and 12 Row
 Groups. Preview showed the first four trip IDs 10,000,000 through
 10,000,003 in all three runs and rows 0–49 after the replica loss.
 SQL returned 6,000, 10,000,000, 10,005,999 and 60,017,997,000 each time.
-The stock client verified six
-blocks at two replicas each, down from three per block, and read SHA-256
+The stock client verified six blocks at two replicas each, down from three
+per block, and read SHA-256
 `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`,
 also measured from the local fixture.
 [#1221](https://github.com/prisena/prisena/issues/1221)

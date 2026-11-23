@@ -332,8 +332,8 @@ The following are not current product capabilities or accepted guarantees:
   The Hadoop XML import fills a new HDFS Connection draft for review.
   Stock multi-DataNode verification stops the first replica after retaining
   the block plan and before sending the first DataNode request. Paired native
-  HA verification matched local Open, Preview and SQL after an Active
-  NameNode switch and one DataNode stopping.
+  HA verification matched local Open counts, sampled Preview trip IDs and
+  the SQL aggregate after an Active NameNode switch and one DataNode stopping.
   Explorer labels erasure-coded files and encryption-zone files separately.
   File reads refuse those layouts, symlinks and under-construction files.
   ViewFS, WebHDFS and writes are outside the HDFS scope.

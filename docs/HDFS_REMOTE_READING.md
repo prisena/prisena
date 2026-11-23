@@ -110,9 +110,10 @@ connections.
 | Decided for later stages | Remote table access will have its own design. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
-The paired native HA run refreshed the same Explorer Root, opened a fresh
-File Tab and matched local Preview and SQL after the Active NameNode
-switched and one DataNode stopped. The automated stock Hadoop fixture also
+The paired native HA run refreshed the same Explorer Root and opened a fresh
+File Tab after the Active NameNode switched and one DataNode stopped. Open
+counts, sampled Preview trip IDs and the SQL aggregate matched the local
+oracle. The automated stock Hadoop fixture also
 exercises retained replica plans, source changes, cancellation and deadline.
 [Native HA Gate 3](LOCAL_ACCEPTANCE.md#stock-ha-hdfs-native-gate-3) ·
 [Stock fixture](../spikes/hdfs-app-acceptance/README.md) ·
