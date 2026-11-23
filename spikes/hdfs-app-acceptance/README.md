@@ -233,8 +233,9 @@ Java keystore to create one file of each layout. Hadoop reads each copy and
 checks it against the tracked Parquet digest. Core verifies both Explorer
 labels and the corresponding Open selection refusals.
 
-The paired Host and Worker independently refuse both initial Open attempts.
-They admit two ordinary copies of the oracle. The controller then replaces
+In the paired Host and Worker test, the Host refuses both initial Open
+attempts during file admission. The test opens two ordinary copies of
+the oracle. The controller then replaces
 those copies at the same paths with a striped file and a file in a newly
 created encryption zone. Each original Session refuses live Preview with its
 specific reason and preserves its retained Row Group projection. Final
