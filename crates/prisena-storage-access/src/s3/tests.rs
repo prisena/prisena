@@ -1,5 +1,6 @@
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
+use std::sync::Condvar;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -31,6 +32,48 @@ impl S3CredentialSource for ExampleCredentials {
             Zeroizing::new("non-production secret".into()),
             Some(Zeroizing::new("example-session-token".into())),
         )
+    }
+}
+
+struct HeldCredentials {
+    announced: tokio::sync::mpsc::UnboundedSender<()>,
+    released: Mutex<bool>,
+    release_signal: Condvar,
+    loaded: ExampleCredentials,
+}
+
+impl HeldCredentials {
+    fn new() -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<()>) {
+        let (announced, started) = tokio::sync::mpsc::unbounded_channel();
+        let source = Self {
+            announced,
+            released: Mutex::new(false),
+            release_signal: Condvar::new(),
+            loaded: ExampleCredentials::default(),
+        };
+        (Arc::new(source), started)
+    }
+
+    fn release(&self) {
+        *lock(&self.released) = true;
+        self.release_signal.notify_all();
+    }
+}
+
+impl S3CredentialSource for HeldCredentials {
+    fn read_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        self.announced.send(()).unwrap();
+        let (released, _) = self
+            .release_signal
+            .wait_timeout_while(lock(&self.released), Duration::from_secs(3), |ready| {
+                !*ready
+            })
+            .unwrap();
+        assert!(*released);
+        self.loaded.read_s3_credentials(key)
     }
 }
 
@@ -93,7 +136,7 @@ async fn head(access: &StorageAccess, scope: RequestScope, locator: RemoteLocato
     assert_eq!(reply.usage.logical_requests, 1);
     assert_eq!(reply.usage.physical_attempts, 1);
     assert_eq!(reply.usage.source_bytes, 0);
-    assert_eq!(reply.usage.wire_bytes, 0);
+    assert!(reply.usage.wire_bytes > 0);
     BoundFile {
         locator,
         witness: reply.value.witness.unwrap(),
@@ -187,7 +230,7 @@ async fn guarded_ranges_pin_object_and_version_in_the_original_read_operation() 
     assert_eq!(reply.usage.logical_requests, 1);
     assert_eq!(reply.usage.physical_attempts, 1);
     assert_eq!(reply.usage.source_bytes, 3);
-    assert_eq!(reply.usage.wire_bytes, 3);
+    assert!(reply.usage.wire_bytes > 3);
     let latest = head(&access, first_scope, locator).await;
     assert_ne!(original.witness, latest.witness);
     let changed = range(&access, first_scope, latest, 1, 3).await.unwrap_err();
@@ -199,8 +242,13 @@ async fn guarded_ranges_pin_object_and_version_in_the_original_read_operation() 
     assert_eq!(refused.reason, StorageFailure::SourceChanged);
     assert_eq!(refused.usage.physical_attempts, 1);
     assert_eq!(refused.usage.source_bytes, 0);
+    assert!(refused.usage.wire_bytes >= 512 * 1024);
 
     let requests = server.await.unwrap();
+    assert_eq!(
+        reply.usage.wire_bytes,
+        (requests[1].len() + range_response("x-amz-version-id: v+=/\r\n", "bcd").len()) as u64,
+    );
     assert!(requests[0].starts_with("HEAD /owner//d//%2541%2B%FF HTTP/1.1\r\n"));
     assert!(requests[2].starts_with("HEAD /owner//d//%2541%2B%FF HTTP/1.1\r\n"));
     for request in [&requests[1], &requests[3]] {
@@ -266,7 +314,7 @@ async fn malformed_and_changed_range_replies_cannot_publish_a_buffer() {
         assert_eq!(failure.reason, expected);
         assert_eq!(failure.usage.physical_attempts, 1);
         assert!(failure.usage.source_bytes < 3);
-        assert_eq!(failure.usage.source_bytes, failure.usage.wire_bytes);
+        assert!(failure.usage.wire_bytes >= 512 * 1024);
         let requests = server.await.unwrap();
         assert!(requests[1].starts_with("GET /owner/sample HTTP/1.1\r\n"));
         assert!(
@@ -319,7 +367,97 @@ async fn cancellation_drops_the_partial_response_and_the_http_connection() {
     assert_eq!(failure.reason, StorageFailure::Canceled);
     assert_eq!(failure.usage.physical_attempts, 1);
     assert!(failure.usage.source_bytes < 3);
+    assert!(failure.usage.wire_bytes >= 512 * 1024);
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn canceling_one_call_does_not_duplicate_the_operations_vault_read() {
+    let (origin, url) = listener().await;
+    let server = tokio::spawn(serve(origin, vec![head_response("one", 6, "null")]));
+    let access = Arc::new(StorageAccess::new().unwrap());
+    let (credentials, mut started) = HeldCredentials::new();
+    let session = session(&access, url, S3Authentication::Static(credentials.clone()));
+    let operation = scope(&access, session, OPEN_ENVELOPE);
+    let request = StatRequest {
+        scope: operation,
+        locator: object(b"sample"),
+        kind: StatKind::FileWitness,
+    };
+    let first = tokio::spawn({
+        let access = access.clone();
+        let request = request.clone();
+        async move { access.stat(request).await }
+    });
+    started.recv().await.unwrap();
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+
+    let second = tokio::spawn(async move { access.stat(request).await });
+    let duplicated = tokio::time::timeout(Duration::from_millis(100), started.recv()).await;
+    credentials.release();
+    assert!(duplicated.is_err());
+    assert!(second.await.unwrap().unwrap().value.witness.is_some());
+    assert_eq!(credentials.loaded.0.load(Ordering::Relaxed), 1);
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn draining_only_allows_an_operations_already_acquired_credentials() {
+    let (origin, url) = listener().await;
+    let server = tokio::spawn(serve(origin, vec![head_response("one", 6, "null"); 2]));
+    let access = StorageAccess::new().unwrap();
+    let credentials = Arc::new(ExampleCredentials::default());
+    let session = session(&access, url, S3Authentication::Static(credentials.clone()));
+    let acquired = scope(&access, session, OPEN_ENVELOPE);
+    let waiting = scope(&access, session, OPEN_ENVELOPE);
+    let locator = object(b"sample");
+    let first = head(&access, acquired, locator.clone()).await;
+    access.set_vault_locked(true);
+    access.set_vault_locked(false);
+
+    let error = access
+        .stat(StatRequest {
+            scope: waiting,
+            locator: locator.clone(),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(error.usage.physical_attempts, 0);
+    assert_eq!(
+        head(&access, acquired, locator).await.witness,
+        first.witness
+    );
+    assert_eq!(credentials.0.load(Ordering::Relaxed), 1);
+    assert_eq!(server.await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn vault_lock_withdraws_an_unpublished_s3_credential() {
+    let (_origin, url) = listener().await;
+    let access = Arc::new(StorageAccess::new().unwrap());
+    let (credentials, mut started) = HeldCredentials::new();
+    let session = session(&access, url, S3Authentication::Static(credentials.clone()));
+    let operation = scope(&access, session, OPEN_ENVELOPE);
+    let request = StatRequest {
+        scope: operation,
+        locator: object(b"sample"),
+        kind: StatKind::FileWitness,
+    };
+    let call = tokio::spawn({
+        let access = access.clone();
+        async move { access.stat(request).await }
+    });
+    started.recv().await.unwrap();
+    access.set_vault_locked(true);
+    access.set_vault_locked(false);
+    credentials.release();
+    let error = call.await.unwrap().unwrap_err();
+    assert_eq!(error.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(error.usage.physical_attempts, 0);
+    assert_eq!(credentials.loaded.0.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test]
@@ -368,11 +506,50 @@ async fn list_refuses_a_redirect_and_an_oversized_advertised_body() {
         too_large.reason,
         StorageFailure::Limit(LimitAxis::ProtocolInput)
     );
-    assert_eq!(too_large.usage.wire_bytes, 0);
+    assert!(too_large.usage.wire_bytes >= 512 * 1024);
+    assert_eq!(too_large.usage.source_bytes, 0);
     let requests = server.await.unwrap();
     assert!(requests.iter().all(|request| {
         request.starts_with("GET /owner/?delimiter=%2F&encoding-type=url&list-type=2&max-keys=10&prefix=p%2F HTTP/1.1")
     }));
+}
+
+#[tokio::test]
+async fn oversized_chunked_list_charges_bytes_received_past_the_parser_limit() {
+    let (origin, url) = listener().await;
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = origin.accept().await.unwrap();
+        assert!(read_header(&mut socket).await.starts_with("GET "));
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+            MAX_LIST_BODY_BYTES + 1,
+        );
+        socket.write_all(header.as_bytes()).await.unwrap();
+        let chunk = [b' '; 8 * 1024];
+        for _ in 0..MAX_LIST_BODY_BYTES / chunk.len() {
+            socket.write_all(&chunk).await.unwrap();
+        }
+        socket.write_all(b"X").await.unwrap();
+    });
+    let access = StorageAccess::new().unwrap();
+    let session = session(&access, url, S3Authentication::Anonymous);
+    let operation = scope(&access, session, LIST_DIRECTORY_ENVELOPE);
+    let failure = access
+        .list(ListRequest {
+            scope: operation,
+            directory: directory(b""),
+            max_entries: 2,
+            continuation: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failure.reason,
+        StorageFailure::Limit(LimitAxis::ProtocolInput)
+    );
+    assert!(failure.usage.wire_bytes > MAX_LIST_BODY_BYTES as u64);
+    assert_eq!(failure.usage.source_bytes, 0);
+    server.await.unwrap();
 }
 
 #[tokio::test]
@@ -456,7 +633,7 @@ async fn restored_fixture_serves_listing_and_the_exact_guarded_parquet_bytes() {
             .unwrap();
         assert_eq!(reply.value.as_bytes(), &ORACLE[start..start + 4096]);
         assert_eq!(reply.usage.source_bytes, 4096);
-        assert_eq!(reply.usage.wire_bytes, 4096);
+        assert!(reply.usage.wire_bytes > 4096);
         assert_eq!(reply.usage.physical_attempts, 1);
     }
     assert_eq!(

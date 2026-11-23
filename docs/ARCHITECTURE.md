@@ -1148,9 +1148,14 @@ ID. Each GET sends that ETag in `If-Match` and uses the witnessed version ID
 when present. The response's 206, range, length and validators must agree
 before the range is delivered. The HTTP path must preserve the encoded object
 key exactly. A canceled or failed exchange drops its client. The shared
-envelopes count each HTTP dispatch and consumed response body bytes. Range
-buffers use the existing Job and process limits. Native Connection and
-Explorer integration and confined Parquet acceptance follow this backend.
+envelopes count each HTTP dispatch, its request and response fields, and
+consumed response body bytes. The stock transport decodes HTTP framing, so
+S3 reserves and charges bounded amounts for chunk framing and read-ahead on
+interrupted exchanges. Range buffers use the existing Job and process
+limits. Draining a session fences the initial Vault acquisition and its
+publication. An operation that acquired its credential can finish with it.
+Native Connection and Explorer integration and confined Parquet acceptance
+follow this backend.
 [S3 restart](https://github.com/prisena/prisena/issues/1095)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in

@@ -7,14 +7,14 @@ mod range;
 mod request;
 #[cfg(test)]
 mod tests;
+mod wire;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use reqwest::header::{self, HeaderMap, HeaderName};
 use reqwest::{Client, Method, Request, Response, StatusCode};
-use tokio::sync::OnceCell;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -26,6 +26,7 @@ use crate::{
 use listing::{MAX_LIST_BODY_BYTES, MAX_LIST_ITEMS, MAX_TOKEN_BYTES};
 use range::{ObjectRange, decimal};
 use request::{Endpoint, new_request, set_query};
+use wire::{HttpWire, ResponseBody};
 
 pub use location::{S3Location, S3ObjectWitness};
 
@@ -126,7 +127,8 @@ pub struct S3Backend {
 
 #[derive(Default)]
 pub(crate) struct OperationState {
-    credential: OnceCell<Result<S3StaticCredential, StorageFailure>>,
+    credential: OnceLock<Result<S3StaticCredential, StorageFailure>>,
+    acquire_credential: Mutex<()>,
     clients: Mutex<Vec<OriginClient>>,
     file: tokio::sync::Mutex<Option<S3ObjectWitness>>,
 }
@@ -156,25 +158,11 @@ impl S3Backend {
         io: &IoContext,
         location: &S3Location,
         mut request: Request,
-    ) -> Result<(OriginClient, Response), StorageFailure> {
+        body: ResponseBody,
+    ) -> Result<(OriginClient, Response, HttpWire), StorageFailure> {
         let state = io.s3_state();
         if let S3Authentication::Static(source) = &self.authentication {
-            let credential = state
-                .credential
-                .get_or_init(|| {
-                    let source = Arc::clone(source);
-                    io.run_blocking(move |io| {
-                        let key = io.session_key();
-                        let credential = source.read_s3_credentials(key)?;
-                        if credential.binding_id != key.credential_binding {
-                            return Err(StorageFailure::CredentialUnavailable);
-                        }
-                        Ok(credential)
-                    })
-                })
-                .await
-                .as_ref()
-                .map_err(Clone::clone)?;
+            let credential = state.credential(io, source).await?;
             io.checkpoint()?;
             request::sign(
                 &mut request,
@@ -201,14 +189,17 @@ impl S3Backend {
                 OriginClient { origin, http }
             }
         };
+        let mut wire = HttpWire::reserve(io, &request, body)?;
         io.request()?;
         io.attempt()?;
+        wire.dispatched()?;
         let response = client
             .http
             .execute(request)
             .await
             .map_err(|_| StorageFailure::EndpointUnavailable)?;
-        Ok((client, response))
+        wire.received_head(&response)?;
+        Ok((client, response, wire))
     }
 
     async fn list_page(
@@ -241,11 +232,20 @@ impl S3Backend {
             query.push(("continuation-token", cursor));
         }
         set_query(&mut url, &query)?;
-        let mut wire = io.wire_io(MAX_LIST_BODY_BYTES as u64)?;
-        let call = new_request(Method::GET, url, CONTROL_TIMEOUT);
-        let (client, mut response) = self.execute(io, directory, call).await?;
+        let call = new_request(Method::GET, url, CONTROL_TIMEOUT)?;
+        let (client, mut response, mut wire) = self
+            .execute(io, directory, call, ResponseBody::List)
+            .await?;
         require_status(&response, StatusCode::OK, false)?;
         identity_encoding(response.headers())?;
+        let chunked = match field(response.headers(), header::TRANSFER_ENCODING)? {
+            None => false,
+            Some(value) if value.eq_ignore_ascii_case("chunked") => {
+                wire.start_chunked()?;
+                true
+            }
+            Some(_) => return Err(StorageFailure::Protocol),
+        };
         if response
             .content_length()
             .is_some_and(|size| size > MAX_LIST_BODY_BYTES as u64)
@@ -254,8 +254,8 @@ impl S3Backend {
         }
         let mut body = Vec::with_capacity(response.content_length().unwrap_or_default() as usize);
         while let Some(chunk) = response.chunk().await.map_err(body_failure)? {
+            wire.received_body(chunk.len(), chunked)?;
             let remaining = MAX_LIST_BODY_BYTES - body.len();
-            wire.consumed(chunk.len().min(remaining) as u64)?;
             if chunk.len() > remaining {
                 return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
             }
@@ -266,6 +266,7 @@ impl S3Backend {
             }
             body.extend_from_slice(&chunk);
         }
+        wire.settle();
         let prefix = prefix.to_vec();
         let batch = io
             .run_blocking(move |_| listing::parse(&body, &request, &prefix, max_items))
@@ -349,8 +350,9 @@ impl S3Backend {
         let url = self
             .endpoint
             .url(location, self.addressing, self.transport)?;
-        let call = new_request(Method::HEAD, url, CONTROL_TIMEOUT);
-        let (client, response) = self.execute(io, location, call).await?;
+        let call = new_request(Method::HEAD, url, CONTROL_TIMEOUT)?;
+        let (client, response, mut wire) =
+            self.execute(io, location, call, ResponseBody::Head).await?;
         require_status(&response, StatusCode::OK, false)?;
         let headers = response.headers();
         if field(headers, HeaderName::from_static("x-amz-delete-marker"))? == Some("true") {
@@ -367,6 +369,7 @@ impl S3Backend {
             None
         };
         drop(response);
+        wire.settle();
         io.s3_state().recycle(client, io)?;
         Ok(witness)
     }
@@ -400,7 +403,7 @@ impl S3Backend {
         if let Some(version) = witness.version() {
             set_query(&mut url, &[("versionId", version.as_bytes())])?;
         }
-        let mut call = new_request(Method::GET, url, RANGE_TIMEOUT);
+        let mut call = new_request(Method::GET, url, RANGE_TIMEOUT)?;
         call.headers_mut().insert(
             header::RANGE,
             request::value(&range.request_header(), false)?,
@@ -408,8 +411,9 @@ impl S3Backend {
         call.headers_mut()
             .insert(header::IF_MATCH, request::value(witness.etag(), false)?);
         let mut source = io.source_io(u64::from(request.length))?;
-        let mut wire = io.wire_io(u64::from(request.length))?;
-        let (client, mut response) = self.execute(io, location, call).await?;
+        let (client, mut response, mut wire) = self
+            .execute(io, location, call, ResponseBody::Range(request.length))
+            .await?;
         require_status(&response, StatusCode::PARTIAL_CONTENT, true)?;
         let headers = response.headers();
         identity_encoding(headers)?;
@@ -427,13 +431,14 @@ impl S3Backend {
         let mut bytes = vec![0_u8; request.length as usize].into_boxed_slice();
         let mut filled = 0;
         while let Some(chunk) = response.chunk().await.map_err(body_failure)? {
+            source.consumed((chunk.len() as u64).min(source.remaining()))?;
+            wire.received_body(chunk.len(), false)?;
             let end = filled + chunk.len();
             let out = bytes.get_mut(filled..end).ok_or(StorageFailure::Protocol)?;
-            wire.consumed(chunk.len() as u64)?;
-            source.consumed(chunk.len() as u64)?;
             out.copy_from_slice(&chunk);
             filled = end;
         }
+        wire.settle();
         if filled != bytes.len() {
             return Err(StorageFailure::Protocol);
         }
@@ -443,6 +448,55 @@ impl S3Backend {
 }
 
 impl OperationState {
+    async fn credential(
+        &self,
+        io: &IoContext,
+        source: &Arc<dyn S3CredentialSource>,
+    ) -> Result<&S3StaticCredential, StorageFailure> {
+        if self.credential.get().is_none() {
+            let source = Arc::clone(source);
+            io.run_blocking(move |io| io.s3_state().load_credential(&io, source.as_ref()))
+                .await?;
+        }
+        self.credential
+            .get()
+            .ok_or(StorageFailure::Internal)?
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    fn load_credential(
+        &self,
+        io: &IoContext,
+        source: &dyn S3CredentialSource,
+    ) -> Result<(), StorageFailure> {
+        // The blocking task finishes the one acquisition even when its caller
+        // drops the future. The session gate is never held over a Vault read.
+        let _acquisition = lock(&self.acquire_credential);
+        if self.credential.get().is_some() {
+            return Ok(());
+        }
+        let read = io.authorize_s3_credential(|| Ok(())).and_then(|()| {
+            let key = io.session_key();
+            let credential = source.read_s3_credentials(key)?;
+            if credential.binding_id != key.credential_binding {
+                return Err(StorageFailure::CredentialUnavailable);
+            }
+            Ok(credential)
+        });
+        let publish = io.authorize_s3_credential(|| {
+            self.credential
+                .set(read)
+                .map_err(|_| StorageFailure::Internal)
+        });
+        if let Err(reason) = publish {
+            self.credential
+                .set(Err(reason))
+                .map_err(|_| StorageFailure::Internal)?;
+        }
+        Ok(())
+    }
+
     fn recycle(&self, client: OriginClient, io: &IoContext) -> Result<(), StorageFailure> {
         io.checkpoint()?;
         let mut idle = lock(&self.clients);

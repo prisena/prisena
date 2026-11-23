@@ -190,13 +190,7 @@ pub(super) fn sign(
     amz_date: &str,
 ) -> Result<(), StorageFailure> {
     let date = amz_date.get(..8).ok_or(StorageFailure::Internal)?;
-    let url = request.url();
-    let host = url.host_str().ok_or(StorageFailure::Protocol)?;
-    let host = url
-        .port()
-        .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
-    let mut headers = std::mem::take(request.headers_mut());
-    headers.insert(header::HOST, value(&host, false)?);
+    let headers = request.headers_mut();
     headers.insert("x-amz-date", value(amz_date, false)?);
     headers.insert(
         "x-amz-content-sha256",
@@ -205,18 +199,24 @@ pub(super) fn sign(
     if let Some(token) = &credential.session_token {
         headers.insert("x-amz-security-token", value(token, true)?);
     }
-    let mut canonical = Zeroizing::new(format!(
-        "{}\n{}\n{}\n",
-        request.method(),
+    let mut canonical = Sha256::new();
+    for field in [
+        request.method().as_str(),
         request.url().path(),
-        request.url().query().unwrap_or_default()
-    ));
-    let signed = append_canonical_headers(&mut canonical, &headers)?;
-    canonical.push_str(&format!("\n{signed}\n{EMPTY_PAYLOAD_SHA256}"));
+        request.url().query().unwrap_or_default(),
+    ] {
+        canonical.update(field);
+        canonical.update(b"\n");
+    }
+    let signed = append_canonical_headers(&mut canonical, request.headers())?;
+    canonical.update(b"\n");
+    canonical.update(signed.as_bytes());
+    canonical.update(b"\n");
+    canonical.update(EMPTY_PAYLOAD_SHA256);
     let scope = format!("{date}/{region}/s3/aws4_request");
     let string_to_sign = format!(
         "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
-        hex::encode(Sha256::digest(canonical.as_bytes()))
+        hex::encode(canonical.finalize())
     );
 
     let mut seed = Zeroizing::new(Vec::with_capacity(4 + credential.secret_access_key.len()));
@@ -231,13 +231,14 @@ pub(super) fn sign(
         "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed}, Signature={signature}",
         credential.access_key_id.as_str(),
     ));
-    headers.insert(header::AUTHORIZATION, value(&authorization, true)?);
-    *request.headers_mut() = headers;
+    request
+        .headers_mut()
+        .insert(header::AUTHORIZATION, value(&authorization, true)?);
     Ok(())
 }
 
 fn append_canonical_headers(
-    canonical: &mut String,
+    canonical: &mut Sha256,
     headers: &HeaderMap,
 ) -> Result<String, StorageFailure> {
     let mut names = headers
@@ -250,10 +251,10 @@ fn append_canonical_headers(
         let field = headers[*name]
             .to_str()
             .map_err(|_| StorageFailure::Protocol)?;
-        canonical.push_str(name);
-        canonical.push(':');
-        canonical.push_str(field.trim());
-        canonical.push('\n');
+        canonical.update(name);
+        canonical.update(b":");
+        canonical.update(field.trim());
+        canonical.update(b"\n");
     }
     Ok(names.join(";"))
 }
@@ -270,10 +271,24 @@ pub(super) fn value(value: &str, sensitive: bool) -> Result<HeaderValue, Storage
     Ok(value)
 }
 
-pub(super) fn new_request(method: Method, url: Url, timeout: Duration) -> Request {
+pub(super) fn new_request(
+    method: Method,
+    url: Url,
+    timeout: Duration,
+) -> Result<Request, StorageFailure> {
+    let host = url.host_str().ok_or(StorageFailure::Protocol)?;
+    let host = url
+        .port()
+        .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
     let mut request = Request::new(method, url);
     *request.timeout_mut() = Some(timeout);
     request
+        .headers_mut()
+        .insert(header::HOST, value(&host, false)?);
+    request
+        .headers_mut()
+        .insert(header::ACCEPT, HeaderValue::from_static("*/*"));
+    Ok(request)
 }
 
 #[cfg(test)]
@@ -292,7 +307,7 @@ mod tests {
         let url = "https://examplebucket.s3.amazonaws.com/test.txt"
             .parse()
             .unwrap();
-        let mut request = new_request(Method::GET, url, CONNECT_TIMEOUT);
+        let mut request = new_request(Method::GET, url, CONNECT_TIMEOUT).unwrap();
         request
             .headers_mut()
             .insert(header::RANGE, HeaderValue::from_static("bytes=0-9"));

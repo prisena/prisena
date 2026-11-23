@@ -659,7 +659,7 @@ impl Session {
         true
     }
 
-    pub(crate) fn authorize_sign_in<T>(
+    pub(crate) fn authorize_credential_acquisition<T>(
         &self,
         admit: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
