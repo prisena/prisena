@@ -5,7 +5,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Instant, SystemTime};
 
-use prisena_storage_access::s3::{S3_LIST_WIRE_CEILING, S3Location};
+use prisena_storage_access::s3::{MAX_PREFIX_BYTES, S3_LIST_WIRE_CEILING, S3Location};
 use prisena_storage_access::{
     EntryKind, EntryObservation, LIST_DIRECTORY_ENVELOPE, ListContinuation, ListRequest,
     RemoteLocator, RequestScope, StorageAccess, StorageFailure,
@@ -25,7 +25,7 @@ use super::storage::{OutputMonitor, PaidBatch, StorageStop, browser_failure};
 
 const LOCATOR_LIMITS: LocatorLimits = LocatorLimits {
     raw_name_bytes: 1_024,
-    locator_bytes: 1_024,
+    locator_bytes: MAX_PREFIX_BYTES,
     metadata_bytes: 1_024,
     depth: 256,
 };
@@ -274,19 +274,20 @@ impl NamespaceDriver for S3Driver {
                 return Err(limited(BrowserLimitReason::Deadline));
             }
             let grant = self.grant(&request, started_at, started + request.limits.wall)?;
-            let generation = if request.acquisition == BrowserLeaseAcquisition::FreshPerOperation {
-                let read = self.storage.prepare_s3_credential(grant.scope);
-                tokio::pin!(read);
-                cost.authentications = 1;
-                let expiry = tokio::select! {
-                    biased;
-                    () = stop.canceled.cancelled() => {
-                        self.storage.cancel_operation(grant.scope.operation);
-                        read.await
-                    }
-                    result = &mut read => result,
+            let use_vault = request.acquisition == BrowserLeaseAcquisition::FreshPerOperation;
+            cost.authentications = u64::from(use_vault);
+            let prepare = self.storage.prepare_s3_operation(grant.scope, use_vault);
+            tokio::pin!(prepare);
+            let expiry = tokio::select! {
+                biased;
+                () = stop.canceled.cancelled() => {
+                    self.storage.cancel_operation(grant.scope.operation);
+                    prepare.await
                 }
-                .map_err(|error| browser_failure(error.reason))?;
+                result = &mut prepare => result,
+            }
+            .map_err(|error| browser_failure(error.reason))?;
+            let generation = if use_vault {
                 let expires = expiry.map(|expiry| {
                     let left = expiry.duration_since(SystemTime::now()).unwrap_or_default();
                     let offset = u64::try_from(left.as_millis()).unwrap_or(u64::MAX);

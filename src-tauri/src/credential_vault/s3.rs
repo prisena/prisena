@@ -137,17 +137,15 @@ fn cleanup_candidate(
             .is_ok_and(|payload| payload.is_some_and(|payload| payload.starts_with(b"PSKC")))
 }
 
-impl S3CredentialSource for VaultS3Credentials {
-    fn read_s3_credentials(
+impl VaultS3Credentials {
+    fn with_saved_binding<T>(
         &self,
         key: &StorageSessionKey,
-    ) -> Result<S3StaticCredential, StorageFailure> {
+        use_vault: bool,
+        use_binding: impl FnOnce() -> Result<T, StorageFailure>,
+    ) -> Result<T, StorageFailure> {
         let settings = self
             .settings
-            .upgrade()
-            .ok_or(StorageFailure::CredentialUnavailable)?;
-        let vault = self
-            .vault
             .upgrade()
             .ok_or(StorageFailure::CredentialUnavailable)?;
         let mut startup = settings.blocking_lock();
@@ -158,23 +156,42 @@ impl S3CredentialSource for VaultS3Credentials {
         }
         let current = S3ConnectionBinding::select(settings.snapshot(), &key.connection_id)
             .map_err(|_| StorageFailure::Revoked)?;
-        if current.key != *key || !current.uses_vault() {
+        if current.key != *key || current.uses_vault() != use_vault {
             return Err(StorageFailure::Revoked);
         }
-        let mut access = vault
-            .lock()
-            .map_err(|_| StorageFailure::CredentialUnavailable)?;
-        if access.host.process().remote_settings_authority_revoked() {
-            return Err(StorageFailure::Revoked);
-        }
-        let owner = access
-            .open()
-            .map_err(|_| StorageFailure::CredentialUnavailable)?;
-        let payload = owner
-            .read(&key.credential_binding)
-            .map_err(|_| StorageFailure::CredentialUnavailable)?
-            .ok_or(StorageFailure::CredentialUnavailable)?;
-        NativeS3Credential::decode(&payload)?.for_binding(key.credential_binding.clone())
+        use_binding()
+    }
+}
+
+impl S3CredentialSource for VaultS3Credentials {
+    fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        self.with_saved_binding(key, false, || Ok(()))
+    }
+
+    fn read_s3_credentials(
+        &self,
+        key: &StorageSessionKey,
+    ) -> Result<S3StaticCredential, StorageFailure> {
+        self.with_saved_binding(key, true, || {
+            let vault = self
+                .vault
+                .upgrade()
+                .ok_or(StorageFailure::CredentialUnavailable)?;
+            let mut access = vault
+                .lock()
+                .map_err(|_| StorageFailure::CredentialUnavailable)?;
+            if access.host.process().remote_settings_authority_revoked() {
+                return Err(StorageFailure::Revoked);
+            }
+            let owner = access
+                .open()
+                .map_err(|_| StorageFailure::CredentialUnavailable)?;
+            let payload = owner
+                .read(&key.credential_binding)
+                .map_err(|_| StorageFailure::CredentialUnavailable)?
+                .ok_or(StorageFailure::CredentialUnavailable)?;
+            NativeS3Credential::decode(&payload)?.for_binding(key.credential_binding.clone())
+        })
     }
 }
 
@@ -359,12 +376,85 @@ fn invalid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_core::application_settings::{
+        Addressing, ConnectionEndpoint, S3ConnectionAccess, TransportSecurity,
+    };
+    use prisena_core::connection_registry::{
+        ConnectionMutation, ConnectionMutationRequest, S3CredentialChange,
+        apply_connection_mutation,
+    };
 
     fn native_fields(values: [&str; 4]) -> Vec<Zeroizing<String>> {
         values
             .into_iter()
             .map(|value| Zeroizing::new(value.to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn anonymous_preparation_revalidates_the_exact_committed_revision() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut startup = Some(NativeSettings::open(directory.path()).unwrap());
+        let settings = ready_settings(&mut startup).unwrap();
+        let config = S3ConnectionAccess {
+            endpoint: ConnectionEndpoint::AwsRegional {
+                region: "us-east-1".into(),
+            },
+            transport: TransportSecurity::HttpsSystemTrust,
+            addressing: Addressing::VirtualHostedStyle,
+        };
+        let saved = apply_connection_mutation(
+            settings,
+            ConnectionMutationRequest {
+                expected_document_revision: 0,
+                mutation: ConnectionMutation::CreateS3Connection {
+                    display_name: "Unsigned fixture".into(),
+                    config: config.clone(),
+                    credential: S3CredentialChange::Anonymous,
+                },
+            },
+        )
+        .unwrap();
+        let key = S3ConnectionBinding::select(settings.snapshot(), &saved.connection_id)
+            .unwrap()
+            .key;
+        let vault = CredentialVaultState::new(
+            Some(directory.path()),
+            Arc::new(AsyncMutex::new(startup)),
+            Default::default(),
+        );
+        let source = vault.s3_credential_source();
+        assert!(source.authorize_anonymous_s3(&key).is_ok());
+        let new = {
+            let mut startup = vault.settings.blocking_lock();
+            let settings = ready_settings(&mut startup).unwrap();
+            apply_connection_mutation(
+                settings,
+                ConnectionMutationRequest {
+                    expected_document_revision: saved.registry.document_revision,
+                    mutation: ConnectionMutation::UpdateS3Connection {
+                        connection_id: saved.connection_id.clone(),
+                        expected_connection_revision: key.connection_revision.clone(),
+                        display_name: "Changed unsigned fixture".into(),
+                        config: S3ConnectionAccess {
+                            addressing: Addressing::PathStyle,
+                            ..config
+                        },
+                        credential: S3CredentialChange::KeepCurrent,
+                    },
+                },
+            )
+            .unwrap();
+            S3ConnectionBinding::select(settings.snapshot(), &saved.connection_id)
+                .unwrap()
+                .key
+        };
+        assert_eq!(new.credential_binding, key.credential_binding);
+        assert_eq!(
+            source.authorize_anonymous_s3(&key),
+            Err(StorageFailure::Revoked)
+        );
+        assert!(source.authorize_anonymous_s3(&new).is_ok());
     }
 
     #[test]

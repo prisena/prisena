@@ -1752,7 +1752,11 @@ then drops its cached resources outside the locks. Window retirement also
 detaches its Root before scheduling cleanup. Delayed browser commands cannot
 create a Workbench for a retired Window.
 
-Each existing Root registry serializes listing/recognition through one operation
+**Historical Root registry.** The following S3 design describes the paused
+branch. Current S3 browsing uses the [Storage Access Layer](#storage-access-layer)
+and the [Storage Browser Driver](STORAGE_BROWSER.md#s3-on-the-remote-development-selection).
+
+Each earlier Root registry serializes listing/recognition through one operation
 slot. Waiting callers release all state locks and revalidate their Root identity
 and requested generation after waking. The active operation retains its source,
 Root ID, generation and stop token: it reserves under the Root lock, moves its

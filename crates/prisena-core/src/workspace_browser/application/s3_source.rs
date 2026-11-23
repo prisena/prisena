@@ -204,9 +204,31 @@ mod tests {
         ConnectionMutation, ConnectionMutationRequest, S3CredentialChange,
         apply_connection_mutation,
     };
+    use crate::workspace_root::{
+        S3CredentialSource, S3StaticCredential, StorageFailure, StorageSessionKey,
+    };
 
     use super::super::tests::{observe, outcome, service};
     use super::*;
+
+    struct SavedAnonymous(StorageSessionKey);
+
+    impl S3CredentialSource for SavedAnonymous {
+        fn authorize_anonymous_s3(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+            if key == &self.0 {
+                Ok(())
+            } else {
+                Err(StorageFailure::Revoked)
+            }
+        }
+
+        fn read_s3_credentials(
+            &self,
+            _: &StorageSessionKey,
+        ) -> Result<S3StaticCredential, StorageFailure> {
+            Err(StorageFailure::CredentialUnavailable)
+        }
+    }
 
     #[tokio::test]
     async fn saved_s3_prefix_lists_through_storage_access_and_grants_no_open() {
@@ -275,6 +297,9 @@ mod tests {
         let mount_id = &mounted.registry.mounted_roots[0].mount_id;
         let mount = S3WorkspaceMount::select(settings.snapshot(), mount_id).unwrap();
         let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
+        process
+            .install_s3_credential_source(Arc::new(SavedAnonymous(mount.connection.key.clone())))
+            .unwrap();
         let workbench = Arc::new(process.create_workbench("s3-browser").unwrap());
         let root = workbench.workspace().bind_s3(mount).unwrap();
         assert_eq!(
@@ -287,7 +312,7 @@ mod tests {
         let permit = browser.reserve_preparation(&document).unwrap();
         browser
             .prepare_s3_source(
-                workbench,
+                Arc::clone(&workbench),
                 document.clone(),
                 root.root_id.clone(),
                 &permit,
@@ -301,10 +326,9 @@ mod tests {
         let mut command = observe(1);
         command["root"] = root.root_id.into();
         command["directory"] = json!({"kind": "root"});
-        command["activation"] = "activateForBrowsing".into();
         let accepted = outcome(browser.command(
             &document,
-            BrowserCommandKind::Gesture,
+            BrowserCommandKind::Observe,
             &command,
             Some(Arc::new(move |event| send.send(event).is_ok())),
             Ok(()),
@@ -312,14 +336,36 @@ mod tests {
         let BrowserReceiptOutcome::Observed { view } = accepted else {
             panic!("unadmitted S3 observation: {accepted:?}");
         };
-        let display_id = tokio::time::timeout(Duration::from_secs(3), async {
+        command["requestSequence"] = 2.into();
+        command["existing"] = json!(view);
+        command["directory"] = json!({"kind": "existingObservation"});
+        command["activation"] = "activateForBrowsing".into();
+        command["freshness"] = "explicitRetry".into();
+        let activated = outcome(browser.command(
+            &document,
+            BrowserCommandKind::Gesture,
+            &command,
+            None,
+            Ok(()),
+        ));
+        assert!(
+            matches!(activated, BrowserReceiptOutcome::Observed { .. }),
+            "{activated:?}"
+        );
+        let mut observed = Vec::new();
+        let (view, display_id) = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut request_sequence = 2;
             loop {
                 let event = events.recv().await.unwrap();
-                let rows = match event.body {
+                if observed.len() < 12 {
+                    observed.push(format!("{:?}", event.body));
+                }
+                let view = BrowserViewRef { lease: event.lease, epoch: event.epoch };
+                let (rows, committed) = match event.body {
                     BrowserEventBody::Snapshot {
                         snapshot: BrowserSnapshot::Complete { window },
-                    } => window.entries,
-                    BrowserEventBody::Patch { patch } => patch.upserts,
+                    } => (window.entries, true),
+                    BrowserEventBody::Patch { patch } => (patch.upserts, true),
                     BrowserEventBody::Status { status } => {
                         assert!(
                             !matches!(
@@ -328,28 +374,37 @@ mod tests {
                             ),
                             "{status:?}"
                         );
-                        continue;
+                        (Vec::new(), status.committed_view.is_some())
                     }
                     _ => continue,
                 };
+                if committed {
+                    request_sequence += 1;
+                    browser.command(
+                        &document,
+                        BrowserCommandKind::Ack,
+                        &json!({ "requestSequence": request_sequence, "view": view, "sequence": event.sequence }),
+                        None,
+                        Ok(()),
+                    );
+                }
                 if let Some(item) = rows
                     .into_iter()
                     .find(|entry| entry.name.display == "sample.parquet")
                 {
-                    break item.display_id;
+                    break (view, item.display_id);
                 }
             }
         })
         .await
-        .unwrap();
-        assert!(
-            browser
-                .prepare_open(
-                    &document,
-                    &BrowserOpenSelection::CurrentNameBinding { view, display_id }
-                )
-                .is_err()
-        );
+        .unwrap_or_else(|error| panic!("S3 listing did not arrive: {error}; server finished: {}; observed: {observed:?}", server.is_finished()));
+        assert!(matches!(
+            browser.prepare_open(
+                &document,
+                &BrowserOpenSelection::CurrentNameBinding { view, display_id }
+            )
+            , Err(error) if error == unavailable(BrowserErrorCode::UnsupportedPath)
+        ));
         browser.close();
         server.await.unwrap();
     }

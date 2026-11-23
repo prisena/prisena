@@ -49,7 +49,8 @@ when the development selection enables protected reads.
 Connections saves AWS Regional or custom S3-compatible settings and named
 bucket prefixes. Opening a saved path in Explorer binds its Connection
 Revision, Credential Binding, region, bucket and literal prefix to the
-owning Window. A browse operation uses D2's FreshPerOperation for saved
+owning Window. Every new operation checks that saved identity before
+dispatch. A browse operation uses D2's FreshPerOperation for saved
 credentials and the anonymous profile for unsigned requests.
 [ADR-0235 D2](decisions/0235-freeze-storage-browser-observation-contract.md#decision-gates-and-numerical-limits)
 

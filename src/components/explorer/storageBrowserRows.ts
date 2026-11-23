@@ -129,6 +129,7 @@ export function storageBrowserProtocol(root: Pick<WorkspaceRoot, "remote">): Sto
 
 /** The kind label beside a Root's name in the Explorer header. */
 export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
+  if (root.remote?.transport === "httpCleartext") return "connections.httpCleartext";
   const protocol = storageBrowserProtocol(root);
   if (protocol === "sftp") return "explorer.sftp";
   if (protocol === "ftps") return "explorer.ftps";
