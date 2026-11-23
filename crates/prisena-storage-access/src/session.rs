@@ -116,6 +116,7 @@ impl Sessions {
             vault_admission: admission.vault_admission,
             state: Mutex::new(SessionState {
                 phase: admission.phase,
+                vault_lock_drain: false,
                 operations: 0,
                 idle_since: Instant::now(),
             }),
@@ -325,7 +326,7 @@ impl Sessions {
             .collect();
         for session in &draining {
             entries.remove_active(session);
-            session.set_phase(Phase::Draining);
+            session.drain_for_vault_lock();
         }
         drop(entries);
         for session in draining {
@@ -660,6 +661,7 @@ struct SessionAdmission {
 
 struct SessionState {
     phase: Phase,
+    vault_lock_drain: bool,
     operations: usize,
     idle_since: Instant,
 }
@@ -679,7 +681,7 @@ impl Session {
             Phase::Active
         };
         if state.phase != phase {
-            return Err(StorageFailure::CredentialUnavailable);
+            return Err(self.acquisition_refusal(&state));
         }
         if state.operations == 0 && state.idle_since.elapsed() >= idle_timeout {
             return Err(StorageFailure::Revoked);
@@ -701,6 +703,25 @@ impl Session {
     fn set_phase(&self, phase: Phase) {
         lock(&self.state).phase = phase;
         self.changed.notify_waiters();
+    }
+
+    fn drain_for_vault_lock(&self) {
+        let mut state = lock(&self.state);
+        if matches!(state.phase, Phase::Active | Phase::Checking) {
+            state.phase = Phase::Draining;
+            state.vault_lock_drain = true;
+            self.changed.notify_waiters();
+        }
+    }
+
+    fn acquisition_refusal(&self, state: &SessionState) -> StorageFailure {
+        if state.phase == Phase::Draining
+            && state.vault_lock_drain
+            && let Some(failure) = self.vault_admission.locked_failure()
+        {
+            return failure;
+        }
+        StorageFailure::CredentialUnavailable
     }
 
     fn next_idle_action(&self, idle_timeout: Duration) -> IdleAction {
@@ -736,16 +757,19 @@ impl Session {
     ) -> Result<T, StorageFailure> {
         let state = lock(&self.state);
         if !matches!(state.phase, Phase::Active | Phase::Checking) {
-            return Err(StorageFailure::CredentialUnavailable);
+            return Err(self.acquisition_refusal(&state));
         }
         admit()
     }
 
-    pub(crate) async fn wait_until_draining(&self) {
+    pub(crate) async fn wait_until_draining(&self) -> StorageFailure {
         loop {
             let changed = self.changed.notified();
-            if lock(&self.state).phase == Phase::Draining {
-                return;
+            {
+                let state = lock(&self.state);
+                if state.phase == Phase::Draining {
+                    return self.acquisition_refusal(&state);
+                }
             }
             changed.await;
         }

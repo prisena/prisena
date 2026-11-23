@@ -25,6 +25,7 @@ use super::{CredentialVaultState, VaultAccess, safe_error};
 
 pub(crate) const TRUST_CHANGED_EVENT: &str = "ftps-trust-changed";
 
+#[derive(Clone)]
 pub(crate) struct FtpsAuthority {
     pub observations: Arc<FtpsCertificateObservations>,
     pub source: Arc<dyn FtpsBindingSource>,

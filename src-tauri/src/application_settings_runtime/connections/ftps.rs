@@ -66,82 +66,94 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
     request: FtpsMountedRootRequest,
 ) -> Result<FtpsPathCheck, String> {
     let owner = ConnectionWindow::new(window, host.inner())?;
-    let mount = {
-        let mut startup = state.startup.lock().await;
-        selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?
-    };
-    let storage = host
-        .process()
-        .storage_access()
-        .map_err(|_| "ftpsPathCheckUnavailable".to_owned())?;
-    if !owner.is_live() {
-        return Err("connectionOwnerUnavailable".to_owned());
-    }
-    let verify_current = |settings: &prisena_core::application_settings::NativeSettings| {
-        let current = selected_mount(settings, &host, &authority, &request)?;
-        if !owner.is_live() || !current.same_source(&mount) {
-            return Err("connectionOwnerUnavailable".to_owned());
-        }
-        Ok(())
-    };
-    let run_check = || async {
-        tokio::select! {
-            biased;
-            () = owner.closed() => Err("connectionOwnerUnavailable".to_owned()),
-            result = mount.check_path(&storage) => Ok(result),
-        }
-    };
-    let mut result = run_check().await?;
-    let mut retry_cleanup = false;
-    if result.status == FtpsPathCheckStatus::VaultLocked {
-        let admission = {
-            let mut startup = state.startup.lock().await;
-            let settings = ready_settings(&mut startup)?;
-            verify_current(settings)?;
-            authority
-                .observations
-                .authorize(settings.snapshot(), &mount.connection.key)
-        };
-        result = match admission {
-            Err(StorageFailure::Ftps(FtpsFailure::CertificateAwaitingReview)) => {
-                mount.refused_check(FtpsPathCheckStatus::CertificateAwaitingReview)
+    let settings_owner = state.startup.clone();
+    let host = host.inner().clone();
+    let authority = authority.inner().clone();
+    let vault = vault.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut retry_cleanup = false;
+        let result = async {
+            let mount = {
+                let mut startup = settings_owner.lock().await;
+                selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?
+            };
+            let storage = host
+                .process()
+                .storage_access()
+                .map_err(|_| "ftpsPathCheckUnavailable".to_owned())?;
+            if !owner.is_live() {
+                return Err("connectionOwnerUnavailable".to_owned());
             }
-            Err(StorageFailure::Ftps(FtpsFailure::CertificateObservationCapacity)) => {
-                mount.refused_check(FtpsPathCheckStatus::CertificateObservationCapacity)
-            }
-            Err(_) => return Err("connectionOwnerUnavailable".to_owned()),
-            Ok(_) => {
-                let _presentation = vault.reserve_presentation()?;
-                let readiness = vault.unlock_for_credential(owner.window()).await?;
-                {
-                    let mut startup = state.startup.lock().await;
-                    verify_current(ready_settings(&mut startup)?)?;
+            let verify_current = |settings: &prisena_core::application_settings::NativeSettings| {
+                let current = selected_mount(settings, &host, &authority, &request)?;
+                if !owner.is_live() || !current.same_source(&mount) {
+                    return Err("connectionOwnerUnavailable".to_owned());
                 }
-                match readiness {
-                    CredentialVaultReadiness::Canceled => {
-                        mount.refused_check(FtpsPathCheckStatus::UnlockCanceled)
+                Ok(())
+            };
+            let run_check = || async {
+                tokio::select! {
+                    biased;
+                    () = owner.closed() => Err("connectionOwnerUnavailable".to_owned()),
+                    result = mount.check_path(&storage) => Ok(result),
+                }
+            };
+            let mut result = run_check().await?;
+            if result.status == FtpsPathCheckStatus::VaultLocked {
+                let admission = {
+                    let mut startup = settings_owner.lock().await;
+                    let settings = ready_settings(&mut startup)?;
+                    verify_current(settings)?;
+                    authority
+                        .observations
+                        .authorize(settings.snapshot(), &mount.connection.key)
+                };
+                result = match admission {
+                    Err(StorageFailure::Ftps(FtpsFailure::CertificateAwaitingReview)) => {
+                        mount.refused_check(FtpsPathCheckStatus::CertificateAwaitingReview)
                     }
-                    CredentialVaultReadiness::AlreadyUnlocked
-                    | CredentialVaultReadiness::NewlyUnlocked => {
+                    Err(StorageFailure::Ftps(FtpsFailure::CertificateObservationCapacity)) => {
+                        mount.refused_check(FtpsPathCheckStatus::CertificateObservationCapacity)
+                    }
+                    Err(_) => return Err("connectionOwnerUnavailable".to_owned()),
+                    Ok(_) => {
+                        let _presentation = vault.reserve_presentation()?;
+                        let readiness = vault.unlock_for_credential(owner.window()).await?;
                         retry_cleanup =
-                            matches!(readiness, CredentialVaultReadiness::NewlyUnlocked);
-                        run_check().await?
+                            matches!(&readiness, CredentialVaultReadiness::NewlyUnlocked);
+                        {
+                            let mut startup = settings_owner.lock().await;
+                            verify_current(ready_settings(&mut startup)?)?;
+                        }
+                        match readiness {
+                            CredentialVaultReadiness::Canceled => {
+                                mount.refused_check(FtpsPathCheckStatus::UnlockCanceled)
+                            }
+                            CredentialVaultReadiness::AlreadyUnlocked
+                            | CredentialVaultReadiness::NewlyUnlocked => run_check().await?,
+                        }
                     }
-                }
+                };
             }
-        };
-    }
-    {
-        let mut startup = state.startup.lock().await;
-        verify_current(ready_settings(&mut startup)?)?;
-    }
-    if retry_cleanup {
-        let app = owner.window().app_handle();
-        if let Ok(Some(revision)) = vault.retry_binding_cleanup(app).await {
-            publish(app, revision).await;
+            {
+                let mut startup = settings_owner.lock().await;
+                verify_current(ready_settings(&mut startup)?)?;
+            }
+            Ok(result)
         }
-    }
-    Ok(result)
+        .await;
+        if retry_cleanup {
+            let app = owner.window().app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(Some(revision)) = vault.retry_binding_cleanup(&app).await {
+                    publish(&app, revision).await;
+                }
+            });
+        }
+        result
+    })
+    .await
+    .map_err(|_| "ftpsPathCheckUnavailable".to_owned())?
 }
 
 #[tauri::command]
