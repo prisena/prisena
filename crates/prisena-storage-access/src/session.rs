@@ -714,6 +714,8 @@ struct OperationLifecycle {
     active_calls: usize,
     call_failed: bool,
     clean_finish: bool,
+    #[cfg(feature = "sftp")]
+    sftp_claimed: bool,
 }
 
 pub(crate) struct BackendCall {
@@ -736,6 +738,18 @@ impl Drop for BackendCall {
 }
 
 impl Operation {
+    #[cfg(feature = "sftp")]
+    pub(crate) fn claim_sftp_connection(&self) -> Result<(), StorageFailure> {
+        let mut lifecycle = lock(&self.lifecycle);
+        if let Some(reason) = &lifecycle.failure {
+            return Err(reason.clone());
+        }
+        if std::mem::replace(&mut lifecycle.sftp_claimed, true) {
+            return Err(StorageFailure::PermissionDenied);
+        }
+        Ok(())
+    }
+
     pub(crate) fn begin_call(self: &Arc<Self>) -> Result<BackendCall, StorageFailure> {
         let mut lifecycle = lock(&self.lifecycle);
         if let Some(reason) = &lifecycle.failure {

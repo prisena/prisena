@@ -65,6 +65,7 @@ check_graph prisena-schemas "" "$schema_packages"
 check_graph prisena-storage-access "" "prisena-storage-access"
 check_graph prisena-storage-access loopback "prisena-storage-access"
 check_graph prisena-storage-access s3 "prisena-storage-access"
+check_graph prisena-storage-access sftp "prisena-storage-access"
 check_graph prisena-storage-access hdfs "prisena-storage-access|$hdfs_packages"
 check_graph prisena-storage-access hdfs-kerberos "prisena-storage-access|$hdfs_packages|prisena-hdfs-auth"
 if ((violations > 0)); then

@@ -270,6 +270,7 @@ async fn loopback_lists_and_reads_exact_ranges_from_the_same_witness() {
                 name: "child".into(),
                 kind: EntryKind::Directory,
                 hdfs: None,
+                attributes: None,
                 #[cfg(feature = "s3")]
                 s3: None,
             },
@@ -277,6 +278,7 @@ async fn loopback_lists_and_reads_exact_ranges_from_the_same_witness() {
                 name: "source".into(),
                 kind: EntryKind::File,
                 hdfs: None,
+                attributes: None,
                 #[cfg(feature = "s3")]
                 s3: None,
             },
@@ -427,6 +429,7 @@ fn directory_stat() -> EntryStat {
         kind: EntryKind::Directory,
         witness: None,
         hdfs: None,
+        attributes: None,
     }
 }
 

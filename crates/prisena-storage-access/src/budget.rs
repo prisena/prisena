@@ -299,9 +299,15 @@ impl IoContext {
         self.operation.id.deadline()
     }
 
-    #[cfg(any(feature = "hdfs-kerberos", feature = "s3"))]
+    #[cfg(any(feature = "hdfs-kerberos", feature = "s3", feature = "sftp"))]
     pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
         &self.operation.session.key
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn claim_sftp_connection(&self) -> Result<(), StorageFailure> {
+        self.checkpoint()?;
+        self.operation.claim_sftp_connection()
     }
 
     #[cfg(feature = "hdfs-kerberos")]
@@ -401,22 +407,33 @@ impl IoContext {
     }
 
     pub fn source_io(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
-        self.allow_bytes(ByteKind::Source, maximum)
+        self.allow_bytes(ByteKind::Source, maximum, true)
     }
 
     pub fn wire_io(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
-        self.allow_bytes(ByteKind::Wire, maximum)
+        self.allow_bytes(ByteKind::Wire, maximum, true)
     }
 
-    fn allow_bytes(&self, kind: ByteKind, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+    #[cfg(feature = "sftp")]
+    pub(crate) fn wire_io_at_most(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+        self.allow_bytes(ByteKind::Wire, maximum, false)
+    }
+
+    fn allow_bytes(
+        &self,
+        kind: ByteKind,
+        maximum: u64,
+        exact: bool,
+    ) -> Result<ByteAllowance, StorageFailure> {
         self.checkpoint()?;
         let budget = &self.operation.budget;
         let mut counters = lock(&budget.counters);
         let (used, in_progress) = kind.counters(&mut counters);
         let remaining = kind.limit(budget.envelope) - *used - *in_progress;
-        if maximum > remaining {
+        if exact && maximum > remaining {
             return Err(StorageFailure::Limit(kind.axis()));
         }
+        let maximum = maximum.min(remaining);
         *in_progress += maximum;
         Ok(ByteAllowance {
             context: self.clone(),
@@ -567,7 +584,7 @@ pub struct ByteAllowance {
 }
 
 impl ByteAllowance {
-    #[cfg(feature = "s3")]
+    #[cfg(any(feature = "s3", feature = "sftp"))]
     pub(crate) fn remaining(&self) -> u64 {
         self.remaining
     }

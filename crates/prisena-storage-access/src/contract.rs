@@ -107,6 +107,7 @@ pub struct EntryObservation {
     pub name: OsString,
     pub kind: EntryKind,
     pub hdfs: Option<HdfsEntryFacts>,
+    pub attributes: Option<RemoteEntryAttributes>,
     #[cfg(feature = "s3")]
     pub s3: Option<crate::s3::S3EntryFacts>,
 }
@@ -118,6 +119,13 @@ pub struct HdfsEntryFacts {
     pub length: u64,
     pub modified_ms: u64,
     pub unsupported_source: Option<UnsupportedSource>,
+}
+
+/// File attributes whose absence is separate from zero size or time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RemoteEntryAttributes {
+    pub length: Option<u64>,
+    pub modified_seconds: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -161,6 +169,8 @@ impl ListContinuation {
 pub struct DirectoryBatch {
     pub entries: Vec<EntryObservation>,
     pub continuation: Option<ListContinuation>,
+    /// An in-connection traversal stopped before it could observe EOF.
+    pub partial_limit: Option<LimitAxis>,
     pub inspected_entries: u32,
     /// Rows whose names could not be represented by this backend's locator.
     pub unrepresentable_entries: u32,
@@ -272,6 +282,7 @@ pub struct EntryStat {
     pub kind: EntryKind,
     pub witness: Option<RevisionWitness>,
     pub hdfs: Option<HdfsEntryFacts>,
+    pub attributes: Option<RemoteEntryAttributes>,
 }
 
 #[derive(Clone, Debug)]

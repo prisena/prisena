@@ -92,6 +92,7 @@ impl Backend for LoopbackBackend {
                 kind,
                 witness,
                 hdfs: None,
+                attributes: None,
             })
         })
     }
@@ -209,6 +210,7 @@ fn list(
             name: std::ffi::OsStr::from_bytes(name).to_owned(),
             kind,
             hdfs: None,
+            attributes: None,
             #[cfg(feature = "s3")]
             s3: None,
         });
@@ -219,6 +221,7 @@ fn list(
         unrepresentable_entries: 0,
         entries,
         continuation,
+        partial_limit: None,
     })
 }
 

@@ -500,6 +500,7 @@ impl S3Backend {
             kind: EntryKind::File,
             witness: witness.map(RevisionWitness::S3),
             hdfs: None,
+            attributes: None,
         })
     }
 
@@ -524,6 +525,7 @@ impl S3Backend {
             kind: EntryKind::Directory,
             witness: None,
             hdfs: None,
+            attributes: None,
         })
     }
 

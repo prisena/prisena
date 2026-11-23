@@ -14,6 +14,17 @@ refer to their archived source cohort.
 [Current reference run](../../docs/research/sftp-ftps-reference-fixtures-20261123.md) ·
 [Pinned archive](https://github.com/prisena/prisena/tree/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-sftp)
 
+## Host Storage Access
+
+Run `./run.sh --storage-access --results /absolute/path` to drive the Host
+SFTP backend with the same owned OpenSSH fixture. This mode builds
+`prisena-storage-access` with `--locked --features sftp`. The ignored test
+checks first-contact and changed-key refusal, password and Ed25519
+authentication, raw names and `LSTAT`, partial directory output, Vault Lock
+and the four-attempt limit across Connection Revisions. The runner records
+its Storage Access source digests, endpoint bindings and cleanup outcome.
+[SFTP restart](https://github.com/prisena/prisena/issues/1244)
+
 The prototype's findings are in
 [storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md);
 the formal Driver's evidence, the russh 0.64.1/0.65.0 re-test and the russh

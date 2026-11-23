@@ -12,6 +12,8 @@ pub mod hdfs;
 pub mod loopback;
 #[cfg(feature = "s3")]
 pub mod s3;
+#[cfg(feature = "sftp")]
+pub mod sftp;
 
 #[cfg(test)]
 mod tests;

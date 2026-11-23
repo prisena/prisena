@@ -44,6 +44,7 @@ impl Backend for MemoryBackend {
                 kind: EntryKind::File,
                 witness: Some(self.0.witness.clone()),
                 hdfs: None,
+                attributes: None,
             })
         })
     }
