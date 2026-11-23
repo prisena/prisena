@@ -5,7 +5,10 @@ The owner selected the hand-written TLS route under ADR-0236. Run
 `./run.sh --driver prototype --record /absolute/path` for the reference
 matrix. Set `CARGO_TARGET_DIR` to a scratch directory and
 `PRISENA_FTP_FIXTURE_RUN_ID` to a unique lowercase run name to scope the
-Docker names. The application Driver restoration is tracked in #1245. The
+Docker names and the `work-<id>` directory. Setup reserves that directory and
+labels its containers and fixture volume. Teardown uses the same ownership
+record. Use the same run name for separate `up` and `down` commands.
+The application Driver restoration is tracked in #1245. The
 formal Driver instructions and dated results below refer to their archived
 source cohort.
 [ADR-0236](../../docs/decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md) ·
@@ -335,11 +338,12 @@ the fixture volume and those secret/certificate directories, and reports any
 leftover container or volume. The recorded result holds no password, key or
 certificate. Directory removal is not secure erasure.
 
-The recorded result binds itself to the code that produced it:
-`environment.source_sha256` holds the SHA-256 of the manifests, every
-`src/**/*.rs`, `run.sh`, `check.sh`, every harness file, the root
-`Cargo.lock`, prisena-core's manifest and every formal Driver source at run
-time (paths relative to the repository root).
+The recorded result binds itself to the code that produced it.
+`environment.source_sha256` hashes the prototype manifests, Rust sources,
+runner and harness files relative to the spike. In a formal Driver run it
+also hashes the root lockfile and the Driver inputs and uses repository-relative
+paths. `environment.containers` gives the observed image identity and
+loopback port map for each started server.
 
 Each performance pass is a separate process under `/usr/bin/time -l`:
 `peak_heap_delta_bytes` comes from a counting global allocator reset after

@@ -26,6 +26,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -n "${CARGO_TARGET_DIR:-}" && "$CARGO_TARGET_DIR" != /* ]]; then
+    export CARGO_TARGET_DIR="$(pwd -P)/$CARGO_TARGET_DIR"
+fi
 RESULTS=""
 IMAGE="prisena-sftp-spike:openssh-10.3p1"
 FIXTURE_RUN_ID="${PRISENA_FTP_FIXTURE_RUN_ID:-}"
@@ -87,8 +90,15 @@ if [ "$LIST_MODE" = production-slice ] && { [ "$DRIVER" != 1 ] || [ "$ONLY" != l
 fi
 has_engine() { case " $ENGINES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
+RUN_OWNER="$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')"
+RUN_LABEL="org.prisena.sftp-fixture.owner=$RUN_OWNER"
+IMAGE_LABEL=()
+if [ "$KEEP_IMAGE" = 0 ]; then
+    IMAGE="$IMAGE-$RUN_OWNER"
+    IMAGE_LABEL=(--label "$RUN_LABEL")
+fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/prisena-sftp-spike.XXXXXX")"
-CONTAINER="prisena-sftp-spike${FIXTURE_RUN_ID:+-$FIXTURE_RUN_ID}-$$"
+CONTAINER="prisena-sftp-spike${FIXTURE_RUN_ID:+-$FIXTURE_RUN_ID}-$RUN_OWNER"
 . "$HERE/harness/cleanup.sh"
 trap cleanup EXIT
 
@@ -123,7 +133,7 @@ chmod 755 "$WORK/server"
 chmod 644 "$WORK"/server/*
 
 # ---- container ---------------------------------------------------------------
-"$DOCKER" build -q -t "$IMAGE" "$HERE/harness" >/dev/null
+"$DOCKER" build -q ${IMAGE_LABEL[@]+"${IMAGE_LABEL[@]}"} -t "$IMAGE" "$HERE/harness" >/dev/null
 # CAP_SYS_PTRACE lets the in-container probe (root) readlink the sftp-server
 # processes' /proc/<pid>/fd entries; CAP_NET_ADMIN (driver runs only) lets
 # `tc` add netem delay to the container's own interface. Neither reaches
@@ -131,19 +141,22 @@ chmod 644 "$WORK"/server/*
 EXTRA_CAPS=()
 if [ "$DRIVER" = 1 ]; then EXTRA_CAPS=(--cap-add NET_ADMIN); fi
 if [ "$ONLY" = layout ]; then EXTRA_CAPS+=(--env SB_LAYOUT_TRACE=1); fi
-"$DOCKER" run -d --name "$CONTAINER" \
+CONTAINER_ID="$("$DOCKER" run -d --name "$CONTAINER" --label "$RUN_LABEL" \
     --memory 6g \
     --cap-add SYS_PTRACE ${EXTRA_CAPS[@]+"${EXTRA_CAPS[@]}"} \
     --tmpfs /data:rw,size=1g,nr_inodes=3000000,mode=1777 \
     -v "$WORK/server:/secrets:ro" \
     -p 127.0.0.1::2222 -p 127.0.0.1::2223 -p 127.0.0.1::2224 -p 127.0.0.1::2225 \
-    "$IMAGE" >/dev/null
-ADDR="$("$DOCKER" port "$CONTAINER" 2222/tcp | head -n1)"
-WEAK_ADDR="$("$DOCKER" port "$CONTAINER" 2223/tcp | head -n1)"
-RSA_ADDR="$("$DOCKER" port "$CONTAINER" 2224/tcp | head -n1)"
-REKEY_ADDR="$("$DOCKER" port "$CONTAINER" 2225/tcp | head -n1)"
+    "$IMAGE")"
+ADDR="$("$DOCKER" port "$CONTAINER_ID" 2222/tcp | head -n1)"
+WEAK_ADDR="$("$DOCKER" port "$CONTAINER_ID" 2223/tcp | head -n1)"
+RSA_ADDR="$("$DOCKER" port "$CONTAINER_ID" 2224/tcp | head -n1)"
+REKEY_ADDR="$("$DOCKER" port "$CONTAINER_ID" 2225/tcp | head -n1)"
 for binding in "$ADDR" "$WEAK_ADDR" "$RSA_ADDR" "$REKEY_ADDR"; do
-    case "$binding" in 127.0.0.1:*) ;; *) echo "unexpected binding $binding" >&2; exit 1 ;; esac
+    if [[ ! "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+        echo "unexpected fixture binding $binding" >&2
+        exit 1
+    fi
 done
 for _ in $(seq 1 60); do
     if nc -z 127.0.0.1 "${ADDR##*:}" 2>/dev/null && nc -z 127.0.0.1 "${WEAK_ADDR##*:}" 2>/dev/null \
@@ -336,6 +349,7 @@ else
         perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 300 "$BIN" "$@" > "$RESULTS/$out.json" || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "    exit $rc" >&2
+            PROTOTYPE_FAILED="${PROTOTYPE_FAILED:-} $out"
             printf '{"scenarioExit": %d, "note": "process failed or hit the 300 s alarm"}\n' "$rc" \
                 > "$RESULTS/$out.failed.json"
         fi
@@ -408,10 +422,11 @@ json.dump({
     "rustc": "$(rustc --version)",
     "docker": "$("$DOCKER" version --format '{{.Server.Version}}')",
     "image": "$IMAGE",
-    "imageId": "$("$DOCKER" image inspect "$IMAGE" --format '{{.Id}}')",
+    "containerId": "$CONTAINER_ID",
+    "imageId": "$("$DOCKER" inspect "$CONTAINER_ID" --format '{{.Image}}')",
     "openssh": "$("$DOCKER" exec "$CONTAINER" /usr/sbin/sshd -V 2>&1)",
     "fixtureSeconds": $FIXTURE_SECONDS,
-    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral", "127.0.0.1:2225->ephemeral"],
+    "bindings": {"2222/tcp": "$ADDR", "2223/tcp": "$WEAK_ADDR", "2224/tcp": "$RSA_ADDR", "2225/tcp": "$REKEY_ADDR"},
     "driverCommit": "$DRIVER_COMMIT",
     "driverProfile": "$DRIVER_PROFILE",
     "driverBinarySha256": "$DRIVER_BINARY_SHA",
@@ -422,5 +437,9 @@ EOF
 echo "results in $RESULTS" >&2
 if [ -n "${DRIVER_FAILED:-}" ]; then
     echo "failed driver scenarios:$DRIVER_FAILED" >&2
+    exit 1
+fi
+if [ -n "${PROTOTYPE_FAILED:-}" ]; then
+    echo "failed prototype scenarios:$PROTOTYPE_FAILED" >&2
     exit 1
 fi

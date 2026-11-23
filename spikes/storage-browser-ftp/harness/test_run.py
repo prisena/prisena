@@ -40,12 +40,16 @@ class HarnessTests(unittest.TestCase):
 
     def test_default_up_keeps_four_servers_and_opt_in_is_capture_only(self):
         for enabled in (False, True):
-            with self.subTest(with_nosize=enabled):
+            with self.subTest(with_nosize=enabled), \
+                    mock.patch.object(HARNESS, "WORK", HARNESS.WORK.with_name(f"work-{enabled}")):
                 commands = []
+                HARNESS.reserve_fixture()
+                owner = HARNESS.fixture_label().split("=", 1)[1]
 
                 def external(args, **_kwargs):
                     commands.append(args)
-                    return subprocess.CompletedProcess(args, 0, "", "")
+                    out = owner if args[:3] == ["docker", "volume", "inspect"] else ""
+                    return subprocess.CompletedProcess(args, 0, out, "")
 
                 with mock.patch.object(HARNESS, "run", side_effect=external), \
                         mock.patch.object(HARNESS, "build_binary"), \
@@ -58,11 +62,39 @@ class HarnessTests(unittest.TestCase):
                 self.assertEqual(len(ports.call_args.args[0]), 5 if enabled else 4)
                 starts = [args for args in commands if args[:3] == ["docker", "run", "-d"]]
                 self.assertEqual(len(starts), 5 if enabled else 4)
+                self.assertTrue(all(HARNESS.fixture_label() in args for args in starts))
                 builds = [args for args in commands if args[:2] == ["docker", "build"]]
                 self.assertEqual(any("WITH_NOSIZE=1" in args for args in builds), enabled)
                 ordinary_ports = {port for server in HARNESS.SERVERS for port in HARNESS.host_ports(server)}
                 self.assertNotIn(2126, ordinary_ports)
                 self.assertNotIn(30070, ordinary_ports)
+
+    def test_second_start_cannot_clean_up_a_reserved_fixture(self):
+        HARNESS.reserve_fixture()
+        owner = HARNESS.fixture_label()
+        self._local_secrets()
+        with mock.patch.object(sys, "argv", ["run.py", "all", "--driver", "prototype"]), \
+                mock.patch.object(HARNESS, "down") as down:
+            with self.assertRaises(SystemExit):
+                HARNESS.main()
+        down.assert_not_called()
+        self.assertEqual(HARNESS.fixture_label(), owner)
+        self.assertEqual((HARNESS.WORK / "tls" / "synthetic").read_text(), "test-only")
+
+    def test_port_collision_cleanup_keeps_another_runs_files(self):
+        HARNESS.reserve_fixture()
+        self._local_secrets()
+        sibling = HARNESS.WORK
+        with mock.patch.object(HARNESS, "WORK", sibling.with_name("work-new-run")), \
+                mock.patch.object(sys, "argv", ["run.py", "all", "--driver", "prototype"]), \
+                mock.patch.object(HARNESS, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as docker, \
+                mock.patch.object(HARNESS, "assert_ports_free", side_effect=SystemExit("ports in use")):
+            with self.assertRaisesRegex(SystemExit, "ports in use"):
+                HARNESS.main()
+            self.assertFalse((HARNESS.WORK / "owner").exists())
+        self.assertTrue(all("rm" not in call.args[0] for call in docker.call_args_list))
+        self.assertEqual((sibling / "secrets" / "synthetic").read_text(), "test-only")
+        self.assertEqual((sibling / "tls" / "synthetic").read_text(), "test-only")
 
     def test_capture_failure_preserves_record_cleanup_and_perf_before_exit(self):
         self._failed_capture_records_all(subprocess.CompletedProcess(["fake"], 1, "", ""))
@@ -225,8 +257,12 @@ class HarnessTests(unittest.TestCase):
     def test_cleanup_always_removes_local_secrets_and_refuses_unknown_remote_state(self):
         for mode in ("success", "nonzero", "timeout", "oserror", "probe_nonzero", "volume_probe_nonzero", "residual", "volume_residual"):
             with self.subTest(mode=mode):
+                HARNESS.reserve_fixture()
                 self._local_secrets()
+                container_probes = 0
+                volume_probes = 0
                 def external(args, **kwargs):
+                    nonlocal container_probes, volume_probes
                     self.assertEqual(kwargs["timeout"], 30)
                     deleting = args[1] == "rm"
                     verifying = args[1] == "ps"
@@ -236,23 +272,34 @@ class HarnessTests(unittest.TestCase):
                     if deleting and mode == "oserror":
                         raise OSError("synthetic daemon failure")
                     rc = 3 if (deleting and mode == "nonzero") or (verifying and mode == "probe_nonzero") or (volume_probe and mode == "volume_probe_nonzero") else 0
-                    out = "leftover" if (verifying and mode == "residual") or (volume_probe and mode == "volume_residual") else ""
+                    out = ""
+                    if verifying:
+                        container_probes += 1
+                        if container_probes == 1 or mode == "residual":
+                            out = "1" * 64
+                    if volume_probe:
+                        volume_probes += 1
+                        if volume_probes == 1 or mode == "volume_residual":
+                            out = HARNESS.VOLUME
                     return subprocess.CompletedProcess(args, rc, out, "")
                 with mock.patch.object(HARNESS, "run", side_effect=external):
-                    report = HARNESS.down(with_nosize=False)
+                    report = HARNESS.down()
                 self.assertEqual(report["released"], mode == "success")
                 self.assertFalse((HARNESS.WORK / "secrets").exists())
                 self.assertFalse((HARNESS.WORK / "tls").exists())
+                self.assertEqual((HARNESS.WORK / "owner").exists(), mode != "success")
+                (HARNESS.WORK / "owner").unlink(missing_ok=True)
                 if mode == "probe_nonzero":
                     self.assertIsNone(report["leftover_containers"])
                 if mode == "volume_probe_nonzero":
                     self.assertIsNone(report["leftover_volumes"])
 
     def test_local_cleanup_failure_cannot_report_success(self):
+        HARNESS.reserve_fixture()
         self._local_secrets()
         with mock.patch.object(HARNESS, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), \
                 mock.patch.object(HARNESS.shutil, "rmtree", side_effect=OSError("synthetic local failure")):
-            report = HARNESS.down(with_nosize=False)
+            report = HARNESS.down()
         self.assertFalse(report["released"])
         self.assertEqual(len([error for error in report["errors"] if error["phase"].startswith("remove-local:")]), 2)
 
@@ -291,7 +338,7 @@ class HarnessTests(unittest.TestCase):
         steps = []
 
         def setup(_with_nosize):
-            HARNESS.WORK.mkdir()
+            HARNESS.WORK.mkdir(exist_ok=True)
             (HARNESS.WORK / "config.json").write_text("{}")
 
         def report(name):

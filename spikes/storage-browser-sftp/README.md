@@ -5,7 +5,9 @@ its own lockfile. Route B uses the owner's selected russh transport and an
 owned SFTP v3 codec. Run `./run.sh --lane-b --only behaviors --results /absolute/path`
 against the disposable OpenSSH container. Set `CARGO_TARGET_DIR` to a scratch
 directory and `PRISENA_FTP_FIXTURE_RUN_ID` to a unique lowercase run name to
-scope the image tag and container name. The application Driver restoration is
+scope the image tag and container name. Cleanup finds the launch's labeled
+container and disposable image. `--keep-image` retains the reusable tag.
+The application Driver restoration is
 tracked in #1244. The formal Driver instructions and dated results below
 refer to their archived source cohort.
 [Restart fixture issue](https://github.com/prisena/prisena/issues/1243) ·
@@ -82,11 +84,13 @@ WP10a re-test of both russh versions (`python3 -I compare_versions.py
 results/russh-0.64.1 results/russh-0.65.0`). The 0.64.1 run used a scratch
 copy of this crate whose manifest and lockfile differed only in the russh pin.
 
-## Session-long server for the owner smoke (`serve.sh`)
+## Archived session-long server for the owner smoke
 
-`run.sh` is one-shot. For the WP10b owner smoke in
-[Local Acceptance](../../docs/LOCAL_ACCEPTANCE.md#storage-browser-owner-session--all-pending-work-packages),
-`serve.sh` keeps one server from the same harness image up until `down`:
+The following WP10b commands were run from the pinned archive. The current
+session-long native fixture is part of the F6 acceptance work.
+[Archived `serve.sh`](https://github.com/prisena/prisena/blob/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-sftp/serve.sh) ·
+[Historical native smoke](../../docs/LOCAL_ACCEPTANCE.md#storage-browser-owner-session--all-pending-work-packages) ·
+[F6 acceptance](https://github.com/prisena/prisena/issues/1248)
 
 ```sh
 ./serve.sh up [--port N]         # 127.0.0.1:2222 unless --port; prints the paths and host-key fingerprints

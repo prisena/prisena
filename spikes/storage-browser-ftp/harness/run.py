@@ -28,7 +28,6 @@ import time
 
 SPIKE = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = SPIKE / "harness"
-WORK = SPIKE / "work"
 # Honor the coordinator's shared target lease for both spike and Core builds.
 HARNESS_PROFILE = "release"
 DRIVER_BINARY = None
@@ -42,6 +41,8 @@ if FIXTURE_RUN_ID and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,23}", FIXTURE_RUN_I
     raise SystemExit("invalid PRISENA_FTP_FIXTURE_RUN_ID")
 FIXTURE_SUFFIX = f"-{FIXTURE_RUN_ID}" if FIXTURE_RUN_ID else ""
 PREFIX = f"prisena-ftp-spike{FIXTURE_SUFFIX}"
+WORK = SPIKE / f"work{FIXTURE_SUFFIX}"
+OWNER_LABEL = "org.prisena.ftps-fixture.owner"
 TAG = "20261029"
 BASE_IMAGE = (
     "alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
@@ -178,31 +179,60 @@ def build_binary():
     run(["cargo", "build", *profile_args(), "--locked", "--manifest-path", str(SPIKE / "Cargo.toml")])
 
 
+def reserve_fixture():
+    if WORK.is_symlink():
+        raise SystemExit("fixture work directory must be local to this checkout")
+    WORK.mkdir(parents=True, exist_ok=True)
+    if any(os.path.lexists(WORK / name) for name in ("secrets", "tls")):
+        raise SystemExit("fixture work directory already contains sign-in material")
+    try:
+        with (WORK / "owner").open("x") as marker:
+            marker.write(secrets.token_hex(16) + "\n")
+    except FileExistsError:
+        raise SystemExit("fixture run is already reserved") from None
+    for name in ("config", "results", "matrix", "perf", "driver-matrix", "driver-capture",
+                 "driver-perf", "driver-layout", "driver-slice"):
+        (WORK / f"{name}.json").unlink(missing_ok=True)
+
+
+def fixture_label():
+    try:
+        owner = (WORK / "owner").read_text().strip()
+    except OSError:
+        raise SystemExit("fixture run has no readable ownership record") from None
+    if not re.fullmatch(r"[0-9a-f]{32}", owner):
+        raise SystemExit("invalid fixture ownership record")
+    return f"{OWNER_LABEL}={owner}"
+
+
 def up(with_nosize=False, layout_trace=False):
+    owner = fixture_label()
     servers = selected_servers(with_nosize)
     run(["docker", "version", "--format", "{{.Server.Version}}"], capture=True)
     assert_ports_free(servers)
     build_binary()
-    if WORK.exists():
-        shutil.rmtree(WORK)
     (WORK / "secrets").mkdir(parents=True)
-    (WORK / "fixtures").mkdir()
+    (WORK / "fixtures").mkdir(exist_ok=True)
     os.chmod(WORK / "secrets", 0o700)
     password = secrets.token_urlsafe(24)
     password_file = WORK / "secrets" / "ftp_pass"
     password_file.write_text(password + "\n")
     os.chmod(password_file, 0o644)
     run([str(BINARY), "gen-certs", "--out", str(WORK / "tls")])
+    run(["docker", "volume", "create", "--label", owner, VOLUME], capture=True)
+    label_format = '{{index .Labels "' + OWNER_LABEL + '"}}'
+    volume_owner = run(["docker", "volume", "inspect", "--format", label_format, VOLUME], capture=True)
+    if volume_owner.stdout.strip() != owner.split("=", 1)[1]:
+        raise SystemExit("fixture volume belongs to a different run")
     for name, image in IMAGES.items():
         log(f"building image {image}")
         extra = ["--build-arg", "WITH_NOSIZE=1"] if with_nosize and name == "pure-ftpd" else []
-        run(["docker", "build", "--quiet", "-t", image, *extra, str(HARNESS / name)], capture=True, timeout=900)
-    run(["docker", "volume", "create", VOLUME], capture=True)
+        run(["docker", "build", "--quiet", "--label", owner, "-t", image, *extra, str(HARNESS / name)], capture=True, timeout=900)
     log("seeding fixtures (small, 100k, 1M entries)")
     started = time.monotonic()
     seeded = run(
         [
-            "docker", "run", "--rm", "--network", "none",
+            "docker", "run", "--rm", "--network", "none", "--label", owner,
             "-v", f"{VOLUME}:/srv/ftp",
             "-v", f"{HARNESS / 'seed.sh'}:/seed.sh:ro",
             BASE_IMAGE, "sh", "/seed.sh",
@@ -219,7 +249,7 @@ def up(with_nosize=False, layout_trace=False):
     log(f"seeded in {time.monotonic() - started:.1f}s: {seeded.stderr.strip()}")
     for server in servers:
         args = [
-            "docker", "run", "-d", "--name", container(server),
+            "docker", "run", "-d", "--name", container(server), "--label", owner,
             "--security-opt", "no-new-privileges",
             "-v", f"{VOLUME}:/srv/ftp:ro",
             "-v", f"{WORK / 'tls'}:/tls:ro",
@@ -639,7 +669,21 @@ def environment():
     for name, image in IMAGES.items():
         images[name] = output(["docker", "image", "inspect", "--format", "{{.Id}}", image])
     versions = {}
+    bindings = {}
+    owner = fixture_label().split("=", 1)[1]
+    inspect_format = ('{"id":{{json .Id}},"image":{{json .Image}},'
+                      '"ports":{{json .NetworkSettings.Ports}},'
+                      '"owner":{{json (index .Config.Labels "' + OWNER_LABEL + '")}}}')
     for server in configured_servers():
+        inspected = run(["docker", "inspect", "--format", inspect_format, container(server)], capture=True)
+        instance = json.loads(inspected.stdout)
+        if instance.pop("owner") != owner or instance["image"] != images[server["image"]]:
+            raise SystemExit("fixture container identity changed")
+        published = [binding for port in instance["ports"].values() for binding in (port or [])]
+        if (any(binding["HostIp"] != "127.0.0.1" for binding in published)
+                or sorted(int(binding["HostPort"]) for binding in published) != sorted(host_ports(server))):
+            raise SystemExit("fixture published an unexpected port")
+        bindings[server["name"]] = instance
         versions[server["name"]] = output(
             ["docker", "exec", container(server), "sh", "-c", server["version_cmd"]]
         )
@@ -652,6 +696,7 @@ def environment():
         "rustc": output(["rustc", "--version"]),
         "base_image": BASE_IMAGE,
         "images": images,
+        "containers": bindings,
         "server_versions": versions,
         "libssl_in_images": output(
             ["docker", "exec", container(SERVERS[0]), "sh", "-c", "apk list -I libssl3 2>/dev/null"]
@@ -683,12 +728,15 @@ def source_hashes():
     }
 
 
-def down(remove_images=False, with_nosize=None):
+def down(remove_images=False):
     """Best-effort remote cleanup, unconditional local-secret cleanup, closed result.
 
     A successful empty Docker listing means known absence; failed/unknown
     probes and any failed deletion remain failures even if another probe is empty.
     """
+    owner = f"label={fixture_label()}"
+    containers = ["docker", "ps", "-aq", "--no-trunc", "--filter", owner]
+    owned_volumes = ["docker", "volume", "ls", "-q", "--filter", owner]
     errors = []
     leftover = volumes = None
 
@@ -704,22 +752,26 @@ def down(remove_images=False, with_nosize=None):
         return result
 
     try:
-        try:
-            servers = configured_servers() if with_nosize is None else selected_servers(with_nosize)
-        except (OSError, ValueError) as error:
-            errors.append({"phase": "configuration", "failure": type(error).__name__})
-            servers = selected_servers(True)
-        for server in servers:
-            attempt("remove-container:" + server["name"], ["docker", "rm", "-f", container(server)])
-        attempt("remove-volume", ["docker", "volume", "rm", "-f", VOLUME])
+        result = attempt("find-containers", containers)
+        if result is not None:
+            for identity in result.stdout.split():
+                if re.fullmatch(r"[0-9a-f]{64}", identity):
+                    attempt("remove-container", ["docker", "rm", "-f", identity])
+                else:
+                    errors.append({"phase": "find-containers", "failure": "invalidIdentity"})
+        result = attempt("find-volumes", owned_volumes)
+        if result is not None and VOLUME in result.stdout.split():
+            attempt("remove-volume", ["docker", "volume", "rm", VOLUME])
         if remove_images:
-            for name, image in IMAGES.items():
-                attempt("remove-image:" + name, ["docker", "rmi", "-f", image])
-        result = attempt("verify-containers", ["docker", "ps", "-a", "--filter", f"name={PREFIX}",
-                                               "--format", "{{.Names}}"])
+            result = attempt("find-images", ["docker", "image", "ls", "--filter", owner,
+                                            "--format", "{{.Repository}}:{{.Tag}}"])
+            if result is not None:
+                for image in sorted(set(result.stdout.split()) & set(IMAGES.values())):
+                    attempt("remove-image", ["docker", "image", "rm", image])
+        result = attempt("verify-containers", containers)
         if result is not None:
             leftover = result.stdout.strip().splitlines()
-        result = attempt("verify-volumes", ["docker", "volume", "ls", "-q", "--filter", f"name={PREFIX}"])
+        result = attempt("verify-volumes", owned_volumes)
         if result is not None:
             volumes = result.stdout.strip().splitlines()
     finally:
@@ -734,6 +786,11 @@ def down(remove_images=False, with_nosize=None):
                     errors.append({"phase": "remove-local:" + path.name, "failure": "stillExists"})
             except OSError as error:
                 errors.append({"phase": "remove-local:" + path.name, "failure": type(error).__name__})
+    if not errors and leftover == [] and volumes == []:
+        try:
+            (WORK / "owner").unlink()
+        except OSError as error:
+            errors.append({"phase": "release-owner", "failure": type(error).__name__})
     released = not errors and leftover == [] and volumes == []
     report = {"released": released, "leftover_containers": leftover, "leftover_volumes": volumes,
               "errors": errors}
@@ -772,9 +829,15 @@ def main():
     BINARY = TARGET / HARNESS_PROFILE / "ftp-spike"
     if args.with_nosize and args.command not in ("up", "all", "down"):
         parser.error("start with up --with-nosize, then run capture or driver")
+    if args.command in ("up", "all", "layout-all", "slice-all"):
+        reserve_fixture()
     passed = True
     if args.command == "up":
-        up(args.with_nosize)
+        try:
+            up(args.with_nosize)
+        except BaseException:
+            down(args.remove_images)
+            raise
     elif args.command == "matrix":
         matrix()
     elif args.command == "perf":
@@ -794,9 +857,9 @@ def main():
         save_results({"routes": "layout"}, args.record, names=("driver-layout",))
     elif args.command == "layout-all":
         combined = {"routes": "layout"}
-        executable = build_driver_harness()
         primary = None
         try:
+            executable = build_driver_harness()
             up(layout_trace=True)
             combined["environment"] = environment()
             passed = driver_layout(executable)
@@ -812,9 +875,9 @@ def main():
             raise primary
     elif args.command == "slice-all":
         combined = {"routes": "production-slice", "profile": "release"}
-        executable = build_driver_harness()
         primary = None
         try:
+            executable = build_driver_harness()
             up()
             combined["environment"] = environment()
             passed = driver_slice(executable)
@@ -829,12 +892,12 @@ def main():
         if primary is not None:
             raise primary
     elif args.command == "down":
-        passed = down(args.remove_images, with_nosize=True if args.with_nosize else None)["released"]
+        passed = down(args.remove_images)["released"]
     else:
         combined = {"routes": args.driver}
-        executable = build_driver_harness() if args.driver in ("formal", "both") else None
         primary = None
         try:
+            executable = build_driver_harness() if args.driver in ("formal", "both") else None
             up(args.with_nosize)
             combined["environment"] = environment()
             combined["environment"]["driver_test_binary"] = executable
@@ -850,7 +913,7 @@ def main():
             combined["run_failure"] = {"kind": type(error).__name__}
             passed = False
         finally:
-            combined["cleanup"] = down(args.remove_images, with_nosize=args.with_nosize)
+            combined["cleanup"] = down(args.remove_images)
             passed = passed and combined["cleanup"]["released"]
             save_results(combined, args.record)
         if primary is not None:
