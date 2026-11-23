@@ -33405,7 +33405,7 @@ validate655.errors = vErrors;
 return errors === 0;
 }
 
-const schema262 = {"enum":["directory","knownTruncated","firstBatchOnly","file","symlink","notDirectory","indeterminate","interrupted","machineListingUnavailable","tlsRefused","dataProtectionRefused","dataCertificateMismatch","certificateKeyNotProven","certificateUnusable","certificateAwaitingReview","certificateObservationCapacity","trustChanged","credentialUnavailable","vaultLocked","permissionDenied","unauthorized","deadline","endpointUnavailable","throttled","protocolLimit","connectionChanged","unavailable"],"type":"string"};
+const schema262 = {"enum":["directory","knownTruncated","firstBatchOnly","file","symlink","notDirectory","indeterminate","interrupted","machineListingUnavailable","tlsRefused","dataProtectionRefused","dataCertificateMismatch","certificateKeyNotProven","certificateUnusable","certificateAwaitingReview","certificateObservationCapacity","trustChanged","credentialUnavailable","vaultLocked","unlockCanceled","permissionDenied","unauthorized","deadline","endpointUnavailable","throttled","protocolLimit","connectionChanged","unavailable"],"type":"string"};
 
 function validate657(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -33414,7 +33414,7 @@ if(typeof data !== "string"){
 validate657.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((((((((((((((((data === "directory") || (data === "knownTruncated")) || (data === "firstBatchOnly")) || (data === "file")) || (data === "symlink")) || (data === "notDirectory")) || (data === "indeterminate")) || (data === "interrupted")) || (data === "machineListingUnavailable")) || (data === "tlsRefused")) || (data === "dataProtectionRefused")) || (data === "dataCertificateMismatch")) || (data === "certificateKeyNotProven")) || (data === "certificateUnusable")) || (data === "certificateAwaitingReview")) || (data === "certificateObservationCapacity")) || (data === "trustChanged")) || (data === "credentialUnavailable")) || (data === "vaultLocked")) || (data === "permissionDenied")) || (data === "unauthorized")) || (data === "deadline")) || (data === "endpointUnavailable")) || (data === "throttled")) || (data === "protocolLimit")) || (data === "connectionChanged")) || (data === "unavailable"))){
+if(!((((((((((((((((((((((((((((data === "directory") || (data === "knownTruncated")) || (data === "firstBatchOnly")) || (data === "file")) || (data === "symlink")) || (data === "notDirectory")) || (data === "indeterminate")) || (data === "interrupted")) || (data === "machineListingUnavailable")) || (data === "tlsRefused")) || (data === "dataProtectionRefused")) || (data === "dataCertificateMismatch")) || (data === "certificateKeyNotProven")) || (data === "certificateUnusable")) || (data === "certificateAwaitingReview")) || (data === "certificateObservationCapacity")) || (data === "trustChanged")) || (data === "credentialUnavailable")) || (data === "vaultLocked")) || (data === "unlockCanceled")) || (data === "permissionDenied")) || (data === "unauthorized")) || (data === "deadline")) || (data === "endpointUnavailable")) || (data === "throttled")) || (data === "protocolLimit")) || (data === "connectionChanged")) || (data === "unavailable"))){
 validate657.errors = [wireIssue(instancePath,"enum",{allowedValues: schema262.enum})];
 return false;
 }

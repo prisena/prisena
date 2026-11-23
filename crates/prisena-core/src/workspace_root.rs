@@ -19,6 +19,8 @@ pub use crate::ftps_settings::{
 #[cfg(feature = "ftps")]
 pub use ftps::{FtpsConnectionBinding, FtpsWorkspaceMount};
 #[cfg(feature = "ftps")]
+pub use prisena_storage_access::FtpsFailure;
+#[cfg(feature = "ftps")]
 pub use prisena_storage_access::ftps::{
     CertificateDecision, FtpsBindingSource, FtpsPassword, MAX_FTPS_PASSWORD_BYTES,
     ObservedCertificate,
@@ -201,6 +203,7 @@ pub enum FtpsPathCheckStatus {
     TrustChanged,
     CredentialUnavailable,
     VaultLocked,
+    UnlockCanceled,
     PermissionDenied,
     Unauthorized,
     Deadline,

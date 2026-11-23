@@ -12,7 +12,7 @@ use prisena_core::workspace_root::{
     CertificateDecision, FtpsBindingSource, FtpsConnectionBinding, FtpsPassword,
     ObservedCertificate, StorageFailure, StorageSessionKey,
 };
-use prisena_credential_vault::VaultOwner;
+use prisena_credential_vault::{VaultError, VaultOwner};
 use tauri::{AppHandle, Emitter, Runtime};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -37,10 +37,6 @@ struct VaultFtpsCredentials {
 }
 
 impl CredentialVaultState {
-    pub(crate) async fn is_locked(&self) -> bool {
-        self.projection().await.state == prisena_core::host_api::CredentialVaultStateKind::Locked
-    }
-
     pub(crate) async fn check_saved_ftps(
         &self,
         connection_id: String,
@@ -213,7 +209,12 @@ impl FtpsBindingSource for VaultFtpsCredentials {
             .open()
             .map_err(|_| StorageFailure::CredentialUnavailable)?
             .read(&key.credential_binding)
-            .map_err(|_| StorageFailure::CredentialUnavailable)?
+            .map_err(|error| match error {
+                VaultError::Locked => {
+                    StorageFailure::Ftps(prisena_core::workspace_root::FtpsFailure::VaultLocked)
+                }
+                _ => StorageFailure::CredentialUnavailable,
+            })?
             .ok_or(StorageFailure::CredentialUnavailable)?;
         let password =
             decode_ftps_password(&payload).map_err(|_| StorageFailure::CredentialUnavailable)?;

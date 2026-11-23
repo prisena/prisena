@@ -28,6 +28,8 @@ use crate::{
     StorageSessionKey,
 };
 
+use crate::session::VaultAdmission;
+
 pub use certificate::{CertificateFacts, ObservedCertificate, is_safe_certificate_text};
 pub use tls::CertificateDecision;
 
@@ -152,7 +154,11 @@ impl StorageAccess {
                 source,
             },
             self.idle_timeout,
-            pin.is_some(),
+            if pin.is_some() {
+                VaultAdmission::FtpsPassword
+            } else {
+                VaultAdmission::FtpsFirstContact
+            },
         )?)
     }
 

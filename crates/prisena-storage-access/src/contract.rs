@@ -381,6 +381,7 @@ pub enum FtpsFailure {
     CertificateUnusable,
     CertificateAwaitingReview,
     CertificateObservationCapacity,
+    VaultLocked,
     DataCertificateMismatch,
     MachineListingUnavailable,
     ListingInterrupted,

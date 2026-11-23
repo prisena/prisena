@@ -148,7 +148,7 @@ fn sent_before_check(mode: FtpsModeV1) -> &'static str {
 fn guidance(kind: FtpsCertificateObservationKind, mode: FtpsModeV1) -> String {
     let lead = match kind {
         FtpsCertificateObservationKind::Changed => {
-            "Prisena stopped connecting. The server presented a different certificate than the one you trusted. A renewal looks like this, and so does an interception. Compare the presented SHA-256 fingerprint with one the server's administrator gives you through another channel before you replace the trusted certificate."
+            "Prisena stopped connecting. The server presented a different certificate than the one you trusted. A renewal looks like this, and so does an interception. Compare the presented SHA-256 fingerprint with one the server's administrator gives you through another channel before you replace the trusted certificate. The names and dates are shown for comparison. The trust check uses the exact certificate fingerprint."
         }
         FtpsCertificateObservationKind::FirstContact => {
             "Prisena trusts no certificate for this server until you confirm one. Compare the SHA-256 fingerprint with one the server's administrator gives you through another channel (for example from openssl x509 -noout -fingerprint -sha256 on the server's certificate). Prisena trusts this exact certificate: its names and validity dates are shown but not checked, and a renewed certificate must be confirmed again."

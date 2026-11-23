@@ -171,6 +171,7 @@ impl FtpsWorkspaceMount {
                 FtpsFailure::CertificateObservationCapacity => {
                     FtpsPathCheckStatus::CertificateObservationCapacity
                 }
+                FtpsFailure::VaultLocked => FtpsPathCheckStatus::VaultLocked,
                 FtpsFailure::MachineListingUnavailable => {
                     FtpsPathCheckStatus::MachineListingUnavailable
                 }
@@ -194,6 +195,18 @@ impl FtpsWorkspaceMount {
             }
             Err(_) => FtpsPathCheckStatus::Unavailable,
         };
+        self.check_result(status, listing)
+    }
+
+    pub fn refused_check(&self, status: FtpsPathCheckStatus) -> FtpsPathCheck {
+        self.check_result(status, None)
+    }
+
+    fn check_result(
+        &self,
+        status: FtpsPathCheckStatus,
+        listing: Option<FtpsPathCheckListing>,
+    ) -> FtpsPathCheck {
         FtpsPathCheck {
             mount_id: self.mount_id.clone(),
             connection_revision: self.connection.key.connection_revision.clone(),
@@ -392,7 +405,7 @@ mod tests {
         }
         assert_eq!(
             mount().check_path(&storage).await.status,
-            FtpsPathCheckStatus::CredentialUnavailable
+            FtpsPathCheckStatus::VaultLocked
         );
         storage.set_vault_locked(false);
         let checked = mount().check_path(&storage).await;

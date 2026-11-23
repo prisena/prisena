@@ -115,8 +115,9 @@ endpoint. A changed certificate puts the current Binding under review.
 Connections and mounted paths transfer in portable Settings. Credentials and
 trust are local to the Mac.
 
-After confirmation, Check Path borrows the original password from the
-unlocked Vault and uses one control connection for MLST and MLSD. It reports
+After confirmation, Check Path can unlock the Vault through a native
+prompt. It borrows the original password and uses one control connection
+for MLST and MLSD. It reports
 the server's file type or one bounded directory batch with a look-ahead
 name. It distinguishes authenticated completion, truncation, indeterminate
 paths, interrupted transfers, trust refusals and transport errors.

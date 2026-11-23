@@ -49,6 +49,7 @@
         "trustChanged",
         "credentialUnavailable",
         "vaultLocked",
+        "unlockCanceled",
         "permissionDenied",
         "unauthorized",
         "deadline",

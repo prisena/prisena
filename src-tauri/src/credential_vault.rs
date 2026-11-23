@@ -115,8 +115,7 @@ impl CredentialVaultState {
                 && let Ok(owner) = access.open()
                 && owner.status().state == VaultState::Unlocked
             {
-                hdfs::retry_pending(settings, owner);
-                s3::retry_pending(settings, owner);
+                retry_protocol_binding_cleanup(settings, owner);
             }
             access.set_storage_lock(locked)
         })
@@ -221,10 +220,7 @@ impl CredentialVaultState {
                 return Ok(None);
             }
             let before = settings.snapshot().document_revision();
-            hdfs::retry_pending(settings, owner);
-            s3::retry_pending(settings, owner);
-            sftp::retry_pending(settings, owner);
-            ftps::retry_pending(settings, owner);
+            retry_protocol_binding_cleanup(settings, owner);
             let after = settings.snapshot().document_revision();
             Ok((before != after).then_some(after))
         })
@@ -468,6 +464,16 @@ fn blocks_storage_admission(projection: CredentialVaultProjection) -> bool {
     )
 }
 
+fn retry_protocol_binding_cleanup(
+    settings: &mut prisena_core::application_settings::NativeSettings,
+    owner: &mut VaultOwner,
+) {
+    hdfs::retry_pending(settings, owner);
+    s3::retry_pending(settings, owner);
+    sftp::retry_pending(settings, owner);
+    ftps::retry_pending(settings, owner);
+}
+
 fn projection_of(
     owner: &VaultOwner,
     startup: Option<&SettingsStartup>,
@@ -646,6 +652,32 @@ mod tests {
             .with_access(|access, _| work(access.open()?).map_err(safe_error))
             .await?
             .ok_or_else(|| "vaultUnavailable".to_owned())
+    }
+
+    #[tokio::test]
+    async fn startup_sweeps_a_staged_ftps_binding_from_an_unlocked_vault() {
+        const STAGED: &str = "ftps-static.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const OTHER: &str = "unmanaged-fixture-record";
+        let directory = tempfile::tempdir().unwrap();
+        let state = fixture_state(directory.path());
+        own(&state, |owner| {
+            owner.initialize(None)?;
+            let password = ftps_credential::NativeFtpsCredential::password(Zeroizing::new(
+                "fixture password".into(),
+            ))
+            .unwrap();
+            owner.insert(STAGED, password.payload())?;
+            owner.insert(OTHER, b"unrelated fixture")
+        })
+        .await
+        .unwrap();
+        state.initialize_storage_lock().await.unwrap();
+        let (removed, retained) = own(&state, |owner| {
+            Ok((owner.read(STAGED)?.is_none(), owner.read(OTHER)?.is_some()))
+        })
+        .await
+        .unwrap();
+        assert!(removed && retained);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

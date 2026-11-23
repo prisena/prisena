@@ -234,7 +234,10 @@ async fn stock_ftps_checks_its_certificate_before_borrowing_and_lists_only_mlsd(
             pinned.clone(),
         )
         .unwrap_err();
-    assert_eq!(locked.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(
+        locked.reason,
+        StorageFailure::Ftps(FtpsFailure::VaultLocked)
+    );
     access.set_vault_locked(false);
     let operation = scope(&access, &endpoint, Arc::clone(&pinned));
     access.prepare_ftps_operation(operation).await.unwrap();

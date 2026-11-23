@@ -151,7 +151,7 @@ function mutationFailure(code: string): MessageKey {
     case "s3CredentialInvalid": return "connections.s3CredentialInvalid";
     case "ftpsPasswordUnrepresentable": return "connections.ftp.error.passwordUnrepresentable";
     case "ftpsCredentialInvalid": return "connections.connectionSettingsInvalid";
-    case "ftpsCredentialSheetUnavailable": return "connections.ftp.error.sheetUnavailable";
+    case "ftpsCredentialSheetUnavailable": return "connections.connectionMutationFailed";
     case "sftpCredentialInvalid": return "connections.connectionSettingsInvalid";
     case "sftpCredentialSheetUnavailable": return "connections.sftp.error.sheetUnavailable";
     case "sftpKeyUnreadable": return "connections.sftp.error.keyUnreadable";
