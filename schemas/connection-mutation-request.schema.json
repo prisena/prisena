@@ -265,6 +265,66 @@
           "additionalProperties": false,
           "properties": {
             "config": {
+              "$ref": "#/definitions/FtpsConnectionSettingsV1"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createFtpsConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "displayName",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/FtpsConnectionSettingsV1"
+            },
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "expectedConnectionRevision": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateFtpsConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "connectionId",
+            "displayName",
+            "expectedConnectionRevision",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
               "$ref": "#/definitions/HdfsConnectionSettingsV2"
             },
             "displayName": {
@@ -480,6 +540,66 @@
             },
             "kind": {
               "enum": [
+                "createFtpsMountedRoot"
+              ],
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/FtpsMountedRootSettingsV1"
+            }
+          },
+          "required": [
+            "connectionId",
+            "displayName",
+            "kind",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateFtpsMountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/FtpsMountedRootSettingsV1"
+            }
+          },
+          "required": [
+            "displayName",
+            "kind",
+            "mountId",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
                 "createHdfsMountedRoot"
               ],
               "type": "string"
@@ -566,6 +686,79 @@
       "required": [
         "host",
         "port"
+      ],
+      "type": "object"
+    },
+    "FtpsConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/FtpsModeV1"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._@\\\\][A-Za-z0-9._@\\\\-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "mode",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "FtpsModeV1": {
+      "description": "How the TLS session starts. Both protect credentials from the first byte that carries them; neither falls back to plaintext.",
+      "oneOf": [
+        {
+          "description": "`AUTH TLS` on a plain control connection (RFC 4217), usually port 21.",
+          "enum": [
+            "explicit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "TLS from the first byte, usually port 990.",
+          "enum": [
+            "implicit"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FtpsMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
       ],
       "type": "object"
     },

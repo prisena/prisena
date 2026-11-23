@@ -5,6 +5,10 @@ use crate::application_settings::{
     MountedRootScopeV1, NativeSettings, PortablePreferenceSections, PortableSettingsError,
     S3ConnectionAccess, S3MountedRootV1, SettingsApplyError, SettingsMutation, SettingsSnapshot,
 };
+use crate::ftps_settings::{
+    FtpsCertificateFactsV1, FtpsCertificateTrustV1, FtpsConnectionSettingsV1, FtpsModeV1,
+    FtpsMountedRootSettingsV1,
+};
 use crate::hdfs_settings::{
     HdfsConnectionSettings, HdfsConnectionSettingsV2, HdfsMountedRootSettingsV1,
 };
@@ -13,9 +17,15 @@ use prisena_hdfs_contract::{HdfsAuthenticationV2, HdfsConnectionConfigV2, Princi
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod ftps;
 mod s3;
 mod sftp;
 
+pub use ftps::{
+    FTPS_CREDENTIAL_BINDING_PREFIX, FtpsCertificateActionResponse, FtpsCertificateObservationKind,
+    FtpsCertificateObservationProjection, FtpsCertificateRequest, FtpsConnectionCheck,
+    FtpsConnectionCheckScope, FtpsTrustChanged, FtpsTrustView, prepare_ftps_credential_mutation,
+};
 pub use s3::{
     S3_CREDENTIAL_BINDING_PREFIX, parse_s3_credential_expiry, prepare_s3_credential_mutation,
 };
@@ -121,6 +131,9 @@ impl From<&ConnectionRecord> for ConnectionProjection {
             ConnectionAccess::Sftp(_) if cfg!(feature = "sftp") => {
                 ConnectionAvailability::Unchecked
             }
+            ConnectionAccess::Ftps(_) if cfg!(feature = "ftps") => {
+                ConnectionAvailability::Unchecked
+            }
             _ => ConnectionAvailability::Unsupported,
         };
         Self {
@@ -211,6 +224,23 @@ pub enum ConnectionMutation {
         config: SftpConnectionSettingsV1,
     },
     #[serde(rename_all = "camelCase")]
+    CreateFtpsConnection {
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        config: FtpsConnectionSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateFtpsConnection {
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        connection_id: String,
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        expected_connection_revision: String,
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        config: FtpsConnectionSettingsV1,
+    },
+
+    #[serde(rename_all = "camelCase")]
     CreateHdfsConnection {
         #[schemars(length(min = 1, max = 256))]
         display_name: String,
@@ -265,6 +295,23 @@ pub enum ConnectionMutation {
         display_name: String,
         root: SftpMountedRootSettingsV1,
     },
+    #[serde(rename_all = "camelCase")]
+    CreateFtpsMountedRoot {
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        connection_id: String,
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        root: FtpsMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateFtpsMountedRoot {
+        #[schemars(regex = "REGISTRY_ID_PATTERN")]
+        mount_id: String,
+        #[schemars(length(min = 1, max = 256))]
+        display_name: String,
+        root: FtpsMountedRootSettingsV1,
+    },
+
     #[serde(rename_all = "camelCase")]
     CreateHdfsMountedRoot {
         #[schemars(regex = "REGISTRY_ID_PATTERN")]
@@ -333,6 +380,15 @@ pub enum SftpCredentialSaveResponse {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum FtpsCredentialSaveResponse {
+    Canceled,
+    Saved {
+        response: ConnectionMutationResponse,
+    },
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionRegistryChanged {
     pub document_revision: u64,
@@ -379,6 +435,7 @@ pub struct PreparedCredentialMutation<T> {
 pub type PreparedHdfsKeytabMutation = PreparedCredentialMutation<Principal>;
 pub type PreparedS3CredentialMutation = PreparedCredentialMutation<()>;
 pub type PreparedSftpCredentialMutation = PreparedCredentialMutation<SftpConnectionSettingsV1>;
+pub type PreparedFtpsCredentialMutation = PreparedCredentialMutation<FtpsConnectionSettingsV1>;
 
 impl PreparedCredentialMutation<Principal> {
     pub fn client(&self) -> &Principal {
@@ -388,6 +445,12 @@ impl PreparedCredentialMutation<Principal> {
 
 impl PreparedSftpCredentialMutation {
     pub fn configuration(&self) -> &SftpConnectionSettingsV1 {
+        &self.input
+    }
+}
+
+impl PreparedFtpsCredentialMutation {
+    pub fn configuration(&self) -> &FtpsConnectionSettingsV1 {
         &self.input
     }
 }
@@ -617,7 +680,9 @@ pub fn apply_connection_mutation(
             return s3::plan_connection(snapshot, expected, mutation, false)?.commit(settings);
         }
         ConnectionMutation::CreateSftpConnection { .. }
-        | ConnectionMutation::UpdateSftpConnection { .. } => {
+        | ConnectionMutation::UpdateSftpConnection { .. }
+        | ConnectionMutation::CreateFtpsConnection { .. }
+        | ConnectionMutation::UpdateFtpsConnection { .. } => {
             return Err(Error::UnsupportedProtocol);
         }
         ConnectionMutation::CreateHdfsConnection {
@@ -678,6 +743,9 @@ pub fn apply_connection_mutation(
             ensure_connection_revision(current, &expected_connection_revision)?;
             if matches!(current.access, ConnectionAccess::Sftp(_)) {
                 sftp::require_connection(current)?;
+            }
+            if matches!(current.access, ConnectionAccess::Ftps(_)) {
+                ftps::require_connection(current)?;
             }
             let mutation = SettingsMutation::DeleteConnection {
                 connection_id: connection_id.clone(),
@@ -749,6 +817,39 @@ pub fn apply_connection_mutation(
                 },
             )
         }
+        ConnectionMutation::CreateFtpsMountedRoot {
+            connection_id,
+            display_name,
+            root,
+        } => {
+            ftps::require_connection(connection(&connection_id)?)?;
+            let mutation = SettingsMutation::CreateMountedRoot {
+                mounted_root: MountedRootRecord {
+                    mount_id: native_identity("mount")?,
+                    connection_id: connection_id.clone(),
+                    display_name,
+                    root: MountedRootScopeV1::Ftps(root),
+                },
+            };
+            (connection_id, mutation)
+        }
+        ConnectionMutation::UpdateFtpsMountedRoot {
+            mount_id,
+            display_name,
+            root,
+        } => {
+            let mount = mounted_root(&mount_id)?;
+            ftps::require_connection(connection(&mount.connection_id)?)?;
+            (
+                mount.connection_id.clone(),
+                SettingsMutation::UpdateMountedRoot {
+                    mount_id,
+                    display_name,
+                    root: MountedRootScopeV1::Ftps(root),
+                },
+            )
+        }
+
         ConnectionMutation::CreateHdfsMountedRoot {
             connection_id,
             display_name,
@@ -785,6 +886,9 @@ pub fn apply_connection_mutation(
             let mount = mounted_root(&mount_id)?;
             if matches!(mount.root, MountedRootScopeV1::Sftp(_)) {
                 sftp::require_connection(connection(&mount.connection_id)?)?;
+            }
+            if matches!(mount.root, MountedRootScopeV1::Ftps(_)) {
+                ftps::require_connection(connection(&mount.connection_id)?)?;
             }
             (
                 mount.connection_id.clone(),

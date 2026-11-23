@@ -25,7 +25,10 @@ four stock containers for six explicit and implicit TLS profiles. It checks
 credential-free first contact while the Vault is locked, positive and
 changed certificate pins, read-only MLST and MLSD, raw names, an entry cap,
 and Pure-FTPd's server-reported truncation. vsftpd provides the negative
-machine-listing case. The JSON record includes the implementation hashes,
+machine-listing case. The same run uses Core Settings to verify a saved
+Mount's first contact, certificate confirmation, locked and unlocked
+Path Checks, and the reported directory or refusal.
+The JSON record includes the implementation hashes,
 the original container cohort and cleanup.
 
 ## Driving the formal Driver (WP11a)

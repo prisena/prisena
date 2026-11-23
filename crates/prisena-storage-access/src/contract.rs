@@ -379,6 +379,8 @@ pub enum FtpsFailure {
     DataProtectionRefused,
     CertificateKeyNotProven,
     CertificateUnusable,
+    CertificateAwaitingReview,
+    CertificateObservationCapacity,
     DataCertificateMismatch,
     MachineListingUnavailable,
     ListingInterrupted,
@@ -467,6 +469,15 @@ pub trait Backend: Send + Sync + 'static {
 
     #[cfg(feature = "ftps")]
     fn prepare_ftps_credentials(&self, _io: IoContext) -> BackendFuture<'_, ()> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
+    #[cfg(feature = "ftps")]
+    fn check_ftps_path(
+        &self,
+        _path: RemoteLocator,
+        _io: IoContext,
+    ) -> BackendFuture<'_, crate::ftps::CheckedPath> {
         Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
     }
 

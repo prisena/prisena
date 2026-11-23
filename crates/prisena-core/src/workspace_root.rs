@@ -9,6 +9,21 @@ use serde::{Deserialize, Serialize};
 use crate::application_settings::TransportSecurity;
 use crate::{SelectedHostError, SelectedHostErrorCode};
 
+#[cfg(feature = "ftps")]
+mod ftps;
+#[cfg(feature = "ftps")]
+pub use crate::ftps_settings::{
+    FtpsCertificateFactsV1, FtpsCertificateTrustV1, FtpsConnectionSettingsV1, FtpsModeV1,
+    FtpsMountedRootSettingsV1,
+};
+#[cfg(feature = "ftps")]
+pub use ftps::{FtpsConnectionBinding, FtpsWorkspaceMount};
+#[cfg(feature = "ftps")]
+pub use prisena_storage_access::ftps::{
+    CertificateDecision, FtpsBindingSource, FtpsPassword, MAX_FTPS_PASSWORD_BYTES,
+    ObservedCertificate,
+};
+
 #[cfg(feature = "hdfs")]
 mod hdfs;
 #[cfg(feature = "hdfs")]
@@ -31,7 +46,12 @@ pub use prisena_storage_access::sftp::{
     HostKeyDecision, HostKeyPin, MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, ObservedHostKey,
     SftpBindingSource, SftpKeyHeader, SftpKeyImportError, SftpSecret, inspect_sftp_key,
 };
-#[cfg(any(feature = "hdfs-kerberos", feature = "s3", feature = "sftp"))]
+#[cfg(any(
+    feature = "hdfs-kerberos",
+    feature = "s3",
+    feature = "sftp",
+    feature = "ftps"
+))]
 pub use prisena_storage_access::{StorageFailure, StorageSessionKey};
 #[cfg(feature = "s3")]
 pub use s3::{S3ConnectionBinding, S3WorkspaceMount};
@@ -149,6 +169,68 @@ pub struct SftpPathCheck {
     pub trust_epoch: u64,
     pub path: String,
     pub status: SftpPathCheckStatus,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FtpsMountedRootRequest {
+    #[schemars(regex = "crate::connection_registry::REGISTRY_ID_PATTERN")]
+    pub mount_id: String,
+    pub expected_document_revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FtpsPathCheckStatus {
+    Directory,
+    KnownTruncated,
+    FirstBatchOnly,
+    File,
+    Symlink,
+    NotDirectory,
+    Indeterminate,
+    Interrupted,
+    MachineListingUnavailable,
+    TlsRefused,
+    DataProtectionRefused,
+    DataCertificateMismatch,
+    CertificateKeyNotProven,
+    CertificateUnusable,
+    CertificateAwaitingReview,
+    CertificateObservationCapacity,
+    TrustChanged,
+    CredentialUnavailable,
+    VaultLocked,
+    PermissionDenied,
+    Unauthorized,
+    Deadline,
+    EndpointUnavailable,
+    Throttled,
+    ProtocolLimit,
+    ConnectionChanged,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FtpsPathCheck {
+    pub mount_id: String,
+    pub connection_revision: String,
+    pub trust_epoch: u64,
+    pub path: String,
+    pub status: FtpsPathCheckStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listing: Option<FtpsPathCheckListing>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FtpsPathCheckListing {
+    #[schemars(range(min = 0, max = 500))]
+    pub observed_entries: u32,
+    #[schemars(range(min = 0, max = 10000))]
+    pub omitted_entries: u32,
+    pub reported_truncation: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]

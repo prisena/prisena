@@ -101,6 +101,27 @@ Files are browse-only in this selection until captured copies are enabled.
 [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md) ·
 [Captured copy stage](https://github.com/prisena/prisena/issues/1246)
 
+### FTPS Connections and Path Checks
+
+In the remote development build, add an explicit or implicit FTPS Connection
+and save its password through the native Vault sheet. Add a literal absolute
+server path. Check Connection validates the local PFTP record. Check Path
+uses the Host Storage Access Layer to connect and examine the path.
+
+The first Check Path can observe the server's TLS certificate with the Vault
+locked. Review its fingerprint through the native certificate sheet. The
+accepted pin identifies one exact leaf certificate for the configured
+endpoint. A changed certificate puts the current Binding under review.
+Connections and mounted paths transfer in portable Settings. Credentials and
+trust are local to the Mac.
+
+After confirmation, Check Path borrows the original password from the
+unlocked Vault and uses one control connection for MLST and MLSD. It reports
+the server's file type or one bounded directory batch with a look-ahead
+name. It distinguishes authenticated completion, truncation, indeterminate
+paths, interrupted transfers, trust refusals and transport errors.
+Explorer browsing is tracked in [#1245](https://github.com/prisena/prisena/issues/1245).
+
 ### Observation contract and earlier implementations
 
 On the paused remote branch, HD-10's separate Host file-preparation API uses a

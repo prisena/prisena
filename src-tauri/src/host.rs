@@ -863,6 +863,44 @@ impl SelectedHostState {
         }
     }
 
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn reconcile_ftps_settings(
+        &self,
+        previous: &prisena_core::application_settings::SettingsSnapshot,
+        current: &prisena_core::application_settings::SettingsSnapshot,
+    ) {
+        use prisena_core::workspace_root::FtpsConnectionBinding;
+
+        for record in previous.connections() {
+            let Ok(old) = FtpsConnectionBinding::select(previous, &record.connection_id) else {
+                continue;
+            };
+            match FtpsConnectionBinding::select(current, &record.connection_id) {
+                Ok(next) if old.key.credential_binding != next.key.credential_binding => {
+                    let _ = self.inner.process.revoke_remote_credential_binding(
+                        &old.key.connection_id,
+                        &old.key.credential_binding,
+                    );
+                }
+                Ok(next) if old.key.trust_epoch != next.key.trust_epoch => {
+                    if let Ok(storage) = self.inner.process.storage_access() {
+                        storage.revoke_session_key(&old.key);
+                    }
+                }
+                Ok(next) if old.key != next.key => {
+                    let _ = self.inner.process.drain_remote_storage_session(&old.key);
+                }
+                Err(_) => {
+                    let _ = self
+                        .inner
+                        .process
+                        .revoke_remote_storage_connection(&record.connection_id);
+                }
+                Ok(_) => {}
+            }
+        }
+    }
+
     fn next_window_label(&self) -> Result<String, String> {
         let sequence = self
             .inner
@@ -2369,11 +2407,24 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         application_settings_runtime::connections::sftp::save_sftp_credential,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::sftp::read_sftp_trust,
+        #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::sftp::check_sftp_connection,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::sftp::confirm_sftp_host_key,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::sftp::dismiss_sftp_host_key,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::ftps::save_ftps_credential,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::ftps::check_ftps_mounted_root,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::ftps::read_ftps_trust,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::ftps::check_ftps_connection,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::ftps::confirm_ftps_certificate,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::ftps::dismiss_ftps_certificate,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::hdfs::check_hdfs_connection,
         #[cfg(prisena_remote_sources)]

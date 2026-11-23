@@ -1213,10 +1213,13 @@ truncation indication and any PASV-advertised endpoint. The client dials
 the control peer's address. Both sockets share the operation's wire
 ceiling. At a listing limit, the backend drops the data socket and attempts
 bounded ABOR and NOOP before retiring the control socket. An external stop
-retires both sockets locally. Browser-owned protocol cleanup is part of
-the native FTPS integration.
+retires both sockets locally. On the remote development selection, native
+Connections save FTPS passwords in PFTP Vault records and confirm a
+certificate from an exact control-connection observation. Check Path uses
+one session for MLST and a bounded MLSD view of an admitted directory.
+Browser-owned protocol cleanup is part of the Explorer integration.
 [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
-[Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1245)
+[FTPS Connections and Path Checks](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers

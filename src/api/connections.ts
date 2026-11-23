@@ -17,6 +17,14 @@ import type {
   PortableSettingsTransferResponse,
   S3ConnectionAccess,
   S3CredentialSaveResponse,
+  FtpsCertificateActionResponse,
+  FtpsCertificateRequest,
+  FtpsConnectionCheck,
+  FtpsCredentialSaveResponse,
+  FtpsModeV1,
+  FtpsMountedRootRequest,
+  FtpsPathCheck,
+  FtpsTrustView,
   SftpConnectionCheck,
   SftpCredentialSaveResponse,
   SftpHostKeyActionResponse,
@@ -37,6 +45,12 @@ import {
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
   validateS3CredentialSaveResponse,
+  validateFtpsCertificateActionResponse,
+  validateFtpsConnectionCheck,
+  validateFtpsCredentialSaveResponse,
+  validateFtpsPathCheck,
+  validateFtpsTrustChanged,
+  validateFtpsTrustView,
   validateSftpConnectionCheck,
   validateSftpCredentialSaveResponse,
   validateSftpHostKeyActionResponse,
@@ -58,6 +72,20 @@ export async function checkSftpConnection(connectionId: string, expectedDocument
     check(result) {
       if (result.connectionId !== connectionId || result.connectionRevision !== expectedConnectionRevision) {
         throw new WireValidationError("SFTP Connection Check", "does not echo its Connection");
+      }
+    },
+  });
+}
+
+const FTPS_TRUST_CHANGED_EVENT = "ftps-trust-changed";
+
+export async function checkFtpsConnection(connectionId: string, expectedDocumentRevision: number,
+  expectedConnectionRevision: string): Promise<FtpsConnectionCheck> {
+  const raw = await invoke<unknown>("check_ftps_connection", { connectionId, expectedDocumentRevision });
+  return validateWire(raw, validateFtpsConnectionCheck, "FTPS Connection Check", {
+    check(result) {
+      if (result.connectionId !== connectionId || result.connectionRevision !== expectedConnectionRevision) {
+        throw new WireValidationError("FTPS Connection Check", "does not echo its Connection");
       }
     },
   });
@@ -275,6 +303,77 @@ export async function changeSftpTrust(action: "confirm" | "dismiss", request: Sf
 export function connectSftpTrustChanges(onChange: () => void): Promise<() => void> {
   return listen<unknown>(SFTP_TRUST_CHANGED_EVENT, (event) => {
     if (validateSftpTrustChanged(event.payload)) onChange();
+  });
+}
+
+export async function checkFtpsRoot(
+  request: FtpsMountedRootRequest, connectionRevision: string, path: string,
+): Promise<FtpsPathCheck> {
+  const raw = await invoke<unknown>("check_ftps_mounted_root", { request });
+  return validateWire(raw, validateFtpsPathCheck, "FTPS Path Check", {
+    check(value) {
+      if (value.mountId !== request.mountId || value.connectionRevision !== connectionRevision || value.path !== path) {
+        throw new WireValidationError("FTPS Path Check", "does not echo the mounted path");
+      }
+      if ((value.status === "directory" || value.status === "knownTruncated" || value.status === "firstBatchOnly")
+        && value.listing === undefined) {
+        throw new WireValidationError("FTPS Path Check", "omits its listing evidence");
+      }
+    },
+  });
+}
+
+export async function saveFtpsCredential(request: ConnectionMutationRequest): Promise<FtpsCredentialSaveResponse> {
+  const { mutation } = request;
+  if (mutation.kind !== "createFtpsConnection" && mutation.kind !== "updateFtpsConnection") {
+    throw new Error("invalidConnectionSettings");
+  }
+  const raw = await invoke<unknown>("save_ftps_credential", { request });
+  return validateWire(raw, validateFtpsCredentialSaveResponse, "FTPS credential save", {
+    check(value) {
+      if (value.kind === "canceled") return;
+      const current = checkMutationResult(value.response, request, "FTPS credential save");
+      const config = current?.access.protocol === "ftps" ? current.access.config : undefined;
+      const expected = mutation.config;
+      if (!value.response.changed || current?.credentialSource.kind !== "vaultStatic"
+        || current.displayName !== mutation.displayName || !config || config.host !== expected.host
+        || config.port !== expected.port || config.username !== expected.username
+        || config.mode !== expected.mode
+        || (mutation.kind === "updateFtpsConnection" && current.connectionRevision === mutation.expectedConnectionRevision)) {
+        throw new WireValidationError("FTPS credential save", "does not echo the committed credential action");
+      }
+    },
+  });
+}
+
+export async function readFtpsTrust(connectionId: string, host: string, port: number, mode: FtpsModeV1): Promise<FtpsTrustView> {
+  const raw = await invoke<unknown>("read_ftps_trust", { connectionId });
+  return validateWire(raw, validateFtpsTrustView, "FTPS certificate", {
+    check(value) {
+      if ([value.trusted, value.pending].some((certificate) => certificate !== undefined
+        && (certificate.host !== host || certificate.port !== port))
+        || (value.pending && value.pending.mode !== mode)) {
+        throw new WireValidationError("FTPS certificate", "does not match the Connection endpoint");
+      }
+    },
+  });
+}
+
+export async function changeFtpsTrust(action: "confirm" | "dismiss", request: FtpsCertificateRequest): Promise<FtpsCertificateActionResponse> {
+  const raw = await invoke<unknown>(action === "confirm" ? "confirm_ftps_certificate" : "dismiss_ftps_certificate", { request });
+  return validateWire(raw, validateFtpsCertificateActionResponse, "FTPS certificate action", {
+    check(value) {
+      if (value.kind === "applied" && (value.connectionId !== request.connectionId
+        || value.documentRevision !== request.expectedDocumentRevision + Number(action === "confirm"))) {
+        throw new WireValidationError("FTPS certificate action", "does not echo the Connection");
+      }
+    },
+  });
+}
+
+export function connectFtpsTrustChanges(onChange: () => void): Promise<() => void> {
+  return listen<unknown>(FTPS_TRUST_CHANGED_EVENT, (event) => {
+    if (validateFtpsTrustChanged(event.payload)) onChange();
   });
 }
 

@@ -72,6 +72,11 @@ Parquet object and run bounded Preview, Page reads and read-only SQL
 through the same Host Range Channel.
 [Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
 
+The remote development selection manages explicit and implicit FTPS
+Connections, local passwords and leaf-certificate pins. Check Path reports
+the results of a bounded directory probe through the Host.
+[FTPS Connections and Path Checks](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
+
 ## Inspection and query evidence
 
 | Surface | Current behavior | Evidence boundary |

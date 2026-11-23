@@ -736,7 +736,8 @@ and sidecar.
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Connections Activity and derives the Host's `remote-sources`
 feature for HDFS settings, Check, browsing and Open, S3 settings, browsing
-and Open, SFTP settings and browsing, and the native Credential Vault.
+and Open, SFTP settings and browsing, FTPS settings and Path Checks, and
+the native Credential Vault.
 The Vault's SQLCipher crate is an optional dependency of the macOS
 Host. The flag also selects the Worker's `remote-sources` feature. A selected
 Parquet plugin then admits Range Channel operations. The loopback development

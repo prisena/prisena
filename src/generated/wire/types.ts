@@ -395,6 +395,16 @@ export type ConnectionMutation = ({
     readonly expectedConnectionRevision: string;
     readonly kind: "updateSftpConnection";
 } | {
+    readonly config: FtpsConnectionSettingsV1;
+    readonly displayName: string;
+    readonly kind: "createFtpsConnection";
+} | {
+    readonly config: FtpsConnectionSettingsV1;
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly expectedConnectionRevision: string;
+    readonly kind: "updateFtpsConnection";
+} | {
     readonly config: HdfsConnectionSettingsV2;
     readonly displayName: string;
     readonly kind: "createHdfsConnection";
@@ -428,6 +438,16 @@ export type ConnectionMutation = ({
     readonly kind: "updateSftpMountedRoot";
     readonly mountId: string;
     readonly root: SftpMountedRootSettingsV1;
+} | {
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly kind: "createFtpsMountedRoot";
+    readonly root: FtpsMountedRootSettingsV1;
+} | {
+    readonly displayName: string;
+    readonly kind: "updateFtpsMountedRoot";
+    readonly mountId: string;
+    readonly root: FtpsMountedRootSettingsV1;
 } | {
     readonly connectionId: string;
     readonly displayName: string;
@@ -1062,6 +1082,27 @@ export type FormatJobTarget = ({
  * via the `definition` "FormatPayloadKind".
  */
 export type FormatPayloadKind = ("json" | "binary");
+export type FtpsCertificateActionResponse = ({
+    readonly kind: "canceled";
+} | {
+    readonly connectionId: string;
+    readonly documentRevision: number;
+    readonly kind: "applied";
+});
+/**
+ * The leaf decisions that stop a connection before `USER`/`PASS`.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCertificateObservationKind".
+ */
+export type FtpsCertificateObservationKind = ("firstContact" | "changed");
+export type FtpsConnectionCheckScope = "localConstructionOnly";
+export type FtpsCredentialSaveResponse = ({
+    readonly kind: "canceled";
+} | {
+    readonly kind: "saved";
+    readonly response: ConnectionMutationResponse;
+});
 /**
  * How the TLS session starts. Both protect credentials from the first byte that carries them; neither falls back to plaintext.
  *
@@ -1069,6 +1110,7 @@ export type FormatPayloadKind = ("json" | "binary");
  * via the `definition` "FtpsModeV1".
  */
 export type FtpsModeV1 = ("explicit" | "implicit");
+export type FtpsPathCheckStatus = ("directory" | "knownTruncated" | "firstBatchOnly" | "file" | "symlink" | "notDirectory" | "indeterminate" | "interrupted" | "machineListingUnavailable" | "tlsRefused" | "dataProtectionRefused" | "dataCertificateMismatch" | "certificateKeyNotProven" | "certificateUnusable" | "certificateAwaitingReview" | "certificateObservationCapacity" | "trustChanged" | "credentialUnavailable" | "vaultLocked" | "permissionDenied" | "unauthorized" | "deadline" | "endpointUnavailable" | "throttled" | "protocolLimit" | "connectionChanged" | "unavailable");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 export type HadoopProtection = ("authentication" | "integrity" | "privacy");
 export type HdfsAuthenticationMethod = ("simple" | "kerberos");
@@ -2208,6 +2250,14 @@ export interface WireRoots {
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
     readonly FormatQueryRequest: FormatQueryRequest;
+    readonly FtpsCertificateActionResponse: FtpsCertificateActionResponse;
+    readonly FtpsCertificateRequest: FtpsCertificateRequest;
+    readonly FtpsConnectionCheck: FtpsConnectionCheck;
+    readonly FtpsCredentialSaveResponse: FtpsCredentialSaveResponse;
+    readonly FtpsMountedRootRequest: FtpsMountedRootRequest;
+    readonly FtpsPathCheck: FtpsPathCheck;
+    readonly FtpsTrustChanged: FtpsTrustChanged;
+    readonly FtpsTrustView: FtpsTrustView;
     readonly HdfsCheckCancelRequest: HdfsCheckCancelRequest;
     readonly HdfsCheckCancelResponse: HdfsCheckCancelResponse;
     readonly HdfsConfigurationImport: HdfsConfigurationImport;
@@ -3720,6 +3770,56 @@ export interface FormatQueryRequest {
     };
     readonly sessionHandle: string;
 }
+export interface FtpsCertificateFactsV1 {
+    readonly issuer?: string;
+    readonly notAfter?: string;
+    readonly notBefore?: string;
+    readonly subject?: string;
+    /**
+     * @maxItems 16
+     */
+    readonly subjectAlternativeNames: readonly string[];
+    readonly unshownAlternativeNames: number;
+}
+/**
+ * The facts the WebView may show; the reference is opaque and native-minted.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCertificateObservationProjection".
+ */
+export interface FtpsCertificateObservationProjection {
+    readonly facts: FtpsCertificateFactsV1;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly kind: FtpsCertificateObservationKind;
+    readonly mode: FtpsModeV1;
+    readonly observationId: string;
+    readonly observedAtUnixMs: number;
+    readonly port: number;
+    /**
+     * The trust epoch of the Binding that observed it (0: nothing trusted).
+     */
+    readonly trustEpoch: number;
+}
+export interface FtpsCertificateRequest {
+    readonly connectionId: string;
+    readonly expectedDocumentRevision: number;
+    readonly observationId: string;
+}
+export interface FtpsCertificateTrustV1 {
+    readonly confirmedAtUnixMs: number;
+    readonly facts: FtpsCertificateFactsV1;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly port: number;
+    readonly trustEpoch: number;
+}
+export interface FtpsConnectionCheck {
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+    readonly credentialReadable: boolean;
+    readonly scope: FtpsConnectionCheckScope;
+}
 export interface FtpsConnectionSettingsV1 {
     readonly host: string;
     readonly mode: FtpsModeV1;
@@ -3727,8 +3827,32 @@ export interface FtpsConnectionSettingsV1 {
     readonly schemaVersion: number;
     readonly username: string;
 }
+export interface FtpsMountedRootRequest {
+    readonly expectedDocumentRevision: number;
+    readonly mountId: string;
+}
 export interface FtpsMountedRootSettingsV1 {
     readonly absolutePath: string;
+}
+export interface FtpsPathCheck {
+    readonly connectionRevision: string;
+    readonly listing?: FtpsPathCheckListing;
+    readonly mountId: string;
+    readonly path: string;
+    readonly status: FtpsPathCheckStatus;
+    readonly trustEpoch: number;
+}
+export interface FtpsPathCheckListing {
+    readonly observedEntries: number;
+    readonly omittedEntries: number;
+    readonly reportedTruncation: boolean;
+}
+export interface FtpsTrustChanged {
+}
+export interface FtpsTrustView {
+    readonly lastMatchUnixMs?: number;
+    readonly pending?: FtpsCertificateObservationProjection;
+    readonly trusted?: FtpsCertificateTrustV1;
 }
 export interface GeneratedOutputV1 {
     readonly byteCount: number;

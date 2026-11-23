@@ -20,6 +20,8 @@ use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 use zeroize::Zeroizing;
 
 mod binding;
+pub(crate) mod ftps;
+pub(crate) mod ftps_credential;
 mod hdfs;
 pub(crate) mod s3;
 pub(crate) mod sftp;
@@ -222,6 +224,7 @@ impl CredentialVaultState {
             hdfs::retry_pending(settings, owner);
             s3::retry_pending(settings, owner);
             sftp::retry_pending(settings, owner);
+            ftps::retry_pending(settings, owner);
             let after = settings.snapshot().document_revision();
             Ok((before != after).then_some(after))
         })

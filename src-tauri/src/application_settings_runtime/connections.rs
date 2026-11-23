@@ -16,6 +16,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/changed";
 
+#[cfg(prisena_remote_sources)]
+pub(crate) mod ftps;
 pub(crate) mod hdfs;
 #[cfg(target_os = "macos")]
 pub(crate) mod hdfs_configuration;
@@ -88,6 +90,9 @@ async fn commit_connection_mutation<R: Runtime>(
     let sftp_observations = app
         .try_state::<crate::credential_vault::sftp::SftpAuthority>()
         .map(|authority| authority.observations.clone());
+    let ftps_observations = app
+        .try_state::<crate::credential_vault::ftps::FtpsAuthority>()
+        .map(|authority| authority.observations.clone());
     let (result, retired) = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
@@ -102,6 +107,10 @@ async fn commit_connection_mutation<R: Runtime>(
             if let Some(observations) = &sftp_observations {
                 observations.sync_settings(current);
             }
+            effects.reconcile_ftps_settings(&previous, current);
+            if let Some(observations) = &ftps_observations {
+                observations.sync_settings(current);
+            }
             previous
                 .connections()
                 .iter()
@@ -112,6 +121,7 @@ async fn commit_connection_mutation<R: Runtime>(
                         ConnectionAccess::Hdfs(_)
                             | ConnectionAccess::S3(_)
                             | ConnectionAccess::Sftp(_)
+                            | ConnectionAccess::Ftps(_)
                     ) && matches!(
                         record.credential_binding.source,
                         CredentialSource::VaultStatic {}

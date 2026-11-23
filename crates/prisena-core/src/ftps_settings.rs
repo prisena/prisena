@@ -18,6 +18,9 @@ use crate::sftp_settings::{
 use schemars::{JsonSchema, r#gen::SchemaGenerator, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize};
 
+#[cfg(feature = "ftps")]
+use prisena_storage_access::ftps::CertificateFacts;
+
 pub(crate) const MAX_NAME_TEXT_BYTES: usize = 512;
 pub(crate) const MAX_ALTERNATIVE_NAMES: usize = 16;
 pub(crate) const MAX_ALTERNATIVE_NAME_BYTES: usize = 300;
@@ -26,7 +29,7 @@ pub(crate) const TRUNCATED: &str = "... (truncated)";
 /// What a certificate says about itself, for people to compare. Every field
 /// is optional: absent means not present or not readable, never empty.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-#[cfg(test)]
+#[cfg(all(test, not(feature = "ftps")))]
 pub(crate) struct CertificateFacts {
     /// Rendered in DER order (`CN=ftp.example.test, O=Example`), escaped.
     pub subject: Option<String>,
@@ -403,7 +406,7 @@ pub struct FtpsCertificateFactsV1 {
 impl FtpsCertificateFactsV1 {
     /// The Driver's facts as settings state. A field this record could not
     /// hold is dropped, never shortened again.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ftps"))]
     pub(crate) fn from_observed(facts: &CertificateFacts) -> Self {
         let name = |text: &Option<String>| {
             text.clone()

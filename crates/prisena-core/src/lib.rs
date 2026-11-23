@@ -6,6 +6,8 @@
 pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
+#[cfg(feature = "ftps")]
+pub mod ftps_certificate;
 mod ftps_settings;
 pub mod hdfs_checks;
 pub mod hdfs_settings;
