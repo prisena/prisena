@@ -119,7 +119,8 @@ pub(super) fn parse(
         continuation,
         partial_limit: None,
         inspected_entries,
-        reported_truncation: false,
+        #[cfg(feature = "ftps")]
+        ftps: None,
         unrepresentable_entries,
     })
 }

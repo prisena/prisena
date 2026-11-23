@@ -172,8 +172,8 @@ pub struct DirectoryBatch {
     /// An in-connection traversal stopped before it could observe EOF.
     pub partial_limit: Option<LimitAxis>,
     pub inspected_entries: u32,
-    /// The server explicitly disclosed a truncated directory traversal.
-    pub reported_truncation: bool,
+    #[cfg(feature = "ftps")]
+    pub ftps: Option<crate::ftps::DirectoryFacts>,
     /// Rows whose names could not be represented by this backend's locator.
     pub unrepresentable_entries: u32,
 }

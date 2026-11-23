@@ -122,6 +122,15 @@ impl ReplyReader {
         io: &mut R,
         limits: &Limits,
     ) -> Result<Reply, ReplyError> {
+        let capacity = limits.reply_line_bytes + 2;
+        if capacity > self.buf.len() {
+            let mut expanded = vec![0; capacity].into_boxed_slice();
+            let buffered = self.buffered();
+            expanded[..buffered].copy_from_slice(&self.buf[self.start..self.end]);
+            self.buf = expanded;
+            self.start = 0;
+            self.end = buffered;
+        }
         let mut line = Vec::with_capacity(128);
         self.read_line(io, limits.reply_line_bytes, &mut line)
             .await?;
@@ -171,6 +180,28 @@ fn parse_code(line: &[u8]) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_mlst_profile_can_repeat_a_long_admitted_path() {
+        let normal = Limits::default();
+        let mlst = Limits {
+            reply_line_bytes: normal.mlsd_line_bytes,
+            ..normal.clone()
+        };
+        let mut text = b"211 Features\r\n250-Listing\r\n type=dir; /".to_vec();
+        text.resize(text.len() + 4095, b'x');
+        text.extend_from_slice(b"\r\n250 End\r\n");
+        let mut input = text.as_slice();
+        let mut reader = ReplyReader::new(&normal);
+        assert_eq!(
+            reader.read_reply(&mut input, &normal).await.unwrap().code,
+            211
+        );
+        let widened = reader.read_reply(&mut input, &mlst).await.unwrap();
+        assert_eq!(widened.code, 250);
+        assert_eq!(widened.lines, 3);
+        assert_eq!(reader.buffered(), 0);
+    }
 
     async fn read_all(input: &[u8], limits: &Limits) -> Vec<Result<Reply, String>> {
         let mut reader = ReplyReader::new(limits);

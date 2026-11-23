@@ -152,7 +152,11 @@ impl ServerCertVerifier for LeafVerifier {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         if end_entity.as_ref().is_empty() {
-            return Err(refusal(FtpsFailure::CertificateUnusable));
+            return Err(refusal(if self.control_verified.load(Ordering::Acquire) {
+                FtpsFailure::DataCertificateMismatch
+            } else {
+                FtpsFailure::CertificateUnusable
+            }));
         }
         // rustls invokes the signature callback before the handshake can finish.
         Ok(ServerCertVerified::assertion())
@@ -195,15 +199,149 @@ pub(super) fn failure(error: &io::Error, data: bool) -> StorageFailure {
         return StorageFailure::EndpointUnavailable;
     };
     match error {
+        Error::InvalidCertificate(_) if data => {
+            StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch)
+        }
         Error::InvalidCertificate(CertificateError::Other(OtherError(inner))) => inner
             .downcast_ref::<LeafRefusal>()
             .map_or(StorageFailure::TrustChanged, |refused| {
                 StorageFailure::Ftps(refused.0)
             }),
-        Error::InvalidCertificate(_) if data => {
-            StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch)
-        }
         Error::InvalidCertificate(_) => StorageFailure::TrustChanged,
         _ => StorageFailure::Protocol,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::{ClientConnection, ServerConfig, ServerConnection};
+
+    use super::super::test_pki::pki;
+    use super::*;
+
+    #[derive(Debug)]
+    struct WrongTranscript(LeafVerifier);
+
+    impl ServerCertVerifier for WrongTranscript {
+        fn verify_server_cert(
+            &self,
+            leaf: &CertificateDer<'_>,
+            chain: &[CertificateDer<'_>],
+            name: &ServerName<'_>,
+            ocsp: &[u8],
+            now: UnixTime,
+        ) -> Result<ServerCertVerified, Error> {
+            self.0.verify_server_cert(leaf, chain, name, ocsp, now)
+        }
+
+        fn verify_tls12_signature(
+            &self,
+            _transcript: &[u8],
+            leaf: &CertificateDer<'_>,
+            signature: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            self.0
+                .verify_tls12_signature(b"unrelated fixture transcript", leaf, signature)
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            _transcript: &[u8],
+            leaf: &CertificateDer<'_>,
+            signature: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            self.0
+                .verify_tls13_signature(b"unrelated fixture transcript", leaf, signature)
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.0.supported_verify_schemes()
+        }
+    }
+
+    fn handshake(client: Arc<ClientConfig>, server: Arc<ServerConfig>) -> Result<(), Error> {
+        let mut client = ClientConnection::new(client, ServerName::try_from("localhost").unwrap())?;
+        let mut server = ServerConnection::new(server)?;
+        for _ in 0..16 {
+            while client.wants_write() {
+                let mut bytes = Vec::new();
+                client.write_tls(&mut bytes).unwrap();
+                let mut slice = &bytes[..];
+                while !slice.is_empty() {
+                    server.read_tls(&mut slice).unwrap();
+                }
+                server.process_new_packets()?;
+            }
+            while server.wants_write() {
+                let mut bytes = Vec::new();
+                server.write_tls(&mut bytes).unwrap();
+                let mut slice = &bytes[..];
+                while !slice.is_empty() {
+                    client.read_tls(&mut slice).unwrap();
+                }
+                client.process_new_packets()?;
+            }
+            if !client.is_handshaking() && !server.is_handshaking() {
+                return Ok(());
+            }
+        }
+        Err(Error::General("fixture handshake stalled".into()))
+    }
+
+    #[test]
+    fn tls12_and_tls13_report_the_leaf_only_after_verifying_the_signature() {
+        let fixture = pki();
+        let pin = sha256(fixture.leaf.as_ref());
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
+            let server = Arc::new(
+                ServerConfig::builder_with_provider(Arc::clone(&provider))
+                    .with_protocol_versions(&[version])
+                    .unwrap()
+                    .with_no_client_auth()
+                    .with_single_cert(
+                        vec![fixture.leaf.clone()],
+                        PrivateKeyDer::Pkcs8(fixture.key.clone_key()),
+                    )
+                    .unwrap(),
+            );
+
+            let (client, observation) = operation_config(Some(pin)).unwrap();
+            handshake(client, Arc::clone(&server)).unwrap();
+            let (matched, decision) = observation.take().unwrap();
+            assert_eq!(matched.sha256, pin);
+            assert_eq!(decision, CertificateDecision::Matched);
+            assert!(matched.facts.subject.is_some());
+
+            let (client, observation) = operation_config(None).unwrap();
+            handshake(client, Arc::clone(&server)).unwrap_err();
+            assert_eq!(
+                observation.take().unwrap().1,
+                CertificateDecision::FirstContact
+            );
+
+            let (client, observation) = operation_config(None).unwrap();
+            let mut client = (*client).clone();
+            client
+                .dangerous()
+                .set_certificate_verifier(Arc::new(WrongTranscript(LeafVerifier {
+                    pin: None,
+                    algorithms: provider.signature_verification_algorithms,
+                    observation: Arc::clone(&observation),
+                    control_verified: AtomicBool::new(false),
+                })));
+            let error = handshake(Arc::new(client), server).unwrap_err();
+            let error = io::Error::new(io::ErrorKind::InvalidData, error);
+            assert_eq!(
+                failure(&error, false),
+                StorageFailure::Ftps(FtpsFailure::CertificateKeyNotProven)
+            );
+            assert_eq!(
+                failure(&error, true),
+                StorageFailure::Ftps(FtpsFailure::DataCertificateMismatch)
+            );
+            assert!(observation.take().is_none());
+        }
     }
 }

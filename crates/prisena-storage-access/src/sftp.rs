@@ -191,7 +191,8 @@ impl Backend for SftpBackend {
                 continuation: None,
                 partial_limit: Some(LimitAxis::LogicalRequests),
                 inspected_entries: 0,
-                reported_truncation: false,
+                #[cfg(feature = "ftps")]
+                ftps: None,
                 unrepresentable_entries: 0,
             };
             for _ in 0..MAX_DIRECTORY_BATCHES {

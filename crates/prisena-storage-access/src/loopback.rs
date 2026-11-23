@@ -218,7 +218,8 @@ fn list(
     }
     Ok(DirectoryBatch {
         inspected_entries: entries.len() as u32,
-        reported_truncation: false,
+        #[cfg(feature = "ftps")]
+        ftps: None,
         unrepresentable_entries: 0,
         entries,
         continuation,

@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::future::Future;
 use std::io;
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{SocketAddr, SocketAddrV4, ToSocketAddrs};
 use std::os::unix::ffi::OsStringExt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     DirectoryBatch, EntryKind, EntryObservation, EntryStat, FtpsFailure, IoContext, LimitAxis,
-    RemoteEntryAttributes, StorageFailure,
+    RemoteEntryAttributes, SignInPermit, StorageFailure,
 };
 
 use super::limits::Limits;
@@ -26,7 +26,10 @@ use super::mlsd::{self, Entry, Item, LineSplitter, ParseCounters, Parsed};
 use super::passive::{parse_epsv, parse_pasv};
 use super::reply::{Reply, ReplyError, ReplyReader};
 use super::socket::{MeteredTcp, WireMeter};
-use super::{CertificateDecision, FtpsBindingSource, FtpsEndpoint, FtpsMode, FtpsPassword, tls};
+use super::{
+    CertificateDecision, DirectoryFacts, FtpsBindingSource, FtpsEndpoint, FtpsMode, FtpsPassword,
+    tls,
+};
 
 pub(super) struct ControlSession {
     control: TlsStream<MeteredTcp>,
@@ -51,11 +54,11 @@ impl ControlSession {
         let owner = Arc::clone(source);
         io.run_blocking(move |work| owner.authorize_connect(work.session_key(), pin))
             .await?;
-        let _sign_in = io.debit_sign_in(slot, false)?;
+        let sign_in = io.debit_sign_in(slot, false)?;
 
         let limits = Limits::default();
         let wire = WireMeter::new(io)?;
-        let socket = step(io, limits.connect_timeout, dial(endpoint, io)).await?;
+        let socket = step(io, limits.connect_timeout, dial(endpoint, io, &sign_in)).await?;
         let peer = socket
             .peer_addr()
             .map_err(|_| StorageFailure::EndpointUnavailable)?;
@@ -156,7 +159,31 @@ impl ControlSession {
         path: &[u8],
         io: &IoContext,
     ) -> Result<EntryStat, StorageFailure> {
-        let reply = self.command(b"MLST", Some(path), io).await?;
+        send(
+            &mut self.control,
+            b"MLST",
+            Some(path),
+            self.limits.reply_timeout,
+            &self.wire,
+            io,
+        )
+        .await?;
+        let limits = Limits {
+            // A peer can repeat the entire admitted path in the MLST fact line.
+            reply_line_bytes: self
+                .limits
+                .mlsd_line_bytes
+                .max(self.limits.reply_line_bytes),
+            ..self.limits.clone()
+        };
+        let reply = receive(
+            &mut self.control,
+            &mut self.replies,
+            &limits,
+            &self.wire,
+            io,
+        )
+        .await?;
         if reply.code != 250 {
             return Err(path_failure(reply.code));
         }
@@ -200,7 +227,7 @@ impl ControlSession {
         if integer_type.code != 200 {
             return Err(path_failure(integer_type.code));
         }
-        let peer = self.passive(io).await?;
+        let (peer, advertised_pasv_endpoint) = self.passive(io).await?;
         let socket = step(io, self.limits.connect_timeout, async {
             io.attempt()?;
             TcpStream::connect(peer)
@@ -208,42 +235,57 @@ impl ControlSession {
                 .map_err(|_| StorageFailure::EndpointUnavailable)
         })
         .await?;
-        let data_handshake = step(
-            io,
-            self.limits.tls_timeout,
-            upgrade(
-                MeteredTcp::new(socket, Arc::clone(&self.wire)),
-                Arc::clone(&self.tls),
-                self.name.clone(),
-                &self.wire,
-                true,
-            ),
-        );
-        send(
-            &mut self.control,
-            b"MLSD",
-            Some(path),
-            self.limits.reply_timeout,
-            &self.wire,
-            io,
-        )
-        .await?;
-        self.synchronized = false;
-        let preliminary = async {
-            let reply = receive(
+        let mut data = {
+            let data_handshake = step(
+                io,
+                self.limits.tls_timeout,
+                upgrade(
+                    MeteredTcp::new(socket, Arc::clone(&self.wire)),
+                    Arc::clone(&self.tls),
+                    self.name.clone(),
+                    &self.wire,
+                    true,
+                ),
+            );
+            send(
                 &mut self.control,
-                &mut self.replies,
-                &self.limits,
+                b"MLSD",
+                Some(path),
+                self.limits.reply_timeout,
                 &self.wire,
                 io,
             )
             .await?;
-            if !matches!(reply.code, 125 | 150) {
-                return Err(path_failure(reply.code));
+            self.synchronized = false;
+            let preliminary = async {
+                let reply = receive(
+                    &mut self.control,
+                    &mut self.replies,
+                    &self.limits,
+                    &self.wire,
+                    io,
+                )
+                .await?;
+                if !matches!(reply.code, 125 | 150) {
+                    return Err(path_failure(reply.code));
+                }
+                Ok(())
+            };
+            tokio::pin!(data_handshake, preliminary);
+            tokio::select! {
+                biased;
+                reply = &mut preliminary => {
+                    reply?;
+                    data_handshake.await.map_err(interrupted_listing)?
+                }
+                data = &mut data_handshake => {
+                    // A refused MLSD can close the passive socket early. Preserve
+                    // the original control reply in that case.
+                    preliminary.await?;
+                    data.map_err(interrupted_listing)?
+                }
             }
-            Ok(())
         };
-        let (mut data, ()) = tokio::try_join!(data_handshake, preliminary)?;
         let mut entries = Vec::with_capacity(max_entries as usize);
         let mut counters = ParseCounters::default();
         let mut lines = LineSplitter::new(&self.limits);
@@ -291,9 +333,17 @@ impl ControlSession {
                 Err(StorageFailure::Limit(LimitAxis::WireBytes)) => {
                     break Some(LimitAxis::WireBytes);
                 }
-                Err(error) => return Err(error),
+                Err(error) => return Err(interrupted_listing(error)),
             }
         };
+        if partial_limit.is_none() {
+            let _ = step(io, self.limits.data_close_timeout, async {
+                data.shutdown()
+                    .await
+                    .map_err(|_| StorageFailure::EndpointUnavailable)
+            })
+            .await;
+        }
         drop(data);
         let reported_truncation = if partial_limit.is_some() {
             self.abort(io).await;
@@ -310,7 +360,8 @@ impl ControlSession {
                 &self.wire,
                 io,
             )
-            .await?;
+            .await
+            .map_err(interrupted_listing)?;
             if !matches!(end.code, 226 | 250) {
                 return Err(StorageFailure::Ftps(FtpsFailure::ListingInterrupted));
             }
@@ -324,27 +375,36 @@ impl ControlSession {
             continuation: None,
             partial_limit,
             inspected_entries: counters.lines as u32,
-            reported_truncation,
+            ftps: Some(DirectoryFacts {
+                reported_truncation,
+                advertised_pasv_endpoint,
+            }),
             unrepresentable_entries: counters.client_skipped() as u32,
         })
     }
 
-    async fn passive(&mut self, io: &IoContext) -> Result<SocketAddr, StorageFailure> {
+    async fn passive(
+        &mut self,
+        io: &IoContext,
+    ) -> Result<(SocketAddr, Option<SocketAddrV4>), StorageFailure> {
         let reply = self.command(b"EPSV", None, io).await?;
-        let port = if reply.code == 229 {
-            parse_epsv(&reply.text).ok_or(StorageFailure::Protocol)?
+        let (port, advertised) = if reply.code == 229 {
+            (
+                parse_epsv(&reply.text).ok_or(StorageFailure::Protocol)?,
+                None,
+            )
         } else if self.peer.is_ipv4() && matches!(reply.code, 500 | 501 | 502 | 504) {
             let reply = self.command(b"PASV", None, io).await?;
             if reply.code != 227 {
                 return Err(path_failure(reply.code));
             }
-            let (_, port) = parse_pasv(&reply.text).ok_or(StorageFailure::Protocol)?;
-            port
+            let (address, port) = parse_pasv(&reply.text).ok_or(StorageFailure::Protocol)?;
+            (port, Some(SocketAddrV4::new(address, port)))
         } else {
             return Err(path_failure(reply.code));
         };
         // Only the authenticated control peer may supply the data connection.
-        Ok(SocketAddr::new(self.peer.ip(), port))
+        Ok((SocketAddr::new(self.peer.ip(), port), advertised))
     }
 
     async fn command(
@@ -436,11 +496,18 @@ impl ControlSession {
     }
 }
 
-async fn dial(endpoint: &FtpsEndpoint, io: &IoContext) -> Result<TcpStream, StorageFailure> {
+async fn dial(
+    endpoint: &FtpsEndpoint,
+    io: &IoContext,
+    permit: &SignInPermit,
+) -> Result<TcpStream, StorageFailure> {
     let host = endpoint.host.clone();
     let port = endpoint.port;
+    let permit = permit.clone();
     let addresses = io
         .run_blocking(move |work| {
+            // DNS can outlive the waiting future. It keeps the original slot.
+            let _permit = permit;
             work.checkpoint()?;
             let addresses = (host.as_str(), port)
                 .to_socket_addrs()
@@ -572,6 +639,15 @@ fn path_failure(code: u16) -> StorageFailure {
         530 | 550 => StorageFailure::PathIndeterminate,
         400..=499 => StorageFailure::EndpointUnavailable,
         _ => StorageFailure::Protocol,
+    }
+}
+
+fn interrupted_listing(error: StorageFailure) -> StorageFailure {
+    match error {
+        StorageFailure::EndpointUnavailable | StorageFailure::Protocol => {
+            StorageFailure::Ftps(FtpsFailure::ListingInterrupted)
+        }
+        error => error,
     }
 }
 

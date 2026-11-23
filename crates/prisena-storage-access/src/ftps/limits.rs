@@ -26,6 +26,7 @@ pub struct Limits {
     pub reply_timeout: Duration,
     /// Maximum wait for the next data-channel bytes.
     pub data_idle_timeout: Duration,
+    pub data_close_timeout: Duration,
     /// Settling a cancelled transfer: ABOR replies plus the NOOP sentinel.
     pub abort_drain_timeout: Duration,
     pub quit_timeout: Duration,
@@ -46,6 +47,7 @@ impl Default for Limits {
             tls_timeout: Duration::from_secs(10),
             reply_timeout: Duration::from_secs(15),
             data_idle_timeout: Duration::from_secs(15),
+            data_close_timeout: Duration::from_secs(2),
             abort_drain_timeout: Duration::from_secs(5),
             quit_timeout: Duration::from_secs(2),
         }

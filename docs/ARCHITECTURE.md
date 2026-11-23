@@ -1207,10 +1207,14 @@ observe a signature-verified leaf certificate while the Vault is locked.
 A pinned operation checks its original Binding and pin before connecting.
 It sends credentials over TLS after `PBSZ 0` and `PROT P` succeed.
 The backend uses `MLST` for metadata and `MLSD` for directory names.
-It recognizes authenticated TLS end and the server's transfer completion,
-and carries the explicit Pure-FTPd truncation indication. Both sockets
-share the operation's wire ceiling. Its bounded cleanup retires the
-connection after the operation.
+It responds to an authenticated TLS end before checking the server's
+transfer completion. Its directory evidence retains the Pure-FTPd
+truncation indication and any PASV-advertised endpoint. The client dials
+the control peer's address. Both sockets share the operation's wire
+ceiling. At a listing limit, the backend drops the data socket and attempts
+bounded ABOR and NOOP before retiring the control socket. An external stop
+retires both sockets locally. Browser-owned protocol cleanup is part of
+the native FTPS integration.
 [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
 [Native Connection and Explorer work](https://github.com/prisena/prisena/issues/1245)
 

@@ -528,3 +528,365 @@ fn bounded(text: String, limit: usize) -> String {
     }
     format!("{}{TRUNCATED}", &text[..end])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_pki::pki;
+    use super::*;
+
+    fn der(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        let length = content.len();
+        if length < 0x80 {
+            out.push(length as u8);
+        } else if length <= 0xff {
+            out.extend_from_slice(&[0x81, length as u8]);
+        } else {
+            out.extend_from_slice(&[0x82, (length >> 8) as u8, length as u8]);
+        }
+        out.extend_from_slice(content);
+        out
+    }
+
+    fn sequence(parts: &[&[u8]]) -> Vec<u8> {
+        der(SEQUENCE, &parts.concat())
+    }
+
+    fn rdn(oid: &[u8], tag: u8, value: &[u8]) -> Vec<u8> {
+        der(
+            SET,
+            &sequence(&[&der(OBJECT_IDENTIFIER, oid), &der(tag, value)]),
+        )
+    }
+
+    /// A syntactically complete certificate around the given fields; the
+    /// signature is not a signature, which this reader never looks at.
+    fn certificate(issuer: &[u8], validity: &[u8], subject: &[u8], extensions: &[u8]) -> Vec<u8> {
+        let algorithm = sequence(&[&der(OBJECT_IDENTIFIER, &[0x2b, 0x65, 0x70])]);
+        let key = sequence(&[&algorithm, &der(0x03, &[0, 1, 2, 3])]);
+        let mut tbs_parts: Vec<&[u8]> = Vec::new();
+        let version = der(VERSION, &der(INTEGER, &[2]));
+        let serial = der(INTEGER, &[7]);
+        tbs_parts.extend([
+            version.as_slice(),
+            &serial,
+            &algorithm,
+            issuer,
+            validity,
+            subject,
+            &key,
+        ]);
+        let wrapped = der(EXTENSIONS, extensions);
+        if !extensions.is_empty() {
+            tbs_parts.push(&wrapped);
+        }
+        let tbs = sequence(&tbs_parts);
+        sequence(&[&tbs, &algorithm, &der(0x03, &[0, 9])])
+    }
+
+    fn validity(not_before: &[u8], not_after: &[u8]) -> Vec<u8> {
+        sequence(&[
+            &der(UTC_TIME, not_before),
+            &der(GENERALIZED_TIME, not_after),
+        ])
+    }
+
+    fn san(names: &[Vec<u8>]) -> Vec<u8> {
+        let names: Vec<&[u8]> = names.iter().map(Vec::as_slice).collect();
+        let extension = sequence(&[
+            &der(OBJECT_IDENTIFIER, SUBJECT_ALTERNATIVE_NAME),
+            &der(OCTET_STRING, &sequence(&names)),
+        ]);
+        sequence(&[&extension])
+    }
+
+    #[test]
+    fn the_runtime_test_pki_leaf_reads_its_subject_issuer_names_and_validity() {
+        let pki = pki();
+        let facts = facts(pki.leaf.as_ref());
+        assert_eq!(facts.subject.as_deref(), Some("CN=localhost"));
+        assert_eq!(facts.issuer.as_deref(), Some("CN=Prisena FTPS test CA"));
+        assert_eq!(
+            facts.alternative_names,
+            ["DNS:localhost", "IP:127.0.0.1", "IP:::1"]
+        );
+        assert_eq!(facts.unshown_alternative_names, 0);
+        assert_eq!(facts.not_before.as_deref(), Some("2020-01-01T00:00:00Z"));
+        assert_eq!(facts.not_after.as_deref(), Some("2049-12-31T23:59:59Z"));
+        let observed = ObservedCertificate::of(pki.leaf.as_ref());
+        assert_eq!(
+            observed.sha256,
+            super::super::tls::sha256(pki.leaf.as_ref())
+        );
+        // The CA itself has no alternative names.
+        let ca = super::facts(pki.ca.as_ref());
+        assert_eq!(ca.subject, ca.issuer);
+        assert!(ca.alternative_names.is_empty());
+    }
+
+    #[test]
+    fn names_render_known_and_unknown_attributes_and_escape_layout_characters() {
+        let subject = sequence(&[
+            &rdn(&[0x55, 0x04, 0x06], 0x13, b"US"),
+            &rdn(
+                &[0x55, 0x04, 0x0a],
+                0x0c,
+                "Ex\u{2028}ample\u{202E}".as_bytes(),
+            ),
+            &rdn(&[0x2a, 0x03, 0x04], 0x0c, b"x"),
+            &rdn(
+                &[0x55, 0x04, 0x03],
+                0x1e,
+                &[0x00, 0x66, 0x00, 0x74, 0x00, 0x70],
+            ),
+            &rdn(&[0x55, 0x04, 0x0b], 0x05, &[1, 2]),
+        ]);
+        let issuer = sequence(&[&rdn(&[0x55, 0x04, 0x03], 0x14, &[0x43, 0xe9])]);
+        let read = facts(&certificate(
+            &issuer,
+            &validity(b"491231235959Z", b"20500101000000Z"),
+            &subject,
+            &[],
+        ));
+        assert_eq!(
+            read.subject.as_deref(),
+            Some("C=US, O=Ex\\u{2028}ample\\u{202E}, 1.2.3.4=x, CN=ftp, OU=#0102")
+        );
+        assert_eq!(read.issuer.as_deref(), Some("CN=C\\u{00E9}"));
+        assert_eq!(read.not_before.as_deref(), Some("2049-12-31T23:59:59Z"));
+        assert_eq!(read.not_after.as_deref(), Some("2050-01-01T00:00:00Z"));
+        assert!(read.alternative_names.is_empty());
+    }
+
+    #[test]
+    fn server_text_keeps_printable_ascii_and_single_interior_spaces_only() {
+        let value = |text: &str| escape(text, Text::AttributeValue);
+        let plain = |text: &str| escape(text, Text::Plain);
+        assert_eq!(value("ftp.example.com"), "ftp.example.com");
+        assert_eq!(value("Example Bank"), "Example Bank");
+        // Leading, trailing and repeated spaces are escaped, never laid out.
+        assert_eq!(value(" a"), "\\u{0020}a");
+        assert_eq!(value("a "), "a\\u{0020}");
+        assert_eq!(value("a  b"), "a\\u{0020}\\u{0020}b");
+        assert_eq!(value(" "), "\\u{0020}");
+        // Other spaces, controls, format, combining and non-ASCII characters.
+        assert_eq!(value("a\u{00A0}b"), "a\\u{00A0}b");
+        assert_eq!(value("a\tb\nc"), "a\\u{0009}b\\u{000A}c");
+        assert_eq!(value("a\u{202E}b"), "a\\u{202E}b");
+        assert_eq!(value("e\u{0301}"), "e\\u{0301}");
+        assert_eq!(value("\u{1F600}"), "\\u{1F600}");
+        // A space between an escape and a letter stays single and interior.
+        assert_eq!(value("a \u{00A0} b"), "a \\u{00A0} b");
+        // A literal backslash can never pass for an escape.
+        assert_eq!(value("x\\u{41}"), "x\\\\u{41}");
+        assert_eq!(plain("x\\u{41}"), "x\\\\u{41}");
+        // RFC 4514 specials and a leading '#', in attribute values only.
+        assert_eq!(value("a,b+c\"d<e>f;g"), r#"a\,b\+c\"d\<e\>f\;g"#);
+        assert_eq!(value("#tag"), "\\#tag");
+        assert_eq!(value("a#b"), "a#b");
+        assert_eq!(plain("a,b#c"), "a,b#c");
+        for text in [
+            "a  b",
+            " lead",
+            "trail ",
+            "x\u{00A0}\u{2028}\u{FEFF}y",
+            "#, \\ +;",
+            "\u{115F}\u{3164}\u{2800}\u{E0100}",
+            "plain",
+        ] {
+            assert!(is_safe_certificate_text(&value(text)), "{text:?}");
+            assert!(is_safe_certificate_text(&plain(text)), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_escaped_form_is_safe_certificate_text() {
+        for unsafe_text in [
+            "",
+            " a",
+            "a ",
+            "a  b",
+            "a\u{00A0}b",
+            "a\tb",
+            "é",
+            "a\\",
+            "a\\x",
+            "a\\u{}",
+            "a\\u{1234567}",
+            "a\\u{12G4}",
+            "a\\u{1234",
+        ] {
+            assert!(!is_safe_certificate_text(unsafe_text), "{unsafe_text:?}");
+        }
+        for safe in ["CN=a\\, O=b", "a\\u{0020}b", "#0102", "x\\\\y", TRUNCATED] {
+            assert!(is_safe_certificate_text(safe), "{safe:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_never_ends_inside_an_escape_and_is_always_marked() {
+        let escaped = escape(&"\u{00E9}".repeat(100), Text::Plain);
+        for limit in 0..40 {
+            let shown = bounded(escaped.clone(), limit);
+            assert!(shown.ends_with(TRUNCATED), "{limit}: {shown:?}");
+            let kept = &shown[..shown.len() - TRUNCATED.len()];
+            assert!(kept.len() <= limit);
+            assert_eq!(kept.len() % "\\u{00E9}".len(), 0, "{limit}: {kept:?}");
+            assert!(kept.is_empty() || is_safe_certificate_text(kept));
+        }
+        let short = escape("ok", Text::Plain);
+        assert_eq!(bounded(short.clone(), 10), short);
+    }
+
+    #[test]
+    fn alternative_names_are_capped_counted_and_never_silently_dropped() {
+        let mut names: Vec<Vec<u8>> = (0..20)
+            .map(|index| der(0x82, format!("host{index}.example.test").as_bytes()))
+            .collect();
+        names.insert(0, der(0xa4, &[0x30, 0x00]));
+        names.insert(1, der(0x87, &[192, 0, 2, 1]));
+        names.insert(2, der(0x87, &[1, 2, 3]));
+        names.insert(3, der(0x82, "bad\u{e9}".as_bytes()));
+        names.insert(4, der(0x82, b"line\nbreak.test"));
+        let empty = sequence(&[]);
+        let read = facts(&certificate(
+            &empty,
+            &validity(b"260101000000Z", b"20270101000000Z"),
+            &empty,
+            &san(&names),
+        ));
+        assert_eq!(read.subject, None, "an empty name is absent, not empty");
+        assert_eq!(read.alternative_names.len(), MAX_ALTERNATIVE_NAMES);
+        assert_eq!(read.alternative_names[0], "IP:192.0.2.1");
+        assert_eq!(read.alternative_names[1], "DNS:line\\u{000A}break.test");
+        // Directory name, 3-byte address, non-ASCII DNS name, and 20 + 2 - 16.
+        assert_eq!(read.unshown_alternative_names, 3 + 6);
+    }
+
+    #[test]
+    fn malformed_oversized_or_unusual_input_yields_absent_facts_without_panicking() {
+        assert_eq!(facts(&[]), CertificateFacts::default());
+        assert_eq!(
+            facts(&[0x30, 0x84, 0xff, 0xff, 0xff, 0xff]),
+            CertificateFacts::default()
+        );
+        assert_eq!(
+            facts(&[0x30, 0x80, 0x00, 0x00]),
+            CertificateFacts::default()
+        );
+        assert_eq!(facts(&[0x3f, 0x01, 0x00]), CertificateFacts::default());
+        assert_eq!(
+            facts(&[0x30; MAX_CERTIFICATE_DER_BYTES + 1]),
+            CertificateFacts::default()
+        );
+        let leaf = pki().leaf;
+        let original = leaf.as_ref().to_vec();
+        for cut in 0..original.len() {
+            let _ = facts(&original[..cut]);
+        }
+        for (index, byte) in original.iter().enumerate() {
+            let mut flipped = original.clone();
+            flipped[index] = !byte;
+            let _ = facts(&flipped);
+        }
+        // Times with offsets, fractions or impossible fields are absent.
+        for bad in [
+            &b"2601010000Z"[..],
+            b"261301000000Z",
+            b"260101000000+0100",
+            b"260132000000Z",
+        ] {
+            assert_eq!(utc_time(bad), None, "{bad:?}");
+        }
+        assert_eq!(generalized_time(b"20260101000000.5Z"), None);
+        assert_eq!(
+            utc_time(b"500101000000Z").as_deref(),
+            Some("1950-01-01T00:00:00Z")
+        );
+        // A huge name is cut and marked, at a character boundary.
+        let long = "é".repeat(MAX_NAME_TEXT_BYTES);
+        let subject = sequence(&[&rdn(&[0x55, 0x04, 0x03], 0x0c, long.as_bytes())]);
+        let read = facts(&certificate(
+            &subject,
+            &validity(b"260101000000Z", b"20270101000000Z"),
+            &subject,
+            &[],
+        ));
+        let shown = read.subject.unwrap();
+        assert!(shown.ends_with(TRUNCATED));
+        assert!(shown.len() <= MAX_NAME_TEXT_BYTES + TRUNCATED.len());
+        assert_eq!(dotted(&[0x2a, 0x86, 0x48]).as_deref(), Some("1.2.840"));
+        assert_eq!(dotted(&[0x2a, 0x86]), None, "an unfinished arc");
+        assert_eq!(dotted(&[0x2a, 0x80]), None, "an unfinished zero arc");
+    }
+
+    /// WP11b review P2-2 (was `review_an_attribute_value_cannot_pass_for_more_relative_distinguished_names`):
+    /// attribute values are escaped as RFC 4514 requires (`,` `+` `"` `\`
+    /// `<` `>` `;`, a leading `#`), so one CN value can never render like a
+    /// name with more relative distinguished names.
+    #[test]
+    fn an_attribute_value_cannot_pass_for_more_relative_distinguished_names() {
+        let validity = validity(b"260101000000Z", b"20270101000000Z");
+        let one = sequence(&[&rdn(
+            &[0x55, 0x04, 0x03],
+            0x0c,
+            b"ftp.example.com, O=Example Bank, C=US",
+        )]);
+        let three = sequence(&[
+            &rdn(&[0x55, 0x04, 0x03], 0x0c, b"ftp.example.com"),
+            &rdn(&[0x55, 0x04, 0x0a], 0x0c, b"Example Bank"),
+            &rdn(&[0x55, 0x04, 0x06], 0x13, b"US"),
+        ]);
+        let one = facts(&certificate(&one, &validity, &one, &[])).subject;
+        let three = facts(&certificate(&three, &validity, &three, &[])).subject;
+        assert_ne!(
+            one, three,
+            "a single CN value is indistinguishable from a three-RDN subject"
+        );
+        assert_eq!(
+            one.as_deref(),
+            Some("CN=ftp.example.com\\, O=Example Bank\\, C=US")
+        );
+        assert_eq!(
+            three.as_deref(),
+            Some("CN=ftp.example.com, O=Example Bank, C=US")
+        );
+    }
+
+    /// WP11b review P2-3 (was `review_invisible_and_combining_characters_are_escaped_for_native_display`):
+    /// server-chosen certificate text keeps only printable ASCII, so
+    /// invisible, blank and combining characters of every category reach
+    /// the observation, the trust record and the native sheet escaped.
+    #[test]
+    fn invisible_and_combining_characters_are_escaped_for_native_display() {
+        let validity = validity(b"260101000000Z", b"20270101000000Z");
+        let mut unescaped = Vec::new();
+        for (label, character) in [
+            (
+                "U+034F COMBINING GRAPHEME JOINER (Mn, zero width)",
+                '\u{034F}',
+            ),
+            ("U+FE0F VARIATION SELECTOR-16 (Mn, zero width)", '\u{FE0F}'),
+            (
+                "U+E0100 VARIATION SELECTOR-17 (Mn, zero width)",
+                '\u{E0100}',
+            ),
+            ("U+0336 COMBINING LONG STROKE OVERLAY (Mn)", '\u{0336}'),
+            ("U+115F HANGUL CHOSEONG FILLER (Lo, blank)", '\u{115F}'),
+            ("U+3164 HANGUL FILLER (Lo, blank)", '\u{3164}'),
+            ("U+2800 BRAILLE PATTERN BLANK (So, blank)", '\u{2800}'),
+        ] {
+            let value = format!("ftp.example.com{character}");
+            let subject = sequence(&[&rdn(&[0x55, 0x04, 0x03], 0x0c, value.as_bytes())]);
+            let read = facts(&certificate(&subject, &validity, &subject, &[]));
+            let shown = read.subject.unwrap_or_default();
+            if shown.contains(character) {
+                unescaped.push(label);
+            }
+        }
+        assert!(
+            unescaped.is_empty(),
+            "invisible or combining characters reach the native sheet unescaped: {unescaped:?}"
+        );
+    }
+}

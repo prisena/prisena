@@ -10,8 +10,11 @@ mod socket;
 mod tls;
 
 #[cfg(test)]
+mod test_pki;
+#[cfg(test)]
 mod tests;
 
+use std::net::SocketAddrV4;
 use std::os::unix::ffi::OsStrExt;
 use std::sync::Arc;
 
@@ -26,6 +29,14 @@ use crate::{
 
 pub use certificate::{CertificateFacts, ObservedCertificate, is_safe_certificate_text};
 pub use tls::CertificateDecision;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectoryFacts {
+    /// The server disclosed a truncated traversal in a completion reply.
+    pub reported_truncation: bool,
+    /// The PASV reply's endpoint. The client dials the control peer's address.
+    pub advertised_pasv_endpoint: Option<SocketAddrV4>,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FtpsMode {

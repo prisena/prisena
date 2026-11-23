@@ -297,6 +297,17 @@ async fn stock_ftps_checks_its_certificate_before_borrowing_and_lists_only_mlsd(
     assert_eq!(lock(&changed.observed)[0].1, CertificateDecision::Changed);
     access.finish_operation(operation.operation);
 
+    if supports_mlsd {
+        let probe = source("stock-ftps-path-refused", 1, Some(pin), password);
+        let operation = scope(&access, &endpoint, probe);
+        let refusal = access
+            .list(list(operation, "locked", 64))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.reason, StorageFailure::PathIndeterminate);
+        access.finish_operation(operation.operation);
+    }
+
     match std::env::var("PRISENA_FTPS_TEST_SERVER").unwrap().as_str() {
         "pure-ftpd" => {
             let operation = scope(
@@ -305,7 +316,7 @@ async fn stock_ftps_checks_its_certificate_before_borrowing_and_lists_only_mlsd(
                 source("stock-ftps-truncation", 1, Some(pin), password),
             );
             let listing = access.list(list(operation, "n100k", 5000)).await.unwrap();
-            assert!(listing.value.reported_truncation);
+            assert!(listing.value.ftps.unwrap().reported_truncation);
             assert_eq!(listing.value.partial_limit, None);
             assert_eq!(listing.value.inspected_entries, 2000);
             assert_eq!(
