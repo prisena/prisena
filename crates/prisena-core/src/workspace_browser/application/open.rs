@@ -166,6 +166,8 @@ impl ApplicationBrowser {
             Engine::S3(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
             #[cfg(feature = "sftp")]
             Engine::Sftp(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
+            #[cfg(feature = "ftps")]
+            Engine::Ftps(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
         };
         let policy = self.runtime.scheduler.policy();
         let preparation = self

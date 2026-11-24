@@ -209,9 +209,10 @@ Save credentials in the native Vault and use Check Path to see the presented
 host key. Verify its fingerprint before browsing in Explorer.
 [SFTP browsing](docs/STORAGE_BROWSER.md#sftp-on-the-remote-development-selection)
 
-The remote development selection also supports FTPS Connections and mounted
-path checks with native password entry and certificate confirmation.
-[FTPS Connections and Path Checks](docs/STORAGE_BROWSER.md#ftps-connections-and-path-checks)
+The remote development selection supports explicit and implicit FTPS
+Connections, mounted path checks and read-only Explorer browsing. Confirm
+the server certificate and activate a saved path to browse its directories.
+[FTPS Connections and browsing](docs/STORAGE_BROWSER.md#ftps-connections-and-path-checks)
 
 ## Current limitations
 

@@ -1110,7 +1110,7 @@ export type FtpsCredentialSaveResponse = ({
  * via the `definition` "FtpsModeV1".
  */
 export type FtpsModeV1 = ("explicit" | "implicit");
-export type FtpsPathCheckStatus = ("directory" | "knownTruncated" | "firstBatchOnly" | "file" | "symlink" | "notDirectory" | "indeterminate" | "interrupted" | "machineListingUnavailable" | "tlsRefused" | "dataProtectionRefused" | "dataCertificateMismatch" | "certificateKeyNotProven" | "certificateUnusable" | "certificateAwaitingReview" | "certificateObservationCapacity" | "trustChanged" | "credentialUnavailable" | "vaultLocked" | "unlockCanceled" | "permissionDenied" | "unauthorized" | "deadline" | "endpointUnavailable" | "throttled" | "protocolLimit" | "connectionChanged" | "unavailable");
+export type FtpsPathCheckStatus = ("directory" | "knownTruncated" | "firstBatchOnly" | "file" | "symlink" | "notDirectory" | "indeterminate" | "interrupted" | "machineListingUnavailable" | "tlsRefused" | "dataProtectionRefused" | "dataCertificateMismatch" | "certificateKeyNotProven" | "certificateUnusable" | "certificateAwaitingReview" | "certificateObservationCapacity" | "trustChanged" | "credentialUnavailable" | "vaultLocked" | "unlockCanceled" | "permissionDenied" | "unauthorized" | "deadline" | "endpointUnavailable" | "throttled" | "capacity" | "protocolLimit" | "connectionChanged" | "unavailable");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 export type HadoopProtection = ("authentication" | "integrity" | "privacy");
 export type HdfsAuthenticationMethod = ("simple" | "kerberos");

@@ -241,6 +241,16 @@ export async function openSftpMountedRoot(mountId: string, expectedDocumentRevis
   return root;
 }
 
+export async function openFtpsMountedRoot(mountId: string, expectedDocumentRevision: number): Promise<WorkspaceRootSummary> {
+  const request = { mountId, expectedDocumentRevision } satisfies FtpsMountedRootRequest;
+  const root = decodeWorkspaceRoot(await invoke<unknown>("open_ftps_mounted_root", { request }));
+  if (root.kind !== "remoteDirectory" || root.remote?.mountId !== mountId
+    || root.remote.transport !== "ftpsPinnedCertificate") {
+    throw new WireValidationError("Workspace Root", "does not echo the FTPS mounted path");
+  }
+  return root;
+}
+
 export async function checkSftpRoot(
   request: SftpMountedRootRequest, connectionRevision: string, path: string,
 ): Promise<SftpPathCheck> {

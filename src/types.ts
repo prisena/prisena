@@ -14,6 +14,7 @@ import type {
   TargetKind,
 } from "./formats/frontend/manifests.generated";
 import type {
+  ConnectionAccess,
   FormatJobWorkerTiming,
   PluginPerformanceOperation,
   PluginPerformanceOutcome,
@@ -1269,7 +1270,7 @@ export interface InspectorWorkspaceActions {
    */
   openGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
-  openMountedWorkspaceRoot?(mountId: string, expectedDocumentRevision: number, protocol?: "hdfs" | "s3" | "sftp"): Promise<boolean>;
+  openMountedWorkspaceRoot?(mountId: string, expectedDocumentRevision: number, protocol?: ConnectionAccess["protocol"]): Promise<boolean>;
   activateBrowserSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): Promise<void>;
   removeWorkspaceRoot(rootId: string): Promise<boolean>;
   cancelOpenAttempt(openRequestId: string): Promise<void>;

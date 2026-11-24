@@ -55,6 +55,7 @@
         "deadline",
         "endpointUnavailable",
         "throttled",
+        "capacity",
         "protocolLimit",
         "connectionChanged",
         "unavailable"

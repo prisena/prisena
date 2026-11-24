@@ -5,14 +5,14 @@ mod admission;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::ffi::OsStr;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use prisena_storage_access::{
-    EntryKind, EntryObservation, LIST_DIRECTORY_ENVELOPE, LimitAxis, ListRequest, RemoteLocator,
-    RequestScope, StorageAccess, StorageFailure,
+    EntryObservation, LIST_DIRECTORY_ENVELOPE, LimitAxis, ListRequest, RemoteLocator, RequestScope,
+    StorageAccess, StorageFailure,
 };
 
 use crate::workspace_browser::{
@@ -24,7 +24,7 @@ use crate::workspace_browser::{
 };
 use crate::workspace_root::SftpWorkspaceMount;
 
-use super::storage::{OutputMonitor, PaidBatch, StorageStop, browser_failure};
+use super::storage::{OutputMonitor, PaidBatch, StorageStop, browser_failure, project_path_entry};
 use admission::{BrowseAdmission, DirectoryPage};
 
 const LOCATORS: LocatorLimits = LocatorLimits {
@@ -449,7 +449,7 @@ impl SftpOperation {
             )?;
             let mut entries = Vec::with_capacity(count);
             for item in listing.entries.by_ref().take(count) {
-                if let Some(entry) = project(item) {
+                if let Some(entry) = project_path_entry(item) {
                     entries.push(entry);
                 } else {
                     omissions.unrepresentable += 1;
@@ -573,34 +573,4 @@ pub(crate) fn sftp_failure(error: StorageFailure) -> BrowserFailure {
     } else {
         browser_failure(error)
     }
-}
-
-fn project(entry: EntryObservation) -> Option<NativeEntry> {
-    let name = RawName::new(entry.name.into_vec(), LOCATORS.raw_name_bytes).ok()?;
-    let kind = match entry.kind {
-        EntryKind::File => BrowserEntryKind::File,
-        EntryKind::Directory => BrowserEntryKind::Directory,
-        EntryKind::Symlink => BrowserEntryKind::Symlink,
-        EntryKind::Other => BrowserEntryKind::Unknown,
-    };
-    Some(NativeEntry {
-        key: RawKey {
-            name,
-            comparator: BrowserComparator::NoGlobalOrder,
-            facet: BrowserFacet::Name,
-        },
-        kind,
-        identity: None,
-        size: entry.attributes.and_then(|attrs| attrs.length),
-        modified: entry
-            .attributes
-            .and_then(|attrs| attrs.modified_seconds)
-            .and_then(|value| i64::try_from(value).ok())
-            .map(|unix_seconds| BrowserModifiedTime {
-                unix_seconds,
-                nanoseconds: 0,
-                precision: BrowserTimePrecision::Seconds,
-            }),
-        etag: None,
-    })
 }

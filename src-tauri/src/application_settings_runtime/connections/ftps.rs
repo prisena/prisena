@@ -9,7 +9,7 @@ use prisena_core::connection_registry::{
 };
 use prisena_core::workspace_root::{
     FtpsFailure, FtpsMountedRootRequest, FtpsPathCheck, FtpsPathCheckStatus, FtpsWorkspaceMount,
-    StorageFailure,
+    StorageFailure, WorkspaceRootSummary,
 };
 use tauri::{Manager, Runtime, State, WebviewWindow};
 
@@ -54,6 +54,65 @@ pub(crate) async fn check_ftps_connection<R: Runtime>(
             owner.is_live()
         })
         .await
+}
+
+#[tauri::command]
+pub(crate) async fn open_ftps_mounted_root<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, ApplicationSettingsState>,
+    host: State<'_, crate::SelectedHostState>,
+    authority: State<'_, FtpsAuthority>,
+    vault: State<'_, CredentialVaultState>,
+    request: FtpsMountedRootRequest,
+) -> Result<WorkspaceRootSummary, String> {
+    let owner = ConnectionWindow::new(window, host.inner())?;
+    let settings_owner = state.startup.clone();
+    let host = host.inner().clone();
+    let authority = authority.inner().clone();
+    let vault = vault.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let (original, can_unlock) = {
+            let mut startup = settings_owner.lock().await;
+            let settings = ready_settings(&mut startup)?;
+            let mount = selected_mount(settings, &host, &authority, &request)?;
+            let can_unlock = mount.connection.pin.is_some()
+                && authority
+                    .observations
+                    .authorize(settings.snapshot(), &mount.connection.key)
+                    .is_ok_and(|binding| binding.pin == mount.connection.pin);
+            (mount, can_unlock)
+        };
+        if !owner.is_live() {
+            return Err("connectionOwnerUnavailable".to_owned());
+        }
+        let newly_unlocked = if can_unlock {
+            let _presentation = vault.reserve_presentation()?;
+            match vault.unlock_for_credential(owner.window()).await? {
+                CredentialVaultReadiness::Canceled => return Err("vaultCanceled".to_owned()),
+                CredentialVaultReadiness::AlreadyUnlocked => false,
+                CredentialVaultReadiness::NewlyUnlocked => true,
+            }
+        } else {
+            false
+        };
+        let result = {
+            let mut startup = settings_owner.lock().await;
+            (|| {
+                let current =
+                    selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
+                if !owner.is_live() || !current.same_source(&original) {
+                    return Err("connectionOwnerUnavailable".to_owned());
+                }
+                host.bind_ftps_workspace(owner.window(), current)
+            })()
+        };
+        if newly_unlocked {
+            retry_after_unlock(owner.window(), vault);
+        }
+        result
+    })
+    .await
+    .map_err(|_| "connectionOwnerUnavailable".to_owned())?
 }
 
 #[tauri::command]
@@ -143,12 +202,7 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
         }
         .await;
         if retry_cleanup {
-            let app = owner.window().app_handle().clone();
-            tauri::async_runtime::spawn(async move {
-                if let Ok(Some(revision)) = vault.retry_binding_cleanup(&app).await {
-                    publish(&app, revision).await;
-                }
-            });
+            retry_after_unlock(owner.window(), vault);
         }
         result
     })
@@ -351,6 +405,7 @@ pub(crate) async fn dismiss_ftps_certificate<R: Runtime>(
     {
         return Err("ftpsCertificateObservationChanged".to_owned());
     }
+    host.refresh_ftps_roots(&request.connection_id);
     Ok(FtpsCertificateActionResponse::Applied {
         connection_id: request.connection_id,
         document_revision: request.expected_document_revision,
@@ -362,4 +417,13 @@ async fn publish<R: Runtime>(app: &tauri::AppHandle<R>, revision: u64) {
     let host = app.state::<crate::SelectedHostState>();
     let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
     publish_registry_change(app, &state, &host, &formats, revision).await;
+}
+
+fn retry_after_unlock<R: Runtime>(window: &WebviewWindow<R>, vault: CredentialVaultState) {
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        if let Ok(Some(revision)) = vault.retry_binding_cleanup(&app).await {
+            publish(&app, revision).await;
+        }
+    });
 }

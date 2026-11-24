@@ -498,16 +498,26 @@ def storage_access_matrix():
                  "--", "--ignored", "--exact", "--nocapture"],
                 cwd=REPOSITORY, env=env, capture=True, check=False, timeout=600,
             )
+            browse = run(
+                ["cargo", "test", "-p", "prisena-core", "--locked", "--features", "ftps",
+                 "workspace_root::ftps::tests::explorer::saved_mount_browses_after_original_certificate_confirmation",
+                 "--", "--ignored", "--exact", "--nocapture"],
+                cwd=REPOSITORY, env=env, capture=True, check=False, timeout=600,
+            )
             storage_ok = result.returncode == 0 and "test result: ok. 1 passed;" in result.stdout
             core_ok = check.returncode == 0 and "test result: ok. 1 passed;" in check.stdout
-            passed = storage_ok and core_ok
+            browse_ok = browse.returncode == 0 and "test result: ok. 1 passed;" in browse.stdout
+            passed = storage_ok and core_ok and browse_ok
             cases.append({"server": server["name"], "mode": mode, "port": server[mode],
-                          "storage_passed": storage_ok, "path_check_passed": core_ok, "passed": passed})
+                          "storage_passed": storage_ok, "path_check_passed": core_ok,
+                          "explorer_passed": browse_ok, "passed": passed})
             log(f"  {server['name']} {mode}: {'passed' if passed else 'failed'}")
             if not storage_ok:
                 print(result.stdout[-2000:], result.stderr[-2000:], file=sys.stderr)
             if not core_ok:
                 print(check.stdout[-2000:], check.stderr[-2000:], file=sys.stderr)
+            if not browse_ok:
+                print(browse.stdout[-2000:], browse.stderr[-2000:], file=sys.stderr)
     source = REPOSITORY / "crates" / "prisena-storage-access"
     core = REPOSITORY / "crates" / "prisena-core"
     paths = sorted((source / "src").rglob("*.rs")) + sorted((core / "src").rglob("*.rs"))

@@ -73,9 +73,9 @@ through the same Host Range Channel.
 [Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
 
 The remote development selection manages explicit and implicit FTPS
-Connections, local passwords and leaf-certificate pins. Check Path reports
-the results of a bounded directory probe through the Host.
-[FTPS Connections and Path Checks](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
+Connections, local passwords and leaf-certificate pins. Check Path probes
+the saved directory and Explorer browses it through the Host.
+[FTPS Connections and browsing](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
 
 ## Inspection and query evidence
 
@@ -319,7 +319,7 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- FTPS browsing and SFTP/FTPS captured copies through the Storage Access Layer.
+- SFTP/FTPS captured copies through the Storage Access Layer.
   [Remote storage stages](research/remote-storage-restart-plan-20261119.md#7-分阶段计划)
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,
