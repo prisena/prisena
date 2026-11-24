@@ -1215,7 +1215,7 @@ The backend uses `MLST` for metadata and `MLSD` for directory names.
 It responds to an authenticated TLS end before checking the server's
 transfer completion. Its directory evidence retains the Pure-FTPd
 truncation indication and any PASV-advertised endpoint. The client dials
-the control peer's address. Both sockets share the operation's 64 MiB wire
+the control peer's address. Both directory sockets share a 64 MiB wire
 ceiling. The Explorer Driver takes one ticket for authentication and one
 for MLSD. Each output window admits up to 128 entries and 8 MiB of
 plaintext data under that stream. At most two FTPS operations hold

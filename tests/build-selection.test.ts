@@ -168,6 +168,27 @@ describe("build selection and the Query test controls", () => {
     `], { stdout: "pipe", stderr: "pipe" });
     expect(check.exitCode, check.stderr.toString()).toBe(0);
   });
+
+  test("an FTPS Root admits captured copies under the remote selection", () => {
+    const check = Bun.spawnSync([process.execPath, "-e", `
+      import assert from "node:assert/strict";
+      globalThis.__PRISENA_REMOTE_SOURCES__ = true;
+      const { decodeWorkspaceRoot } = await import("./src/api/decode.ts");
+      const fileOpen = { kind: "copy", limitBytes: 512 * 1024 * 1024 };
+      const root = {
+        kind: "remoteDirectory", rootId: "root-ftps", displayName: "FTPS fixture", displayPath: "ftps://fixture.test:21/out",
+        remote: {
+          mountId: "mount-fixture", connectionId: "connection-fixture", connectionName: "Fixture",
+          connectionRevision: "revision-fixture", transport: "ftpsPinnedCertificate", fileOpen,
+        },
+      };
+      assert.deepEqual(decodeWorkspaceRoot(root).remote.fileOpen, fileOpen);
+      assert.throws(() => decodeWorkspaceRoot({
+        ...root, remote: { ...root.remote, fileOpen: { kind: "direct" } },
+      }), /unavailable source/);
+    `], { stdout: "pipe", stderr: "pipe" });
+    expect(check.exitCode, check.stderr.toString()).toBe(0);
+  });
 });
 
 test("frontend audit covers every file selection and capability-derived solo profiles", async () => {

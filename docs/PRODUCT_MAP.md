@@ -3,7 +3,7 @@
 Prisena is a macOS data engineering application under development. Its current
 default product is local Parquet inspection, read-only SQL and Parquet
 test-data generation. The opt-in remote development selection uses the Host
-Storage Access Layer for stock SIMPLE and Kerberos HDFS, S3 and SFTP browsing.
+Storage Access Layer for stock SIMPLE and Kerberos HDFS, S3, SFTP and FTPS.
 [Architecture](ARCHITECTURE.md) ·
 [Remote storage restart plan](research/remote-storage-restart-plan-20261119.md)
 
@@ -58,7 +58,7 @@ Session for the authorized source. Selecting another local directory opens a
 Window or focuses that directory's owner. A Workspace Root scopes discovery.
 Closing or refreshing it leaves the resulting Tabs and their Sessions intact.
 
-The bounded Storage Browser owns local discovery and opt-in HDFS, S3 and SFTP
+The bounded Storage Browser owns local discovery and opt-in HDFS, S3, SFTP and FTPS
 browsing through saved Mounts. Opening a saved Mount in the current Window
 replaces its Explorer Root.
 For an opened HDFS file, the Host Storage Access Layer freezes its file
