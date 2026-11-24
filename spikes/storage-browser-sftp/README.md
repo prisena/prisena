@@ -23,8 +23,9 @@ checks first-contact and changed-key refusal, password and Ed25519
 authentication, raw names and `LSTAT`, partial directory output, Vault Lock
 and the four-attempt limit across Connection Revisions. The same mode builds
 `prisena-core` with SFTP and exercises Settings, native trust authority and
-Explorer projection on the fixture. The runner records both source digests,
-endpoint bindings and cleanup outcome.
+Explorer projection on the fixture. It also checks bounded captured copies
+from the same server. The runner records source digests, endpoint bindings
+and fixture cleanup.
 [SFTP restart](https://github.com/prisena/prisena/issues/1244)
 
 The 2026-11-23 run used `35d6fb495f0f05d2ce4570d45a703d9ae89d730f` with
@@ -54,6 +55,43 @@ the highlighted default in the trust sheet. The Format Worker Build ID was
 `d2c46c80665442d166cc10921b17727092edca4586b341f4b31a4ee282a6531c` and
 `c257aad3507f48f3d8f4091c68ea5760cd5caa30823f2b3a1feba7a47eb77d16`.
 [PR #1251](https://github.com/prisena/prisena/pull/1251)
+
+### Captured copy verification on 2026-11-24
+
+The three Host fixture tests passed at `94412535ebbd272630975f564706d34277e9c6ab`
+on macOS 27.0.1 with OpenSSH 10.3p1 and OpenSSL 3.5.9. The image digest was
+`sha256:1328e2cd9d238b1cf12841e26297eb9d8c7c3e6f81cdf840ad7b03eb36824d86`.
+The Explorer published a Parquet candidate for the raw non-UTF-8 filename.
+The copy test compared exact bytes and SHA-256 against the Parquet fixture
+and a pipelined 1,631,500-byte file. It refused an oversized sparse file before
+reading the body, detected a modification-time change, and checked Vault Lock,
+cancellation, revocation and quota release. The harness confirmed zero retained
+containers after cleanup.
+
+The paired `loopback-development.json` bundle at
+`c9100b705365ddc9420c1c0d001859ac4927de11` ran on the same Mac. Its Format
+Worker Build ID was `2f8f2c329e303e15`. The Host and bundled Worker SHA-256
+digests were `adb9f3b8a9c35b83b9ebed5227222a7744cdf417367280a9531388e0a6d38b64`
+and `c6a28be28d99477a88c3bc59c995133db00eb7055afc61b6bcb87d8df7bb90e7`.
+Computer Use confirmed first-contact host-key refusal and verified the
+fingerprint before trusting the disposable fixture. Open Copy published a
+346,300-byte copy with Revision
+`sha256:78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+An invalid Parquet copy failed while the Worker stayed ready. Copy Again then
+opened a second Session with the same content Revision. Canceling the native
+Vault unlock left those two Sessions intact. After closing the original Root,
+Copy Again refused to start a third copy. Both Sessions stayed open.
+
+With the Vault locked and the OpenSSH container gone, Preview fetched rows
+50–99 of 6,000. Page #1 showed 128 values and its 140 bytes opened in the hex
+view. `SELECT COUNT(*) AS trips, SUM(trip_distance) AS miles FROM data`
+returned 6,000 and 271,740. The Worker launch regression admits descriptor
+copies and Host Range Channels and continues to reject direct remote access.
+[PR #1255](https://github.com/prisena/prisena/pull/1255)
+
+The trust-sheet probe at `d0a159043caf97bbbc3b7019da5a4911a925fb8d` found
+that Escape canceled the sheet. Return left it open without trusting the key.
+[Combined native verification](https://github.com/prisena/prisena/issues/1248)
 
 The prototype's findings are in
 [storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md);

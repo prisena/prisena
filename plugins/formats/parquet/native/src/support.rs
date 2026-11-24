@@ -246,6 +246,7 @@ pub(crate) fn resolve_open_budget(
 /// Structural scope and display-only source evidence remain separate.
 pub(crate) struct PreviewLabels<'a> {
     pub scope: &'a [Breadcrumb],
+    pub copy: Option<&'a prisena_format_worker_runtime::CapturedCopyProvenance>,
 }
 
 /// Frame one read Preview window as a document `rows` window
@@ -268,6 +269,12 @@ pub(crate) fn encode_preview_rows(
     payload_limit_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
     let mut notes = Vec::new();
+    if let Some(copy) = labels.copy {
+        notes.push(format!(
+            "Rows from captured copy {}.",
+            copy.content_revision()
+        ));
+    }
     match preview {
         ParquetDataPreview::Unavailable {
             code,

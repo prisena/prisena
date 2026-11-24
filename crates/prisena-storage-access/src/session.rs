@@ -28,8 +28,8 @@ struct Registry {
     sessions: HashMap<StorageSessionHandle, Arc<Session>>,
     operations: HashMap<OperationId, Arc<Operation>>,
     sign_in_gates: HashMap<StorageSessionKey, Weak<Semaphore>>,
-    #[cfg(feature = "ftps")]
-    ftps_operations: HashMap<(String, String), Weak<Semaphore>>,
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    file_transfer_operations: HashMap<(String, String), Weak<Semaphore>>,
     #[cfg(feature = "hdfs-kerberos")]
     hdfs_authentication: HashMap<String, HashMap<String, AuthenticationDecision>>,
 }
@@ -113,12 +113,11 @@ impl Sessions {
             vault_admission: admission.vault_admission,
         };
         let sign_in = entries.sign_in_gate(&key);
-        #[cfg(feature = "ftps")]
-        let ftps_operations = matches!(
-            admission.vault_admission,
-            VaultAdmission::FtpsPassword | VaultAdmission::FtpsFirstContact
-        )
-        .then(|| entries.ftps_operation_gate(&key));
+        #[cfg(any(feature = "ftps", feature = "sftp"))]
+        let file_transfer_operations = admission
+            .vault_admission
+            .is_file_transfer()
+            .then(|| entries.file_transfer_gate(&key));
         let session = Arc::new(Session {
             key: key.clone(),
             handle,
@@ -131,10 +130,10 @@ impl Sessions {
                 idle_since: Instant::now(),
             }),
             changed: Notify::new(),
-            #[cfg(feature = "ftps")]
+            #[cfg(any(feature = "ftps", feature = "sftp"))]
             revoked: CancellationToken::new(),
-            #[cfg(feature = "ftps")]
-            ftps_operations,
+            #[cfg(any(feature = "ftps", feature = "sftp"))]
+            file_transfer_operations,
         });
         if admission.phase == Phase::Active {
             entries.active.insert(key, handle);
@@ -246,9 +245,9 @@ impl Sessions {
             serial: next_id()?,
             deadline,
         };
-        #[cfg(feature = "ftps")]
-        let ftps_slot = session
-            .ftps_operations
+        #[cfg(any(feature = "ftps", feature = "sftp"))]
+        let file_transfer_slot = session
+            .file_transfer_operations
             .as_ref()
             .map(|gate| {
                 Arc::clone(gate)
@@ -272,8 +271,8 @@ impl Sessions {
             sftp: tokio::sync::Mutex::default(),
             #[cfg(feature = "ftps")]
             ftps: tokio::sync::Mutex::default(),
-            #[cfg(feature = "ftps")]
-            _ftps_slot: ftps_slot,
+            #[cfg(any(feature = "ftps", feature = "sftp"))]
+            _file_transfer_slot: file_transfer_slot,
             #[cfg(feature = "hdfs-kerberos")]
             registry: Arc::downgrade(self),
             #[cfg(feature = "hdfs-kerberos")]
@@ -635,16 +634,21 @@ impl Registry {
         gate
     }
 
-    #[cfg(feature = "ftps")]
-    fn ftps_operation_gate(&mut self, key: &StorageSessionKey) -> Arc<Semaphore> {
-        self.ftps_operations
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    fn file_transfer_gate(&mut self, key: &StorageSessionKey) -> Arc<Semaphore> {
+        self.file_transfer_operations
             .retain(|_, gate| gate.strong_count() != 0);
         let binding = (key.connection_id.clone(), key.credential_binding.clone());
-        if let Some(gate) = self.ftps_operations.get(&binding).and_then(Weak::upgrade) {
+        if let Some(gate) = self
+            .file_transfer_operations
+            .get(&binding)
+            .and_then(Weak::upgrade)
+        {
             return gate;
         }
         let gate = Arc::new(Semaphore::new(2));
-        self.ftps_operations.insert(binding, Arc::downgrade(&gate));
+        self.file_transfer_operations
+            .insert(binding, Arc::downgrade(&gate));
         gate
     }
 
@@ -662,10 +666,10 @@ pub(crate) struct Session {
     pub(crate) sign_in: Arc<Semaphore>,
     state: Mutex<SessionState>,
     changed: Notify,
-    #[cfg(feature = "ftps")]
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
     pub(crate) revoked: CancellationToken,
-    #[cfg(feature = "ftps")]
-    ftps_operations: Option<Arc<Semaphore>>,
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    file_transfer_operations: Option<Arc<Semaphore>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -679,6 +683,8 @@ enum Phase {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum VaultAdmission {
     Required,
+    #[cfg(feature = "sftp")]
+    Sftp,
     #[cfg(feature = "ftps")]
     FtpsPassword,
     #[cfg(feature = "ftps")]
@@ -686,9 +692,16 @@ pub(crate) enum VaultAdmission {
 }
 
 impl VaultAdmission {
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    fn is_file_transfer(self) -> bool {
+        self != Self::Required
+    }
+
     fn locked_failure(self) -> Option<StorageFailure> {
         match self {
             Self::Required => Some(StorageFailure::CredentialUnavailable),
+            #[cfg(feature = "sftp")]
+            Self::Sftp => Some(StorageFailure::CredentialUnavailable),
             #[cfg(feature = "ftps")]
             Self::FtpsPassword => Some(StorageFailure::Ftps(crate::FtpsFailure::VaultLocked)),
             #[cfg(feature = "ftps")]
@@ -745,7 +758,7 @@ impl Session {
 
     fn set_phase(&self, phase: Phase) {
         lock(&self.state).phase = phase;
-        #[cfg(feature = "ftps")]
+        #[cfg(any(feature = "ftps", feature = "sftp"))]
         if phase == Phase::Closed {
             self.revoked.cancel();
         }
@@ -838,8 +851,8 @@ pub(crate) struct Operation {
     pub(crate) sftp: tokio::sync::Mutex<crate::sftp::OperationCredentials>,
     #[cfg(feature = "ftps")]
     pub(crate) ftps: tokio::sync::Mutex<crate::ftps::OperationCredentials>,
-    #[cfg(feature = "ftps")]
-    _ftps_slot: Option<tokio::sync::OwnedSemaphorePermit>,
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    _file_transfer_slot: Option<tokio::sync::OwnedSemaphorePermit>,
     #[cfg(feature = "hdfs-kerberos")]
     registry: Weak<Sessions>,
     #[cfg(feature = "hdfs-kerberos")]

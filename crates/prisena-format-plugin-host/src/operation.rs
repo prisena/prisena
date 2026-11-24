@@ -661,6 +661,17 @@ impl WorkerConnection {
                 .is_none_or(|memory| !memory.retiring())
     }
 
+    /// Run a callback when this exact connection retires its lanes. A
+    /// caller that needs physical process or descriptor proof obtains it
+    /// separately.
+    pub fn on_retirement(&self, notify: impl FnOnce() + Send + 'static) {
+        let stopped = self.inner.monitor_stop.clone();
+        self.inner.runtime.spawn(async move {
+            stopped.cancelled().await;
+            notify();
+        });
+    }
+
     fn lost_error(&self) -> WorkerConnectionError {
         self.inner
             .memory_error()

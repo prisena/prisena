@@ -966,21 +966,17 @@ acceptance are release gates.
 ## SFTP/FTPS captured copies (ADR-0242)
 
 [ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
-selects the only read profile for SFTP and FTPS files: an explicit **Open
-Copy**. WP12 implements it on the opt-in Storage Browser path only
-(`PRISENA_STORAGE_BROWSER=1`); the legacy default has no SFTP/FTPS Root to
-copy from. Native acceptance is pending: everything below is source behavior
-with unit and in-process command tests, plus the SFTP and FTPS container
-harnesses as protocol-library evidence
-([verification record](docs/research/storage-browser-sftp-ftps-reading-verification-20261101.md)).
+selects explicit **Open Copy**. The remote development selection uses it
+for SFTP through Host Storage Access. FTPS capture follows in its own
+stage. The earlier WP12 implementation has a separate source-bound record.
+[WP12 verification](docs/research/storage-browser-sftp-ftps-reading-verification-20261101.md)
 The guides are [SFTP Connections](docs/SFTP_CONNECTIONS.md#opening-files) and
 [FTPS Connections](docs/FTPS_CONNECTIONS.md#opening-files).
 
-**The scoped exception.** Workers still perform every format read, but for
-this profile the Host performs the body transfer. ADR-0242 partially refines
-[ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
-for this profile only; S3 keeps its conditional live reads in the Worker and
-HDFS its separate Reader design.
+**Host source transfer.** The Host delivers the captured descriptor for
+format reads in the Worker. Live S3 and HDFS file reads use the Host Range
+Channel under ADR-0298.
+[Host Storage Access](docs/ARCHITECTURE.md#storage-access-layer)
 
 - The Host copies one regular file, once and sequentially, with the protocol
   clients, pins and per-operation credential acquisition it already uses for
@@ -1176,12 +1172,10 @@ sandbox for hostile files or hostile SQL.
 - The paused S3 remote-reading Worker used an outbound network profile.
   The current HDFS Worker uses the local sandbox profile and reads through
   the Host.
-- The paused SFTP/FTPS Open Copy has the Host transfer a
-  file body into an unlinked temporary copy. The copy is plaintext on a
-  volume without FileVault, and its source evidence is observational: it
-  proves the received bytes, not the server file
-  ([SFTP/FTPS captured copies](#sftpftps-captured-copies-adr-0242)). Its
-  native acceptance is pending.
+- SFTP Open Copy transfers the file into an unlinked temporary descriptor.
+  The copy is plaintext on volumes without FileVault. Its SHA-256
+  identifies the bytes the Host received.
+  [Captured copies](#sftpftps-captured-copies-adr-0242)
 - Worker confinement
   ([ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md))
   has limits:

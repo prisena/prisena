@@ -207,6 +207,10 @@ not vault records ([FTPS Connections](FTPS_CONNECTIONS.md#certificate-trust)).
 
 ## SFTP/FTPS Open Copy credential use — implemented, native acceptance pending
 
+The remote development selection uses the SFTP Open Copy profile through
+Host Storage Access. FTPS capture remains in its own stage.
+[SFTP workflow](SFTP_CONNECTIONS.md#opening-files)
+
 On the opt-in Storage Browser path, Open Copy
 ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md);
 [SFTP](SFTP_CONNECTIONS.md#opening-files) and

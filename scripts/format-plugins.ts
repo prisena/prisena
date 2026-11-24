@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v12`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v13`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, Cargo registration, the Worker factory table and, into
@@ -20,7 +20,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { developmentSelectionDocument, parseBuildSelection, type BuildSelectionDocument } from "./build-selection";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v12";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v13";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -35,8 +35,12 @@ export type FunctionClass = (typeof FUNCTION_CLASSES)[number];
 export const QUERY_TABLE_LAYOUTS = ["dataWithMetadata", "schemaQualified"] as const;
 export type QueryTableLayout = (typeof QUERY_TABLE_LAYOUTS)[number];
 /** Native source authorities, in declaration order. */
-export const SOURCE_KINDS = ["localFile", "localDirectory", "remoteRange"] as const;
+export const SOURCE_KINDS = ["localFile", "localDirectory", "remoteRange", "capturedCopy"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+function isRemoteSource(source: SourceKind): boolean {
+  return source === "remoteRange" || source === "capturedCopy";
+}
 
 export interface EntryPoint {
   readonly entry: string;
@@ -399,7 +403,7 @@ function levels(value: unknown, id: string, targetIcon: string): PluginLevel[] {
   return declared;
 }
 
-/** Decode one closed v11 declaration without touching the filesystem. */
+/** Decode a closed declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
@@ -433,8 +437,9 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (sources.some((source, index) => index > 0 && SOURCE_KINDS.indexOf(source) <= SOURCE_KINDS.indexOf(sources[index - 1]!))) {
     fail(`${id} sources must be distinct and in the order ${SOURCE_KINDS.join(", ")}`);
   }
-  if (sources.includes("remoteRange") && targetShape !== "file") {
-    fail(`${id} remoteRange requires a file target`);
+  const remoteSource = sources.find(isRemoteSource);
+  if (remoteSource && targetShape !== "file") {
+    fail(`${id} ${remoteSource} requires a file target`);
   }
   const recognitionRaw = closedRecord(raw.recognition, `${id} recognition`, [], ["extensions", "magic", "directory"]);
   let recognition: PluginRecognition;
@@ -735,9 +740,9 @@ function pluginCargoFacts(root: string, manifest: PluginManifest): PluginCargoFa
   const features = cargo.features === undefined ? {} : objectRecord(cargo.features, `${cargoPath} features`);
   const generate = manifest.capabilities.includes("generate");
   if (!hasCargoFeature(features, "generate", cargoPath) && generate) fail(`${cargoPath} must define the generate feature declared by ${manifest.id}`);
-  const remoteSources = manifest.sources.includes("remoteRange");
-  if (!hasCargoFeature(features, "remote-sources", cargoPath) && remoteSources) {
-    fail(`${cargoPath} must define remote-sources when ${manifest.id} declares remoteRange`);
+  const remoteSource = manifest.sources.find(isRemoteSource);
+  if (!hasCargoFeature(features, "remote-sources", cargoPath) && remoteSource) {
+    fail(`${cargoPath} must define remote-sources when ${manifest.id} declares ${remoteSource}`);
   }
   const testSupport = hasCargoFeature(features, "test-support", cargoPath);
 
@@ -749,7 +754,7 @@ function pluginCargoFacts(root: string, manifest: PluginManifest): PluginCargoFa
     const name = objectRecord(leafCargo.package, `${leafCargoPath} package`).name;
     if (typeof name !== "string" || name.length === 0) fail(`${leafCargoPath} must name its package`);
   }
-  return { id: manifest.id, generate, remoteSources, testSupport, leaf };
+  return { id: manifest.id, generate, remoteSources: remoteSource !== undefined, testSupport, leaf };
 }
 
 /** Validate declaration sources and return their native Cargo facts in plugin order. */
@@ -1102,6 +1107,7 @@ const SOURCE_AUTHORITIES: Readonly<Record<SourceKind, string>> = {
   localFile: "LocalFileRead",
   localDirectory: "LocalDirectoryRead",
   remoteRange: "RemoteRangeRead",
+  capturedCopy: "CapturedCopyRead",
 };
 
 /** The Rust names of one plugin's native crate, Functions trait and wrapper. */
@@ -1180,7 +1186,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + `query_table_layout: QueryTableLayoutV1::${upperCamel(manifest.queryTableLayout)},\n`
     + `functions: &[${declared.map((item) => `DeclaredFunction { id: ${rustString(item.functionId)}, class: OperationClassV1::${upperCamel(item.functionClass)} }`).join(", ")}],\n`
     + `source_authorities: &[${manifest.sources.map((source) => (
-      `${source === "remoteRange" ? '#[cfg(feature = "remote-sources")] ' : ""}OperationAuthorityKindV1::${SOURCE_AUTHORITIES[source]}`
+      `${isRemoteSource(source) ? '#[cfg(feature = "remote-sources")] ' : ""}OperationAuthorityKindV1::${SOURCE_AUTHORITIES[source]}`
     )).join(", ")}],\n`
     + `local_file_read_lease: ${manifest.native.fileReadLease === null ? "None" : `Some(DeclaredFileReadLease { mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile, maximum_source_bytes: ${manifest.native.fileReadLease.maximumSourceBytes}, absent_suffixes: &[${manifest.native.fileReadLease.absentSuffixes.map(rustString).join(", ")}] })`},\n`
     + "recognition: PluginRecognition {\n"

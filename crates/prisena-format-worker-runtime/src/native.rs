@@ -239,14 +239,12 @@ fn validate_config(config: &NativeWorkerProcessConfig) -> Result<(), NativeWorke
             &managed_operation_protocol_policy_v1(),
         )
         .is_err()
+        // A Format Worker can consume a Host range channel or sealed copy.
+        // It cannot open a transport with RemoteRead authority.
         || config.operation_catalog.operations.iter().any(|operation| {
-            operation.required_authority.iter().any(|authority| {
-                matches!(
-                    authority,
-                    OperationAuthorityKindV1::RemoteRead
-                        | OperationAuthorityKindV1::CapturedCopyRead
-                )
-            })
+            operation
+                .required_authority
+                .contains(&OperationAuthorityKindV1::RemoteRead)
         })
         || config.job_policy.validate().is_err()
     {
@@ -800,11 +798,11 @@ mod tests {
     }
 
     #[test]
-    fn native_catalog_admits_ranges_and_rejects_the_older_remote_authorities() {
+    fn native_catalog_admits_host_owned_ranges_and_copies() {
         for (authority, admitted) in [
             (OperationAuthorityKindV1::RemoteRangeRead, true),
             (OperationAuthorityKindV1::RemoteRead, false),
-            (OperationAuthorityKindV1::CapturedCopyRead, false),
+            (OperationAuthorityKindV1::CapturedCopyRead, true),
         ] {
             let mut config = config();
             config.operation_catalog.operations[0]

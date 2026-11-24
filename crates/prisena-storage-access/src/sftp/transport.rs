@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::DropGuard;
 
-use crate::{IoContext, StorageFailure, lock};
+use crate::{IoContext, SignInPermit, StorageFailure, lock};
 
 use super::admission::{observe, observe_cleanup};
 use super::credential::{SftpAuthentication, SftpSecret};
@@ -234,6 +234,31 @@ impl SftpConnection {
         self.control.failure().unwrap_or(StorageFailure::Protocol)
     }
 
+    pub(super) async fn send_eof(&mut self) -> Result<(), StorageFailure> {
+        self.control.expect_reply(0);
+        self.channel.eof().await.map_err(|_| self.failure())?;
+        loop {
+            match self.channel.wait().await {
+                Some(ChannelMsg::Close) | None => return Ok(()),
+                Some(ChannelMsg::Data { .. }) => return Err(StorageFailure::Protocol),
+                Some(_) => {}
+            }
+        }
+    }
+
+    async fn join(&mut self, deadline: Instant) -> Result<(), StorageFailure> {
+        self.control.cancellation().cancel();
+        let join_by = (Instant::now() + Duration::from_millis(250)).min(deadline);
+        timeout_at(join_by, &mut self.session)
+            .await
+            .map(|_| ())
+            .map_err(|_| StorageFailure::Deadline)
+    }
+
+    pub(super) async fn retire_local(mut self, deadline: Instant) {
+        let _ = self.join(deadline).await;
+    }
+
     /// Close the one channel EOF-first. An unreadable or silent connection
     /// is retired within the original operation deadline.
     pub(super) async fn finish(mut self, io: &IoContext) -> Result<(), StorageFailure> {
@@ -246,17 +271,7 @@ impl SftpConnection {
             SftpBrowseStep::SendEof,
             2 * CONTROL_BYTES,
             wait,
-            async {
-                control.expect_reply(0);
-                self.channel.eof().await.map_err(|_| self.failure())?;
-                loop {
-                    match self.channel.wait().await {
-                        Some(ChannelMsg::Close) | None => return Ok(()),
-                        Some(ChannelMsg::Data { .. }) => return Err(StorageFailure::Protocol),
-                        Some(_) => {}
-                    }
-                }
-            },
+            self.send_eof(),
         )
         .await;
         if let Err(error) = eof
@@ -268,15 +283,7 @@ impl SftpConnection {
         }
         // R1: on silence retire the TCP socket locally. A client-first CLOSE
         // has no visible confirmation and could outlive its transport ticket.
-        observe(io, SftpBrowseStep::JoinConnection, 0, async {
-            self.control.cancellation().cancel();
-            let join_by = (Instant::now() + Duration::from_millis(250)).min(deadline);
-            if timeout_at(join_by, &mut self.session).await.is_err() {
-                return Err(StorageFailure::Deadline);
-            }
-            Ok(())
-        })
-        .await?;
+        observe(io, SftpBrowseStep::JoinConnection, 0, self.join(deadline)).await?;
         if self.rekey_refused.load(Ordering::Acquire) {
             return Err(StorageFailure::Protocol);
         }
@@ -287,11 +294,17 @@ impl SftpConnection {
     }
 }
 
-async fn connect_tcp(endpoint: &SftpEndpoint, io: &IoContext) -> Result<TcpStream, StorageFailure> {
+async fn connect_tcp(
+    endpoint: &SftpEndpoint,
+    io: &IoContext,
+    auth: &SignInPermit,
+) -> Result<TcpStream, StorageFailure> {
     let host = endpoint.host.clone();
     let port = endpoint.port;
+    let auth = auth.clone();
     let addresses = io
         .run_blocking(move |work| {
+            let _auth = auth;
             work.checkpoint()?;
             let addresses = (host.as_str(), port)
                 .to_socket_addrs()
@@ -331,7 +344,7 @@ pub(super) async fn open(
     let owner = Arc::clone(source);
     io.run_blocking(move |work| owner.authorize_connect(work.session_key()))
         .await?;
-    let _sign_in = observe(io, SftpBrowseStep::Authenticate, 0, async {
+    let sign_in = observe(io, SftpBrowseStep::Authenticate, 0, async {
         io.debit_sign_in(gate, io.reserve_last_sftp_attempt())
     })
     .await?;
@@ -347,7 +360,7 @@ pub(super) async fn open(
         rekey_refused: Arc::clone(&rekey_refused),
     };
     let handshake = timeout_at(connect_by, async {
-        let tcp = connect_tcp(endpoint, io).await?;
+        let tcp = connect_tcp(endpoint, io, &sign_in).await?;
         observe(io, SftpBrowseStep::Request, 2 * CONTROL_BYTES, async {
             let socket = BoundedSocket::new(tcp, io, Arc::clone(&control))?;
             Ok(client::connect_stream(Arc::new(client_config()), socket, handler).await)

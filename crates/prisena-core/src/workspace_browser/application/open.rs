@@ -20,6 +20,8 @@ enum OpenBacking {
     Hdfs,
     #[cfg(feature = "s3")]
     S3,
+    #[cfg(feature = "sftp")]
+    Sftp,
 }
 
 #[cfg(any(feature = "hdfs", feature = "s3"))]
@@ -48,12 +50,19 @@ impl BrowserOpenSource {
             OpenBacking::Hdfs => true,
             #[cfg(feature = "s3")]
             OpenBacking::S3 => true,
+            #[cfg(feature = "sftp")]
+            OpenBacking::Sftp => false,
         }
     }
 
     #[cfg(feature = "s3")]
     pub fn is_s3(&self) -> bool {
         matches!(self.backing, OpenBacking::S3)
+    }
+
+    #[cfg(feature = "sftp")]
+    pub fn is_captured_copy(&self) -> bool {
+        matches!(self.backing, OpenBacking::Sftp)
     }
 
     #[cfg(any(feature = "hdfs", feature = "s3"))]
@@ -71,6 +80,8 @@ impl BrowserOpenSource {
             #[cfg(feature = "s3")]
             OpenBacking::S3 => self.s3_range_selection(workspace),
             OpenBacking::Local(_) => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),
+            #[cfg(feature = "sftp")]
+            OpenBacking::Sftp => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),
         }
     }
 
@@ -83,9 +94,9 @@ impl BrowserOpenSource {
         &self,
         reference: String,
     ) -> Result<DelegatedSource, SelectedHostError> {
-        #[cfg(not(any(feature = "hdfs", feature = "s3")))]
+        #[cfg(not(any(feature = "hdfs", feature = "s3", feature = "sftp")))]
         let OpenBacking::Local(local) = &self.backing;
-        #[cfg(any(feature = "hdfs", feature = "s3"))]
+        #[cfg(any(feature = "hdfs", feature = "s3", feature = "sftp"))]
         let local = match &self.backing {
             OpenBacking::Local(root) => root,
             _ => {
@@ -100,6 +111,55 @@ impl BrowserOpenSource {
 }
 
 impl ApplicationBrowser {
+    #[cfg(feature = "sftp")]
+    pub(crate) fn capture_intent(
+        &self,
+        workspace: &crate::workspace_root::SelectedWorkspaceRegistry,
+        source: BrowserOpenSource,
+        check: crate::CopyBindingCheck,
+    ) -> Result<Arc<crate::captured_copy::CopyIntent>, SelectedHostError> {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::Path;
+
+        use crate::captured_copy::{CopyIntent, copy_failure, copy_storage_failure};
+
+        let (mount, locator, account) = self.accept_open(&source, || {
+            if !source.is_captured_copy() {
+                return Err(copy_failure("unsupportedPath"));
+            }
+            let mount = workspace
+                .sftp_source(&source.entry.directory.root.0)?
+                .ok_or_else(|| copy_failure("connectionChanged"))?;
+            let binding = source
+                .entry
+                .binding
+                .as_ref()
+                .ok_or_else(|| copy_failure("connectionChanged"))?;
+            let key = &mount.connection.key;
+            if binding.connection != key.connection_id
+                || binding.revision != key.connection_revision
+                || binding.binding != key.credential_binding
+                || binding.trust_epoch != key.trust_epoch
+            {
+                return Err(copy_failure("connectionChanged"));
+            }
+            let relative = Path::new(OsStr::from_bytes(source.entry.locator.bytes()));
+            let locator = mount.directory(relative).map_err(copy_storage_failure)?;
+            let account = Account::observation(&source.entry.directory, Some(binding));
+            Ok((mount, locator, account))
+        })?;
+        CopyIntent::new(
+            mount,
+            locator,
+            check,
+            self.runtime.scheduler.clone(),
+            account,
+            source.entry.retained_owner(),
+        )
+        .map(Arc::new)
+    }
+
     pub fn prepare_open(
         &self,
         document: &BrowserDocument,
@@ -164,6 +224,13 @@ impl ApplicationBrowser {
             Engine::S3(_) if entry.native.kind == BrowserEntryKind::File => (OpenBacking::S3, 0),
             #[cfg(feature = "s3")]
             Engine::S3(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
+            #[cfg(feature = "sftp")]
+            Engine::Sftp(_)
+                if entry.native.kind == BrowserEntryKind::File
+                    && matches!(selection, BrowserOpenSelection::CurrentNameBinding { .. }) =>
+            {
+                (OpenBacking::Sftp, 0)
+            }
             #[cfg(feature = "sftp")]
             Engine::Sftp(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
             #[cfg(feature = "ftps")]

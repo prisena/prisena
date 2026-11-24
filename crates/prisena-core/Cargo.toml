@@ -11,7 +11,7 @@ development-loopback = ["prisena-storage-access/loopback"]
 hdfs = ["prisena-storage-access/hdfs"]
 hdfs-kerberos = ["hdfs", "prisena-storage-access/hdfs-kerberos"]
 s3 = ["prisena-storage-access/s3"]
-sftp = ["prisena-storage-access/sftp"]
+sftp = ["prisena-storage-access/sftp", "rustix/process"]
 ftps = ["prisena-storage-access/ftps"]
 # Native command tests only; no production default or dependency changes.
 host-test-support = []

@@ -14,6 +14,7 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory" && root.remote) {
     const { transport, fileOpen } = root.remote;
     if ((isStockHdfsTransport(transport) && fileOpen.kind === "direct")
+      || (transport === "sshPinnedHostKey" && fileOpen.kind === "copy")
       || ((transport === "hdfsKerberos" || transport === "sshPinnedHostKey" || transport === "ftpsPinnedCertificate")
         && fileOpen.kind === "none")) return root;
   }

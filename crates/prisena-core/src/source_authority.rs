@@ -17,6 +17,8 @@ use prisena_format_plugin_contract::grpc_wire::{
 use prisena_format_plugin_contract::{MAX_SOURCE_PATH_BYTES, OperationDeclarationV1};
 use prisena_format_plugin_host::{issue_read_only_extension, open_without_links};
 
+#[cfg(feature = "sftp")]
+use crate::captured_copy::{CopyIntent, SealedCapture, copy_failure};
 use crate::{SelectedHostError, SelectedHostErrorCode, range_job::RangeBinding};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +35,70 @@ pub(crate) struct DelegatedSource {
     local_candidate: Option<Arc<prisena_format_plugin_host::root_handle::HeldCandidate>>,
     // Last-Drop payment follows every accepted source/Session alias.
     browser_owner: Option<Arc<dyn Send + Sync>>,
+    #[cfg(feature = "sftp")]
+    copy: Option<Arc<CopyAuthority>>,
+}
+
+#[cfg(feature = "sftp")]
+pub(crate) struct CopyAuthority {
+    pub intent: Arc<CopyIntent>,
+    pub provenance: prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance,
+    pub(crate) delivery: std::sync::Mutex<CopyWorkerOwner>,
+    quota: std::sync::Mutex<Option<CopyLease>>,
+    descriptor: std::sync::Mutex<Option<File>>,
+}
+
+#[cfg(feature = "sftp")]
+pub(crate) enum CopyWorkerOwner {
+    Opening,
+    Publishing {
+        open_request: String,
+        session: String,
+    },
+    Session(String),
+}
+
+#[cfg(feature = "sftp")]
+struct CopyLease {
+    // Drop the witness descriptor before returning its disk reservation.
+    witness: File,
+    _quota: Arc<dyn Send + Sync>,
+}
+
+#[cfg(feature = "sftp")]
+impl CopyAuthority {
+    pub(crate) fn quota_live(&self) -> bool {
+        self.quota
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+    }
+
+    pub(crate) fn release_quota_if_drained(&self) -> bool {
+        let mut quota = self
+            .quota
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(lease) = quota.as_ref() {
+            if rustix::fs::flock(
+                &lease.witness,
+                rustix::fs::FlockOperation::NonBlockingLockExclusive,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            quota.take();
+        }
+        true
+    }
+
+    pub(crate) fn withdraw_descriptor(&self) {
+        self.descriptor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
 }
 
 /// An Open's inseparable local descriptor and native control grant.
@@ -78,6 +144,69 @@ impl fmt::Debug for PreparedLocalGrant {
 }
 
 impl DelegatedSource {
+    #[cfg(feature = "sftp")]
+    pub(crate) fn captured_copy(
+        reference: String,
+        capture: SealedCapture,
+        intent: Arc<CopyIntent>,
+    ) -> Result<Self, SelectedHostError> {
+        require_reference(&reference)?;
+        let same_inode = capture
+            .file
+            .descriptor
+            .metadata()
+            .ok()
+            .zip(capture.file.release_witness.metadata().ok())
+            .is_some_and(|(read, witness)| {
+                read.dev() == witness.dev() && read.ino() == witness.ino()
+            });
+        if capture.file.size != capture.provenance.size
+            || capture.file.sha256 != capture.provenance.content_sha256
+            || !same_inode
+            || !prisena_format_plugin_host::captured_copy_descriptor_is_delivery_ready(
+                &capture.file.descriptor,
+                capture.file.size,
+            )
+            || !matches!(
+                rustix::fs::flock(
+                    &capture.file.release_witness,
+                    rustix::fs::FlockOperation::NonBlockingLockExclusive
+                ),
+                Err(rustix::io::Errno::WOULDBLOCK)
+            )
+        {
+            return Err(copy_failure("protocol"));
+        }
+        let wire = capture
+            .provenance
+            .to_wire()
+            .map_err(|_| copy_failure("protocol"))?;
+        Ok(Self {
+            wire: SourceAuthority {
+                source_reference: Some(reference),
+                scope: Some(source_authority::Scope::CapturedCopy(Box::new(wire))),
+            },
+            range: None,
+            local_candidate: None,
+            browser_owner: None,
+            copy: Some(Arc::new(CopyAuthority {
+                intent,
+                provenance: capture.provenance,
+                delivery: std::sync::Mutex::new(CopyWorkerOwner::Opening),
+                quota: std::sync::Mutex::new(Some(CopyLease {
+                    witness: capture.file.release_witness,
+                    _quota: capture.file.quota,
+                })),
+                descriptor: std::sync::Mutex::new(Some(capture.file.descriptor)),
+            })),
+        })
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn copy_authority(&self) -> Option<&Arc<CopyAuthority>> {
+        self.copy.as_ref()
+    }
+
     pub(crate) fn is_native_local(&self) -> bool {
         matches!(self.wire.scope, Some(source_authority::Scope::Local(_)))
     }
@@ -97,6 +226,8 @@ impl DelegatedSource {
             range: Some(bound),
             local_candidate: None,
             browser_owner: None,
+            #[cfg(feature = "sftp")]
+            copy: None,
         })
     }
 
@@ -158,6 +289,8 @@ impl DelegatedSource {
             range: None,
             local_candidate: None,
             browser_owner: None,
+            #[cfg(feature = "sftp")]
+            copy: None,
         })
     }
 
@@ -190,6 +323,8 @@ impl DelegatedSource {
             range: None,
             local_candidate: Some(candidate),
             browser_owner: None,
+            #[cfg(feature = "sftp")]
+            copy: None,
         })
     }
 
@@ -219,6 +354,10 @@ impl DelegatedSource {
         mut self,
         source_reference: String,
     ) -> Result<Self, SelectedHostError> {
+        #[cfg(feature = "sftp")]
+        if self.copy.is_some() {
+            return Err(copy_failure("connectionChanged"));
+        }
         require_reference(&source_reference)?;
         self.wire.source_reference = Some(source_reference);
         self.range = self.range.as_ref().map(|source| source.new_opening());
@@ -242,6 +381,28 @@ impl DelegatedSource {
         declaration: &OperationDeclarationV1,
         deadline: Instant,
     ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
+        #[cfg(feature = "sftp")]
+        if let Some(copy) = &self.copy {
+            use prisena_format_plugin_contract::OperationAuthorityKindV1;
+            if declaration.local_file_read_lease.is_some()
+                || !declaration
+                    .required_authority
+                    .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+            {
+                return Err(copy_failure("unsupportedPath"));
+            }
+            copy.intent.current()?;
+            let descriptor = copy
+                .descriptor
+                .lock()
+                .map_err(|_| copy_failure("protocol"))?
+                .take()
+                .ok_or_else(|| copy_failure("canceled"))?;
+            return Ok(Some(PreparedLocalGrant {
+                descriptor: PreparedLocalDescriptor::Plain(descriptor),
+                wire: self.wire.clone(),
+            }));
+        }
         self.prepare_local_grant_with_policy(declaration.local_file_read_lease.as_ref(), deadline)
     }
 

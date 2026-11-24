@@ -86,6 +86,8 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         OperationAuthorityKindV1::LocalDirectoryRead,
         #[cfg(feature = "remote-sources")]
         OperationAuthorityKindV1::RemoteRangeRead,
+        #[cfg(feature = "remote-sources")]
+        OperationAuthorityKindV1::CapturedCopyRead,
     ],
     local_file_read_lease: None,
     recognition: PluginRecognition {

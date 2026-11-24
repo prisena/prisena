@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v12",
+  "schemaVersion": "prisena-format-plugin-source-v13",
   "id": "duckdb",
   "formatId": "duckdb",
   "targetKind": "duckdbFile",

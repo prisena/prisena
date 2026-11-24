@@ -1,7 +1,8 @@
-//! SFTP browsing over one disposable SSH connection per Storage Operation.
+//! SFTP operations over one disposable SSH connection per Storage Operation.
 
 mod admission;
 mod channel;
+mod copy;
 mod credential;
 mod socket;
 mod transport;
@@ -18,14 +19,15 @@ use std::sync::Arc;
 use crate::{
     Backend, BackendFuture, CallAdmission, DirectoryBatch, EntryKind, EntryObservation, EntryStat,
     IoContext, LimitAxis, ListReply, ListRequest, ReadRangeRequest, RemoteEntryAttributes,
-    RemoteLocator, RequestScope, StatKind, StatRequest, StorageAccess, StorageError,
+    RemoteLocator, Reply, RequestScope, StatKind, StatRequest, StorageAccess, StorageError,
     StorageFailure, StorageSessionHandle, StorageSessionKey,
 };
 
-use channel::{BrowseChannel, Frame, wire_failure};
+use channel::{Frame, SftpChannel, wire_failure};
 use wire::Attrs;
 
 pub use admission::{SftpBrowseAdmission, SftpBrowseStep, SftpBrowseTicket};
+pub use copy::{SftpCopy, SftpCopyRequest, SftpFileStamp};
 pub use credential::{
     MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, SftpKeyHeader, SftpKeyImportError, SftpSecret,
     inspect_sftp_key, sftp_key_needs_passphrase,
@@ -91,11 +93,17 @@ impl StorageAccess {
         pin: Option<HostKeyPin>,
         source: Arc<dyn SftpBindingSource>,
     ) -> Result<StorageSessionHandle, StorageError> {
-        self.session(key, || SftpBackend {
-            endpoint,
-            pin,
-            source,
-        })
+        Ok(self.sessions.get_or_create(
+            &self.handle,
+            key,
+            || SftpBackend {
+                endpoint,
+                pin,
+                source,
+            },
+            self.idle_timeout,
+            crate::session::VaultAdmission::Sftp,
+        )?)
     }
 
     /// Borrow one credential for this operation before the Browser admits
@@ -143,6 +151,28 @@ impl StorageAccess {
         )
         .await
     }
+
+    pub async fn copy_sftp(
+        &self,
+        request: SftpCopyRequest,
+    ) -> Result<Reply<SftpCopy>, StorageError> {
+        let operation = self.sessions.operation(request.scope)?;
+        self.dispatch(operation, None, move |operation, mut io| async move {
+            // Keep the capture slot alive across reads and any blocking
+            // writer or resolver still exiting after cancellation.
+            let _destination = Arc::clone(&request.destination);
+            io.sftp_copy = true;
+            let result = operation
+                .session
+                .backend
+                .copy_sftp(request, io.clone())
+                .await;
+            io.drain_tasks().await;
+            io.checkpoint()?;
+            result
+        })
+        .await
+    }
 }
 
 #[derive(Default)]
@@ -160,6 +190,10 @@ struct SftpBackend {
 }
 
 impl Backend for SftpBackend {
+    fn copy_sftp(&self, request: SftpCopyRequest, io: IoContext) -> BackendFuture<'_, SftpCopy> {
+        Box::pin(async move { self.copy(request, &io).await })
+    }
+
     fn prepare_credentials(&self, io: IoContext) -> BackendFuture<'_, ()> {
         Box::pin(async move {
             let mut state = io.sftp_credentials().lock().await;
@@ -290,7 +324,7 @@ impl SftpBackend {
         .await
     }
 
-    async fn open(&self, io: &IoContext) -> Result<BrowseChannel, StorageFailure> {
+    async fn open(&self, io: &IoContext) -> Result<SftpChannel, StorageFailure> {
         let state = std::mem::replace(
             &mut *io.sftp_credentials().lock().await,
             OperationCredentials::Consumed,
@@ -302,7 +336,7 @@ impl SftpBackend {
         };
         let link =
             transport::open(&self.endpoint, self.pin.clone(), material, &self.source, io).await?;
-        BrowseChannel::start(link, io).await
+        SftpChannel::start(link, io).await
     }
 }
 
@@ -322,7 +356,7 @@ fn absolute(locator: &RemoteLocator) -> Result<Vec<u8>, StorageFailure> {
 }
 
 async fn open_directory(
-    channel: &mut BrowseChannel,
+    channel: &mut SftpChannel,
     path: &[u8],
     io: &IoContext,
 ) -> Result<Vec<u8>, StorageFailure> {
@@ -337,7 +371,7 @@ async fn open_directory(
 }
 
 async fn close_directory(
-    mut channel: BrowseChannel,
+    mut channel: SftpChannel,
     handle: &[u8],
     io: &IoContext,
 ) -> Result<(), StorageFailure> {
@@ -349,10 +383,7 @@ async fn close_directory(
     channel.finish(io).await
 }
 
-async fn check_root(
-    mut channel: BrowseChannel,
-    io: &IoContext,
-) -> Result<EntryStat, StorageFailure> {
+async fn check_root(mut channel: SftpChannel, io: &IoContext) -> Result<EntryStat, StorageFailure> {
     let handle = open_directory(&mut channel, b"/", io).await?;
     let reply = channel.call(wire::FXP_READDIR, &handle, io).await?;
     match reply.kind {

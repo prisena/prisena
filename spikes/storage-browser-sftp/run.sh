@@ -192,6 +192,18 @@ export SB_CONTAINER="$CONTAINER" SB_DOCKER="$DOCKER"
 if [ "$STORAGE_ACCESS" = 1 ]; then
     DRIVER_PROFILE=debug
     REPO="$(cd "$HERE/../.." && pwd)"
+    "$DOCKER" exec -u browse "$CONTAINER" mkdir /data/capture
+    "$DOCKER" exec -i -u browse "$CONTAINER" sh -c 'cat > /data/capture/demo.parquet' \
+        < "$REPO/test-data/prisena-demo.parquet"
+    "$DOCKER" exec -u browse "$CONTAINER" python3 -c '
+from pathlib import Path
+base = Path("/data/capture")
+payload = bytes(range(251)) * 6500
+for name in ("large.bin", "changed.bin"):
+    (base / name).write_bytes(payload)
+with (base / "oversize.bin").open("wb") as file:
+    file.truncate(512 * 1024 * 1024 + 1)
+'
     (cd "$REPO" && cargo test -p prisena-storage-access --locked --features sftp \
         sftp::tests::stock_openssh_directory_operations_pin_trust_and_count_connection_attempts \
         -- --ignored --exact --nocapture) > "$RESULTS/storage-access.log" 2>&1
@@ -204,6 +216,13 @@ if [ "$STORAGE_ACCESS" = 1 ]; then
         -- --ignored --exact --nocapture) > "$RESULTS/sftp-explorer.log" 2>&1
     if ! grep -q 'test result: ok. 1 passed; 0 failed' "$RESULTS/sftp-explorer.log"; then
         echo "the SFTP Explorer fixture test did not run" >&2
+        exit 1
+    fi
+    (cd "$REPO" && cargo test -p prisena-core --locked --features sftp \
+        captured_copy::stock::stock_openssh_captures_and_fences_the_exact_file \
+        -- --ignored --exact --nocapture) > "$RESULTS/sftp-capture.log" 2>&1
+    if ! grep -q 'test result: ok. 1 passed; 0 failed' "$RESULTS/sftp-capture.log"; then
+        echo "the SFTP captured-copy fixture test did not run" >&2
         exit 1
     fi
     DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"

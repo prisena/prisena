@@ -1,12 +1,16 @@
 # SFTP Connections, credentials and host-key trust
 
-> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+> The remote development build supports SFTP Connections, browsing and
+> Open Copy through Host Storage Access. The WP10–WP12 design details below
+> also preserve their archive history.
+> [Current browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
+> [Host Storage Access](ARCHITECTURE.md#storage-access-layer) ·
+> [Captured copy verification](../spikes/storage-browser-sftp/README.md#captured-copy-verification-on-2026-11-24)
 
 
-**SFTP configuration, native vault-static credential entry, host-key trust,
-the Mounted Root Check, Storage Browser listing and Open Copy are implemented
-on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is
-pending.**
+The archived opt-in path (`PRISENA_STORAGE_BROWSER=1`) provided SFTP
+configuration, native vault-static credential entry, host-key trust, the
+Mounted Root Check, Storage Browser listing and Open Copy.
 The Local/S3 default keeps SFTP disabled; WP-L removes the old Explorer
 fallback without changing protocol opt-in. **Owner-accepted** (2026-10-31,
 [#912](https://github.com/prisena/prisena/issues/912)): existing and imported
@@ -277,10 +281,13 @@ uses declaration extension hints only; browsing reads no file byte.
 
 ## Opening files
 
-**Open Copy is implemented on the opt-in path (WP12,
-[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md));
-native acceptance is pending**
-([Local acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
+**Open Copy** uses Host Storage Access in the remote development build.
+A stopped copy retires its original SSH connection. A synchronized channel
+closes its known handle under bounded cleanup. Russh acknowledges enqueuing
+writes, so reopening the socket after a stop could send a queued READ. A
+channel with unresolved requests retires locally and attempts a bounded
+join. The operation slot remains held until the tracked socket closes.
+[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 Prisena never reads an SFTP file live. The Host copies the file once into a
 temporary, unnamed file on this Mac, and Open, Preview, Page detail, Page
 bytes and read-only SQL then read only that copy, through the same local
@@ -327,8 +334,8 @@ even after a crash; startup removes any empty name a crash left. The Worker
 receives only a read-only descriptor, and no copy location reaches the
 WebView, logs or diagnostics. The copy is not persisted, cached, shared
 between Sessions or encrypted beyond the volume's own encryption (FileVault).
-It is released when its Session closes and the Worker confirms the release,
-or when that Worker stops.
+After the Session closes, an Open is abandoned, or its Worker retires, the
+Host releases the copy's disk reservation once the last descriptor closes.
 
 A copy Session needs no network, credential or connection attempt: Preview,
 Page detail, Page bytes and SQL keep working after the vault is locked, the

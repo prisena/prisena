@@ -2,6 +2,8 @@
 //! enumerate a directory, acquire credentials or authorize a Session.
 use super::super::policy::local::{RECOGNITION_BATCH_ROWS, RECOGNITION_BATCH_WALL};
 use super::*;
+#[cfg(feature = "sftp")]
+use crate::workspace_root::RemoteRecognition;
 use crate::workspace_root::{BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition};
 use prisena_format_plugin_host::root_handle::{
     CandidateWitness, DirectoryIdentity, HeldCandidate, RecognitionParent, RootHandle,
@@ -28,7 +30,30 @@ impl Drop for RecognitionStop {
     }
 }
 
-pub(super) type Recognizer = Arc<dyn BoundWorkspaceFormatRecognizer>;
+#[derive(Clone)]
+pub(super) enum Recognizer {
+    Local(Arc<dyn BoundWorkspaceFormatRecognizer>),
+    #[cfg(feature = "sftp")]
+    CapturedCopy(RemoteRecognition),
+}
+
+impl Recognizer {
+    fn max_marker_fds(&self) -> u32 {
+        match self {
+            Self::Local(recognizer) => recognizer.max_marker_fds(),
+            #[cfg(feature = "sftp")]
+            Self::CapturedCopy(_) => 0,
+        }
+    }
+
+    fn rule_version(&self) -> [u8; 32] {
+        match self {
+            Self::Local(recognizer) => recognizer.rule_version(),
+            #[cfg(feature = "sftp")]
+            Self::CapturedCopy(recognizer) => recognizer.rule_version(),
+        }
+    }
+}
 
 pub(super) fn local_candidate(
     root: &Arc<RootHandle>,
@@ -315,22 +340,29 @@ fn recognize_one(
     parent: Option<&Arc<RecognitionParent>>,
     entry: &EntryWitness,
 ) -> BrowserRecognition {
-    let result = {
-        let candidate = root
-            .filter(|_| parent.is_some())
-            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)
-            .and_then(|root| local_candidate_with_parent(root, entry, parent));
-        match candidate {
-            Ok(candidate) => {
-                let result = recognizer.recognize_held(&candidate);
-                if candidate.finish_recognition().is_err() {
-                    unavailable_result()
-                } else {
-                    result
+    let result = match recognizer {
+        Recognizer::Local(recognizer) => {
+            let candidate = root
+                .filter(|_| parent.is_some())
+                .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)
+                .and_then(|root| local_candidate_with_parent(root, entry, parent));
+            match candidate {
+                Ok(candidate) => {
+                    let result = recognizer.recognize_held(&candidate);
+                    if candidate.finish_recognition().is_err() {
+                        unavailable_result()
+                    } else {
+                        result
+                    }
                 }
+                Err(_) => unavailable_result(),
             }
-            Err(_) => unavailable_result(),
         }
+        #[cfg(feature = "sftp")]
+        Recognizer::CapturedCopy(recognizer) => match entry.native.kind {
+            BrowserEntryKind::File => recognizer.recognize_file(entry.locator.bytes()),
+            _ => WorkspaceFormatRecognition::NotTarget,
+        },
     };
     recognition_result(result)
 }

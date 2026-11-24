@@ -74,7 +74,7 @@ The [format catalog](FORMAT_CATALOG.md) lists declared capabilities and build se
 
 Parquet is the only product format. The path is format-generic: a new format
 is one `plugins/formats/<id>/plugin.json` declaration (schema
-`prisena-format-plugin-source-v12`, `id`/`formatId`/`targetKind`/`targetShape`/
+`prisena-format-plugin-source-v13`, `id`/`formatId`/`targetKind`/`targetShape`/
 `capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`) with
 its native crate beside it, whose adapter implements the trait generated from
 its Functions, one `plugin-<id>` feature line and, optionally, a frontend
@@ -1193,10 +1193,15 @@ sheet confirms the original observation against the current saved identity.
 The Explorer uses the Browser's request and cleanup tickets and publishes
 bounded batches from the received directory pages. Connection Check validates
 the local credential envelope. Check Path uses `LSTAT` on a named path or
-one `OPENDIR` and `READDIR` at `/`. File capture is tracked separately.
+one `OPENDIR` and `READDIR` at `/`. Open Copy uses one new Storage
+Operation for its file. It observes LSTAT and FSTAT, pipelines up to
+32 read requests of at most 32 KiB, rechecks the handle every 64 MiB,
+and confirms EOF, CLOSE and the final LSTAT before sealing the copy.
+The Host writes and hashes the bytes in order. It delivers the read-only
+unnamed descriptor and bounded provenance under the original Binding.
 [SFTP verification](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
 [SFTP browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
-[Captured copy work](https://github.com/prisena/prisena/issues/1246)
+[SFTP copy lifecycle](SFTP_CONNECTIONS.md#opening-files)
 
 **FTPS backend.** Storage Access's engine-free `ftps` feature runs the
 read-only client on the fixed rustls and tokio-rustls versions selected by
@@ -1776,7 +1781,15 @@ See the [FTPS browsing Driver record](STORAGE_BROWSER.md#ftp).
 
 ### Captured copies (WP12)
 
-See the [SFTP and FTPS captured-copy contract](STORAGE_BROWSER.md#captured-copies-wp12).
+The active development selection uses this profile for SFTP. Its pre-Worker
+Open stage owns the Vault acquisition, source checks and disk reservation.
+The private directory opens with a combined 2 GiB copy quota, a 2 GiB
+free-space floor, two simultaneous copies per process and one per Binding.
+Each copy also holds a normal SFTP operation slot. A shared file lock
+follows the delivered descriptor and its reader aliases. The Host uses a
+separate witness descriptor to verify the last close before returning quota
+after source release or Worker epoch retirement.
+[Captured-copy contract](STORAGE_BROWSER.md#captured-copies-wp12)
 
 ## Workspace, Session and Run lifetime
 

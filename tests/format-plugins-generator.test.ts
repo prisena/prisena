@@ -23,7 +23,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v12",
+    schemaVersion: "prisena-format-plugin-source-v13",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -57,16 +57,17 @@ test("frontend local picker eligibility comes from generated declaration sources
   } finally { repository.close(); }
 });
 
-test("v12 adds an opt-in file range authority", () => {
+test("remote range and captured copy are opt-in file authorities", () => {
   expect(rejection(manifest({ sources: ["localFile", "remote"] }))).toContain("sources[1]");
-  expect(rejection(manifest({ sources: ["capturedCopy"] }))).toContain("sources[0]");
+  expect(rejection(manifest({ targetShape: "directory", sources: ["localDirectory", "capturedCopy"] })))
+    .toContain("capturedCopy requires a file target");
   expect(rejection(manifest({ targetShape: "directory", sources: ["localDirectory", "remoteRange"] })))
     .toContain("remoteRange requires a file target");
   expect(rejection(manifest({ sources: ["localFile", "remoteRange", "localDirectory"] })))
     .toContain("distinct and in the order");
 
-  const value = manifest({ sources: ["localFile", "localDirectory", "remoteRange"] });
-  expect(parseManifest(value).sources).toEqual(["localFile", "localDirectory", "remoteRange"]);
+  const value = manifest({ sources: ["localFile", "remoteRange", "capturedCopy"] });
+  expect(parseManifest(value).sources).toEqual(["localFile", "remoteRange", "capturedCopy"]);
   const repository = fixture([value]);
   try {
     expect(() => renderOutputs(repository.root)).toThrow("must define remote-sources");
@@ -75,6 +76,8 @@ test("v12 adds an opt-in file range authority", () => {
     const generated = renderOutputs(repository.root);
     expect(generated.find(({ path }) => path.endsWith("declaration.generated.rs"))?.content)
       .toMatch(/#\[cfg\(feature = "remote-sources"\)\]\s+OperationAuthorityKindV1::RemoteRangeRead/);
+    expect(generated.find(({ path }) => path.endsWith("declaration.generated.rs"))?.content)
+      .toMatch(/#\[cfg\(feature = "remote-sources"\)\]\s+OperationAuthorityKindV1::CapturedCopyRead/);
     expect(generated.find(({ path }) => path === OUTPUTS.workerCargo)?.content)
       .toContain('remote-sources = ["prisena-plugin-csv-probe?/remote-sources"]');
   } finally { repository.close(); }
@@ -525,8 +528,8 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v12");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v11" }))).toContain("v12");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v13");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v12" }))).toContain("v13");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -906,7 +909,7 @@ describe("format-plugin generator", () => {
       targetKind: "csvProbeTable", targetShape: "directory", sources: ["localDirectory"],
       recognition, open: { ...manifest().open as object, picker: "directory" }, ...overrides,
     });
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v12");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v13");
     const recognition = { directory: { markers: [{ path: "meta", kind: "directory" }, { path: "meta/hint", kind: "file" }] } };
     expect(parseManifest(directory(recognition)).recognition.directory?.markers).toHaveLength(2);
     expect(parseManifest(directory(recognition, { open: { ...manifest().open as object, picker: "tableWithMetadata" } })).open.picker).toBe("tableWithMetadata");

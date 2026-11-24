@@ -27,6 +27,8 @@ remote storage work, read the
 [restart plan](docs/research/remote-storage-restart-plan-20261119.md). Restore
 modules from commit `71f2d41a1`. Do not revive the Reader role, the funding
 ledgers, the patched transport crates or the controlled DataNode route.
+For SFTP and FTPS captured copies, read the
+[capture contract](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md).
 
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and

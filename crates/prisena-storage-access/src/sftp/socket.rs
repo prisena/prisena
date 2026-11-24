@@ -15,6 +15,7 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use crate::{ByteAllowance, IoContext, LimitAxis, StorageFailure, lock};
 
 pub(super) const CONTROL_BYTES: u64 = 64 * 1024;
+pub(super) const COPY_CLEANUP_BYTES: u64 = 1024 * 1024;
 const READ_BUFFER_BYTES: usize = 32 * 1024;
 const REKEY_SAFE_WIRE_BYTES: u64 = 768 * 1024 * 1024;
 
@@ -72,6 +73,38 @@ struct CleanupFlow {
     phase: Cleanup,
     reading: Option<Waker>,
     writing: Option<Waker>,
+}
+
+impl CleanupFlow {
+    fn io_budget(
+        &mut self,
+        usage: &ByteAllowance,
+        writing: bool,
+        cx: &Context<'_>,
+    ) -> Poll<Result<u64, StorageFailure>> {
+        let copy = usage.is_sftp_copy();
+        if copy && !matches!(self.phase, Cleanup::Before) {
+            usage.transfer_cleanup_checkpoint()?;
+        } else if let Err(error) = usage.checkpoint() {
+            if copy && matches!(error, StorageFailure::Canceled | StorageFailure::Deadline) {
+                self.phase = Cleanup::Paused;
+            } else {
+                return Poll::Ready(Err(error));
+            }
+        }
+        let waiting = if writing {
+            &mut self.writing
+        } else {
+            &mut self.reading
+        };
+        let window = ready!(self.phase.available(waiting, cx))?;
+        let remaining = if copy && matches!(self.phase, Cleanup::Before) {
+            usage.remaining().saturating_sub(COPY_CLEANUP_BYTES)
+        } else {
+            usage.remaining()
+        };
+        Poll::Ready(Ok(window.min(remaining)))
+    }
 }
 
 pub(super) struct SocketControl {
@@ -200,22 +233,17 @@ impl AsyncRead for BoundedSocket {
         }
         self.check_live(cx)?;
         let socket = &mut *self;
-        socket
-            .usage
-            .checkpoint()
-            .map_err(|error| socket.control.fail(error))?;
         let mut cleanup = lock(&socket.control.cleanup);
         let flow = &mut *cleanup;
-        let cleanup_bytes = ready!(flow.phase.available(&mut flow.reading, cx))
+        let budget = ready!(flow.io_budget(&socket.usage, false, cx))
             .map_err(|error| socket.control.fail(error))?;
         let mut receive = lock(&socket.control.receive);
         let wanted = target.remaining().min(socket.buffer.len());
         let count = (wanted as u64)
             .min(receive.end - receive.delivered)
-            .min(cleanup_bytes)
-            .min(socket.usage.remaining()) as usize;
+            .min(budget) as usize;
         if count == 0 {
-            let axis = if socket.usage.remaining() == 0 {
+            let axis = if budget == 0 {
                 LimitAxis::WireBytes
             } else {
                 LimitAxis::ProtocolInput
@@ -223,9 +251,7 @@ impl AsyncRead for BoundedSocket {
             return Poll::Ready(Err(socket.control.fail(StorageFailure::Limit(axis))));
         }
         let mut input = ReadBuf::new(&mut socket.buffer[..count]);
-        socket
-            .usage
-            .checkpoint()
+        ready!(flow.io_budget(&socket.usage, false, cx))
             .map_err(|error| socket.control.fail(error))?;
         ready!(Pin::new(&mut socket.tcp).poll_read(cx, &mut input))?;
         let count = input.filled().len() as u64;
@@ -251,25 +277,17 @@ impl AsyncWrite for BoundedSocket {
         }
         self.check_live(cx)?;
         let socket = &mut *self;
-        socket
-            .usage
-            .checkpoint()
-            .map_err(|error| socket.control.fail(error))?;
         let mut cleanup = lock(&socket.control.cleanup);
         let flow = &mut *cleanup;
-        let cleanup_bytes = ready!(flow.phase.available(&mut flow.writing, cx))
+        let budget = ready!(flow.io_budget(&socket.usage, true, cx))
             .map_err(|error| socket.control.fail(error))?;
-        let count = (bytes.len() as u64)
-            .min(socket.usage.remaining())
-            .min(cleanup_bytes) as usize;
+        let count = (bytes.len() as u64).min(budget) as usize;
         if count == 0 {
             return Poll::Ready(Err(socket
                 .control
                 .fail(StorageFailure::Limit(LimitAxis::WireBytes))));
         }
-        socket
-            .usage
-            .checkpoint()
+        ready!(flow.io_budget(&socket.usage, true, cx))
             .map_err(|error| socket.control.fail(error))?;
         let written = ready!(Pin::new(&mut socket.tcp).poll_write(cx, &bytes[..count]))?;
         socket
@@ -282,8 +300,7 @@ impl AsyncWrite for BoundedSocket {
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.check_live(cx)?;
-        self.usage
-            .checkpoint()
+        ready!(lock(&self.control.cleanup).io_budget(&self.usage, true, cx))
             .map_err(|error| self.control.fail(error))?;
         Pin::new(&mut self.tcp).poll_flush(cx)
     }

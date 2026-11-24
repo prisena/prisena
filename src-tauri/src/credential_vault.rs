@@ -153,6 +153,16 @@ impl CredentialVaultState {
         &self,
         window: &WebviewWindow<R>,
     ) -> Result<CredentialVaultReadiness, String> {
+        self.unlock_for_credential_until(window, std::future::pending())
+            .await
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn unlock_for_credential_until<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        canceled: impl Future<Output = ()> + Send,
+    ) -> Result<CredentialVaultReadiness, String> {
         let action = match self.projection().await.state {
             CredentialVaultStateKind::Unlocked => {
                 return Ok(CredentialVaultReadiness::AlreadyUnlocked);
@@ -161,7 +171,7 @@ impl CredentialVaultState {
             CredentialVaultStateKind::Uninitialized => CredentialVaultAction::Initialize,
             CredentialVaultStateKind::Locked => CredentialVaultAction::Unlock,
         };
-        Ok(if self.perform(window, action).await? {
+        Ok(if self.perform_until(window, action, canceled).await? {
             CredentialVaultReadiness::Canceled
         } else {
             // The caller holds a prepared Settings revision. Retry deferred
@@ -316,7 +326,19 @@ impl CredentialVaultState {
         window: &WebviewWindow<R>,
         action: CredentialVaultAction,
     ) -> Result<bool, String> {
+        self.perform_until(window, action, std::future::pending())
+            .await
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn perform_until<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        action: CredentialVaultAction,
+        canceled: impl Future<Output = ()> + Send,
+    ) -> Result<bool, String> {
         use crate::macos_vault_sheet::{VaultAnswer, VaultPrompt, present};
+        tokio::pin!(canceled);
         let status = self.projection().await;
         if status.state == CredentialVaultStateKind::Unavailable {
             return Err("vaultUnavailable".to_owned());
@@ -381,10 +403,20 @@ impl CredentialVaultState {
             },
             CredentialVaultAction::Lock | CredentialVaultAction::RetryCleanup => unreachable!(),
         };
-        match present(window, prompt).await? {
+        let answer = tokio::select! {
+            biased;
+            () = &mut canceled => return Ok(true),
+            answer = present(window, prompt) => answer?,
+        };
+        match answer {
             VaultAnswer::Canceled => Ok(true),
             VaultAnswer::Alternative if creating => {
-                if !confirm_default(window).await? {
+                let confirmed = tokio::select! {
+                    biased;
+                    () = &mut canceled => return Ok(true),
+                    confirmed = confirm_default(window) => confirmed?,
+                };
+                if !confirmed {
                     return Ok(true);
                 }
                 if matches!(action, CredentialVaultAction::Reset) {

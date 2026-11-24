@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open SFTP Parquet files through bounded Host-captured copies in the
+  remote development build. Preview, Page reads and SQL share the copy's
+  SHA-256 Revision and read-only descriptor.
+
 - Browse saved FTPS directories in the remote development Explorer. MLSD
   streams bounded windows through Host Storage Access and reports coverage
   after authenticated transfer completion. Cancellation retires the data

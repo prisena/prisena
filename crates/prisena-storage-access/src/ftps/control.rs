@@ -567,12 +567,12 @@ impl ControlSession {
         let settled = if allowance.calls > 0
             && allowance.bytes > 0
             && deadline > Instant::now()
-            && io.ftps_cleanup_checkpoint().is_ok()
+            && io.transfer_cleanup_checkpoint().is_ok()
         {
             self.wire.begin_ticketed_cleanup(allowance.bytes, deadline);
             tokio::select! {
                 biased;
-                () = io.ftps_cleanup_revoked() => false,
+                () = io.transfer_cleanup_revoked() => false,
                 result = timeout_at(deadline, self.cleanup_command(io, step)) => matches!(result, Ok(Ok(()))),
             }
         } else {
@@ -597,7 +597,7 @@ impl ControlSession {
             FtpsCleanupStep::Quit => (b"QUIT".as_slice(), 1),
             FtpsCleanupStep::JoinTask => return Err(StorageFailure::Internal),
         };
-        io.ftps_cleanup_command()?;
+        io.transfer_cleanup_command()?;
         write_command(&mut self.control, verb, None, &self.wire).await?;
         for _ in 0..maximum_replies {
             let reply = read_reply(

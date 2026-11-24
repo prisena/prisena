@@ -54,6 +54,10 @@
 //! Chunk in every Row Group, or a group's Members.
 
 use datafusion::arrow::datatypes::SchemaRef;
+use prisena_format_worker_runtime::{
+    CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyProtocol, CapturedCopyProvenance,
+    CapturedCopyTimePrecision,
+};
 use prisena_model::document::{
     BYTE_WINDOW_BYTES, Block, BlockProvenance, BlockTone, BlockTool, Breadcrumb, ByteFact,
     ByteField, ByteSegment, ByteTone, ByteView, ColumnTone, DetailPart, DocumentOverviewV1,
@@ -1042,6 +1046,7 @@ pub(crate) fn open_document(
     overview: &ParquetOverview,
     arrow_schema: &SchemaRef,
     account: &OpenAccount,
+    copy: Option<&CapturedCopyProvenance>,
 ) -> InspectionDocumentV1 {
     let outline = vec![OutlineNode {
         id: "file".into(),
@@ -1084,7 +1089,7 @@ pub(crate) fn open_document(
         label_of(&overview.source_name),
         outline,
         vec![
-            overview_page(overview, arrow_schema, account),
+            overview_page(overview, arrow_schema, account, copy),
             Page {
                 id: SCHEMA.into(),
                 title: "Schema".into(),
@@ -1111,6 +1116,80 @@ pub(crate) fn open_document(
             },
         ],
     )
+}
+
+fn copy_time(millis: u64) -> String {
+    i64::try_from(millis)
+        .ok()
+        .and_then(datafusion::arrow::temporal_conversions::timestamp_ms_to_datetime)
+        .map(|time| time.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        .unwrap_or_else(|| "Unavailable".into())
+}
+
+fn copy_source(copy: &CapturedCopyProvenance) -> Block {
+    properties(
+        "Source",
+        icon::DATA_FILE,
+        vec![
+            key(
+                "Access",
+                text(match copy.protocol {
+                    CapturedCopyProtocol::Sftp => "Copy · SFTP",
+                    CapturedCopyProtocol::Ftps => "Copy · FTPS",
+                }),
+            )
+            .lead(),
+            key("Provenance", text("Captured copy (observational)")),
+            key("Copied from", Value::path(text_of(&copy.path_display))),
+            key("Copy size", Value::bytes(copy.size)),
+            key("Copy Revision", Value::revision(copy.content_revision()))
+                .with_detail("SHA-256 over the received bytes"),
+            key(
+                "Capture started",
+                Value::timestamp(copy_time(copy.capture_started_unix_millis)),
+            ),
+            key(
+                "Capture completed",
+                Value::timestamp(copy_time(copy.capture_completed_unix_millis)),
+            ),
+        ],
+    )
+}
+
+fn copy_observations(overview: &ParquetOverview, copy: &CapturedCopyProvenance) -> Block {
+    let mut rows = vec![
+        key("Server modified", Value::code(overview.modified_at.clone())),
+        key(
+            "Modification precision",
+            text(match copy.server_modified.precision {
+                CapturedCopyTimePrecision::Seconds => "Seconds",
+                CapturedCopyTimePrecision::Milliseconds => "Milliseconds",
+                CapturedCopyTimePrecision::Nanoseconds => "Nanoseconds",
+            }),
+        ),
+        key(
+            "Length basis",
+            text(match copy.length_basis {
+                CapturedCopyLengthBasis::Exact => "Exact length reported before transfer",
+                CapturedCopyLengthBasis::StreamEnd => "Authenticated stream end",
+            }),
+        ),
+    ];
+    rows.extend(copy.checks.iter().map(|check| key("Passed check", text(match check {
+        CapturedCopyCheck::SizeAndModifiedTimeUnchanged => "The file type, size and modification time agreed before and after transfer",
+        CapturedCopyCheck::OpenHandleAgreed => "Open handle checks agreed at open, every 64 MiB and completion. The server acknowledged close.",
+        CapturedCopyCheck::EndOfFileAtSize => "READ at the reported size returned EOF",
+        CapturedCopyCheck::AuthenticatedStreamEnd => "Pinned TLS data channel ended with close_notify, EOF and 226 or 250",
+        CapturedCopyCheck::UniqueFactUnchanged => "MLST unique agreed before and after on the same control connection",
+    }))));
+    rows.push(key(
+        "Observation limit",
+        text(
+            "Same-size rewrites within the reported modification-time precision can go undetected.",
+        ),
+    ));
+    properties("Source observations", icon::DATA_FILE, rows)
+        .with_provenance(BlockProvenance::ObservedRead)
 }
 
 /// The file's four headline readings, the metric strip the Overview opens
@@ -1155,6 +1234,7 @@ fn overview_page(
     overview: &ParquetOverview,
     arrow_schema: &SchemaRef,
     account: &OpenAccount,
+    copy: Option<&CapturedCopyProvenance>,
 ) -> Page {
     // The footer's codec summary names the codecs and the encodings the file
     // uses in one list, read as one summary.
@@ -1176,23 +1256,28 @@ fn overview_page(
     let mut blocks = vec![
         file_metrics(overview),
         quick_look(QuickLookSubject::target()),
-        properties(
-            "Source",
-            icon::DATA_FILE,
-            vec![
-                key("Path", Value::path(text_of(&overview.source_path))),
-                key("File size", Value::bytes(overview.file_size)),
-                key(
-                    "Revision",
-                    Value::revision(text_of(&overview.source_revision)),
-                ),
-                key(
-                    "Modified",
-                    Value::timestamp(label_of(&overview.modified_at)),
+        copy.map_or_else(
+            || {
+                properties(
+                    "Source",
+                    icon::DATA_FILE,
+                    vec![
+                        key("Path", Value::path(text_of(&overview.source_path))),
+                        key("File size", Value::bytes(overview.file_size)),
+                        key(
+                            "Revision",
+                            Value::revision(text_of(&overview.source_revision)),
+                        ),
+                        key(
+                            "Modified",
+                            Value::timestamp(label_of(&overview.modified_at)),
+                        )
+                        .trace(),
+                        key("Revision binding", Value::text("Verified")).trace(),
+                    ],
                 )
-                .trace(),
-                key("Revision binding", Value::text("Verified")).trace(),
-            ],
+            },
+            copy_source,
         ),
         properties(
             "Format",
@@ -1235,6 +1320,9 @@ fn overview_page(
             ],
         ),
     ];
+    if let Some(copy) = copy {
+        blocks.insert(3, copy_observations(overview, copy));
+    }
     // What the Open Attempt could not settle is the file's, so the Properties
     // Tool states it with the file's other properties.
     blocks.extend(
@@ -4007,7 +4095,7 @@ mod tests {
     fn the_open_document_lists_the_landing_schema_and_row_groups_pages() {
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         document.validate().unwrap();
         let ids = document
             .pages
@@ -4142,7 +4230,7 @@ mod tests {
     fn every_metric_has_a_caption_including_absent_and_zero_readings() {
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         let groups = get_row_groups(&subject, 0, 100).unwrap();
         let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
@@ -5812,7 +5900,7 @@ mod tests {
         use prisena_plugin_sdk::document_support::drawn::Glyphs;
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         let mut glyphs = Glyphs::default();
         glyphs.outline(&document.outline);
         document.pages.iter().for_each(|page| glyphs.page(page));

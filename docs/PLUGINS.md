@@ -82,7 +82,7 @@ and the frontend is not.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v12`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v13`
 document of at most 1 MiB with a closed set of fields. The plugin directory
 holds its native crate, its optional `leaf/` and `wire/` crates, and its
 optional `frontend/`, `generator/` and `i18n/` sources. A plugin may
@@ -90,14 +90,14 @@ also include a `README.md` with its own authoring and verification notes.
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v12` |
+| `schemaVersion` | `prisena-format-plugin-source-v13` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | At least one source for Open, LiveRead and Query. Declare distinct entries in the order `localFile`, `localDirectory`, `remoteRange`. Range authority requires a file target and an [opt-in build](#remote-range-sources). |
+| `sources` | At least one source for Open, LiveRead and Query. Declaration order is `localFile`, `localDirectory`, `remoteRange`, `capturedCopy`. The two remote authorities require a file target and an [opt-in build](#remote-range-sources). |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` use the application or declared plugin catalog. `icon` is a Workbench icon, `order` is unique (0–65535), and `picker` is `file`, `directory` or `tableWithMetadata`. Optional `start` gives a label and help. Optional `progress` names the metadata capture unit with a label, detail and icon. |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -156,7 +156,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v12",
+  "schemaVersion": "prisena-format-plugin-source-v13",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",

@@ -6,6 +6,7 @@ mod check;
 mod contract;
 mod session;
 
+pub mod capture;
 #[cfg(feature = "ftps")]
 pub mod ftps;
 #[cfg(feature = "hdfs")]
@@ -31,6 +32,8 @@ use budget::{RangeScheduler, SignInLimiter};
 use session::{Operation, Sessions, VaultAdmission};
 
 pub use admission::CallAdmission;
+#[cfg(feature = "sftp")]
+pub use budget::CAPTURE_COPY_ENVELOPE;
 pub use budget::{
     ByteAllowance, IoContext, JOB_ACTIVE_RANGES, JOB_QUEUED_RANGES, JOB_RANGE_BUFFER_BYTES,
     LIST_DIRECTORY_ENVELOPE, LIVE_READ_ENVELOPE, MAX_RANGE_BYTES, OPEN_ENVELOPE, OperationEnvelope,

@@ -1,4 +1,5 @@
 //! Reproducible loopback/temporary-directory measurements, not native acceptance.
+use super::recognition::Recognizer;
 use super::tests::{fixture, local, observe, outcome, service};
 use super::*;
 use crate::workspace_root::*;
@@ -498,7 +499,7 @@ async fn ps_c_recognition_settles_siblings_in_one_turn() {
     let browser = ps_c::service();
     let document = local(&browser, directory.path()).await;
     let window = first_window_rows(&browser, &document, 4, 4).await.unwrap();
-    browser.state.lock().unwrap().recognizer = Some(Arc::new(Names));
+    browser.state.lock().unwrap().recognizer = Some(Recognizer::Local(Arc::new(Names)));
     browser.recognize_next().await;
     let state = browser.state.lock().unwrap();
     let engine = state.engine.as_ref().unwrap();

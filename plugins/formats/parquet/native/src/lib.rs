@@ -16,8 +16,8 @@ use std::time::Instant;
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, DeveloperDetailStorage,
-    JobExecutionContext, RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, CapturedCopyProvenance,
+    DeveloperDetailStorage, JobExecutionContext, RetainedProjectionRequest,
 };
 #[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
@@ -48,7 +48,9 @@ use prisena_plugin_sdk::document_support::{
 };
 use prisena_plugin_sdk::failure::ResultFailureExt;
 use prisena_plugin_sdk::operation_scope::{OpenScope, bind_session_source};
-use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, encode, query_revision};
+use prisena_plugin_sdk::plugin_support::{
+    current_thread_runtime, decode, encode, query_revision, source_access_failure,
+};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::SessionStore;
 use serde::Deserialize;
@@ -61,7 +63,8 @@ use crate::document::{
     schema_page,
 };
 use crate::source::{
-    JobReadBudget, ReadPurpose, WorkerParquetReader, guarded_table_provider, local_open_file,
+    JobReadBudget, ReadPurpose, WorkerParquetReader, apply_copy_provenance, guarded_table_provider,
+    local_open_file,
 };
 #[cfg(feature = "generate")]
 use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
@@ -127,6 +130,7 @@ struct ParquetSession {
     source_reference: String,
     subject: ParquetSubject,
     overview: ParquetOverview,
+    copy: Option<Box<CapturedCopyProvenance>>,
     /// The file's top-level Arrow field count: the column population of a
     /// file or Row Group Preview window.
     file_fields: u64,
@@ -448,6 +452,7 @@ impl ParquetAdapter {
             );
         };
 
+        let mut copy = None;
         let (subject, mut overview) = match source.is_remote_range() {
             #[cfg(feature = "remote-sources")]
             true => {
@@ -492,7 +497,17 @@ impl ParquetAdapter {
             #[cfg(not(feature = "remote-sources"))]
             true => return Err(AdapterFailure::new("unsupportedSource", "source")),
             false => {
-                let file = local_open_file(&source, table_member)?;
+                let file = if source.is_captured_copy() {
+                    if !cfg!(feature = "remote-sources") || table_member.is_some() {
+                        return Err(AdapterFailure::new("unsupportedSource", "captured-copy"));
+                    }
+                    let (file, provenance) =
+                        source.captured_copy_file().map_err(source_access_failure)?;
+                    copy = Some(Box::new(provenance));
+                    file
+                } else {
+                    local_open_file(&source, table_member)?
+                };
                 let capture = Arc::new(WorkerCaptureControl::new(
                     context.clone(),
                     open.deadline()?,
@@ -525,6 +540,9 @@ impl ParquetAdapter {
                 (subject, overview)
             }
         };
+        if let Some(copy) = &copy {
+            apply_copy_provenance(&mut overview, copy)?;
+        }
         context.check_cancelled()?;
         let document_scope =
             context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenDocument);
@@ -542,6 +560,17 @@ impl ParquetAdapter {
                 let retained_bytes = subject
                     .retained_bytes()
                     .checked_add(overview_bytes)
+                    .and_then(|total| {
+                        total.checked_add(copy.as_ref().map_or(0, |copy| {
+                            (std::mem::size_of_val(copy.as_ref())
+                                + copy.endpoint_display.capacity()
+                                + copy.path_display.capacity()
+                                + copy.checks.capacity()
+                                    * std::mem::size_of::<
+                                        prisena_format_worker_runtime::CapturedCopyCheck,
+                                    >()) as u64
+                        }))
+                    })
                     .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
                 let arrow_schema = parquet_arrow_schema(&subject).map_err(|reason| {
                     failure_with_local_detail(
@@ -560,6 +589,7 @@ impl ParquetAdapter {
                             retained_bytes,
                             counts: subject.structure_counts(),
                         },
+                        copy.as_deref(),
                     ),
                 )?;
                 Ok((private_result, retained_bytes, arrow_schema))
@@ -572,6 +602,7 @@ impl ParquetAdapter {
             source_reference: source.source_reference().to_owned(),
             subject,
             overview,
+            copy,
             file_fields: arrow_schema.fields().len() as u64,
             query_revision,
             projection_limit: usize::try_from(job.read_policy.evidence_window_rows)
@@ -624,7 +655,10 @@ impl ParquetAdapter {
         let trail = preview_scope(&scope, column_path.as_deref());
         encode_preview_rows(
             &scope,
-            PreviewLabels { scope: &trail },
+            PreviewLabels {
+                scope: &trail,
+                copy: session.copy.as_deref(),
+            },
             preview,
             offset,
             limit,
@@ -812,8 +846,16 @@ fn prepare_reader(
         )?;
         return Ok(WorkerParquetReader::range(source, budget));
     }
-    #[cfg(not(feature = "remote-sources"))]
-    let _ = source;
+    match (&session.copy, source.is_captured_copy()) {
+        (None, false) => {}
+        (Some(expected), true) => {
+            let (_, observed) = source.captured_copy_file().map_err(source_access_failure)?;
+            if &observed != expected.as_ref() {
+                return Err(AdapterFailure::new("sourceChanged", "revision"));
+            }
+        }
+        _ => return Err(AdapterFailure::new("sourceChanged", "revision")),
+    }
     let budget = JobReadBudget::new(context, purpose, &session.remote_read_budget, None)?;
     ensure_unchanged(subject).map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
     Ok(WorkerParquetReader::local(

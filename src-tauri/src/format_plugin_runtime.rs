@@ -292,6 +292,29 @@ impl FormatPluginRuntime {
             .map_err(availability_error)
     }
 
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn validate_captured_copy_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), String> {
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .validate_captured_copy_source(selection)
+            .map_err(availability_error)
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn captured_copy_recognition(
+        &self,
+    ) -> Option<prisena_core::workspace_root::RemoteRecognition> {
+        use prisena_format_plugin_host::contract::SourceMode;
+
+        let catalog = self.supervisor()?.recognition_catalog();
+        Some(prisena_core::workspace_root::RemoteRecognition::new(
+            catalog.extensions_for_source_mode(SourceMode::CapturedCopy),
+        ))
+    }
+
     pub(crate) fn validate_plugin_default(
         &self,
         format_id: &str,

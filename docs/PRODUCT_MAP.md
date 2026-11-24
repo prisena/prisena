@@ -72,6 +72,11 @@ Parquet object and run bounded Preview, Page reads and read-only SQL
 through the same Host Range Channel.
 [Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
 
+A declared Parquet file on an SFTP Mount supports **Open Copy**. The Host
+captures up to 512 MiB and gives the Worker an unnamed read-only descriptor.
+Inspection, Preview, Page reads and SQL share that copy's SHA-256 Revision.
+[SFTP Open Copy](SFTP_CONNECTIONS.md#opening-files)
+
 The remote development selection manages explicit and implicit FTPS
 Connections, local passwords and leaf-certificate pins. Check Path probes
 the saved directory and Explorer browses it through the Host.
@@ -319,7 +324,7 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- SFTP/FTPS captured copies through the Storage Access Layer.
+- FTPS captured copies through the Storage Access Layer.
   [Remote storage stages](research/remote-storage-restart-plan-20261119.md#7-分阶段计划)
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,

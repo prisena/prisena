@@ -50,6 +50,9 @@ use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, 
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
+#[cfg(prisena_remote_sources)]
+mod open_copy;
+
 const OPEN_FILE_MENU_ID: &str = "prisena.file.open";
 #[cfg(prisena_loopback)]
 const OPEN_LOOPBACK_FILE_MENU_ID: &str = "prisena.file.open-loopback";
@@ -605,10 +608,8 @@ impl SelectedHostState {
                 .retain(|_, owner| owner != window.label());
             (summary, previous)
         };
-        if let Some(previous) = previous
-            && let Some(browser) = workbench.existing_storage_browser()
-        {
-            browser.remove_root(&previous.root_id);
+        if let Some(previous) = previous {
+            workbench.remove_browser_root(&previous.root_id);
         }
         Ok(summary)
     }
@@ -835,15 +836,13 @@ impl SelectedHostState {
                         if summary.root_id == root.root_id {
                             browser.rebind_sftp_root(&root.root_id, &next);
                         } else {
-                            browser.remove_root(&root.root_id);
+                            workbench.remove_browser_root(&root.root_id);
                         }
                     }
                 }
                 Err(_) => {
-                    if workspace.remove(&root.root_id).unwrap_or(false)
-                        && let Some(browser) = workbench.existing_storage_browser()
-                    {
-                        browser.remove_root(&root.root_id);
+                    if workspace.remove(&root.root_id).unwrap_or(false) {
+                        workbench.remove_browser_root(&root.root_id);
                     }
                 }
             }
@@ -1093,6 +1092,25 @@ async fn dispatch_format_operation<R: Runtime>(
             availability.select_operation(&operation_key, Some(&worker_group_id))?
         }
     };
+    #[cfg(prisena_remote_sources)]
+    if let Some(job) = workbench
+        .reserve_open_copy(&target)
+        .map_err(command_error)?
+    {
+        return open_copy::dispatch(open_copy::Dispatch {
+            window,
+            host: state.inner().clone(),
+            workbench,
+            job,
+            selection,
+            availability,
+            operation_key,
+            target,
+            payload,
+            policy,
+            on_event,
+        });
+    }
     let owner = window.label().to_owned();
     let ready = tauri::async_runtime::spawn_blocking(move || {
         availability.acquire_operation(&selection, &owner)
@@ -1724,6 +1742,8 @@ async fn observe_browser<R: Runtime>(
                 let source_document = document.clone();
                 #[cfg(prisena_remote_sources)]
                 let process = Arc::clone(&state.inner.process);
+                #[cfg(prisena_remote_sources)]
+                let app = window.app_handle().clone();
                 let prepare = tauri::async_runtime::spawn(async move {
                     #[cfg(prisena_remote_sources)]
                     if workbench
@@ -1751,8 +1771,18 @@ async fn observe_browser<R: Runtime>(
                         let storage = process
                             .storage_access()
                             .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
+                        let recognition = app
+                            .try_state::<format_plugin_runtime::FormatPluginRuntime>()
+                            .and_then(|plugins| plugins.captured_copy_recognition());
                         return source_browser
-                            .prepare_sftp_source(workbench, source_document, root, &permit, storage)
+                            .prepare_sftp_source(
+                                workbench,
+                                source_document,
+                                root,
+                                &permit,
+                                storage,
+                                recognition,
+                            )
                             .await;
                     }
                     #[cfg(prisena_remote_sources)]
@@ -1964,9 +1994,6 @@ async fn accept_browser_entry_source<R: Runtime>(
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     request: prisena_core::host_api::BrowserSourceRequest,
 ) -> Result<prisena_core::SourceAcceptance, String> {
-    if request.copy.is_some() {
-        return Err("storageBrowserInvalidRequest".to_owned());
-    }
     request
         .validate()
         .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
@@ -1983,6 +2010,32 @@ async fn accept_browser_entry_source<R: Runtime>(
         .map_err(|error| {
             prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
         })?;
+    #[cfg(prisena_remote_sources)]
+    if source.is_captured_copy() {
+        let consent = request
+            .copy
+            .ok_or_else(|| "storageBrowserInvalidRequest".to_owned())?;
+        format_plugins.validate_captured_copy_source(&selected)?;
+        let check = open_copy::binding_check(&window);
+        return tauri::async_runtime::spawn_blocking(move || {
+            guard.accept_source(|| {
+                workbench
+                    .accept_browser_copy_source(
+                        &selected,
+                        &request.open_request_id,
+                        source,
+                        consent,
+                        check,
+                    )
+                    .map_err(command_error)
+            })
+        })
+        .await
+        .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?;
+    }
+    if request.copy.is_some() {
+        return Err("storageBrowserInvalidRequest".to_owned());
+    }
     if source.is_remote_range() {
         format_plugins.validate_range_file_source(&selected)?;
     } else {
@@ -2189,13 +2242,36 @@ async fn reopen_session_source<R: Runtime>(
     let workbench = state.source_workbench(&window)?;
     let guard =
         crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
-    let selected = request
-        .operation_key
-        .as_deref()
-        .map(|operation| {
-            format_plugins.select_operation(operation, request.worker_group_id.as_deref())
-        })
+    #[cfg(prisena_remote_sources)]
+    let copy_route = if matches!(
+        workbench
+            .session_source_access(&request.session_handle)
+            .map_err(command_error)?,
+        prisena_core::HostSessionSourceAccess::CapturedCopy { .. }
+    ) {
+        Some(
+            workbench
+                .session_open_operation(&request.session_handle)
+                .map_err(command_error)?,
+        )
+    } else {
+        None
+    };
+    let operation = request.operation_key.as_deref();
+    let provider = request.worker_group_id.as_deref();
+    #[cfg(prisena_remote_sources)]
+    let (operation, provider) = copy_route
+        .as_ref()
+        .map_or((operation, provider), |(group, key)| {
+            (operation.or(Some(key)), provider.or(Some(group)))
+        });
+    let selected = operation
+        .map(|key| format_plugins.select_operation(key, provider))
         .transpose()?;
+    #[cfg(prisena_remote_sources)]
+    if let (Some(_), Some(selection)) = (&copy_route, &selected) {
+        format_plugins.validate_captured_copy_source(selection)?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         guard.accept_source(|| {
             match selected.as_ref() {
@@ -2573,6 +2649,13 @@ pub fn run() {
         .manage(editor_windows::EditorWindowDirectory::default())
         .manage(crate::query_menu::QueryMenuState::default())
         .setup(move |app| {
+            #[cfg(prisena_remote_sources)]
+            {
+                let process = Arc::clone(&setup_host.inner.process);
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = process.initialize_capture_store();
+                });
+            }
             application_settings_runtime::install_application_settings(app)
                 .map_err(std::io::Error::other)?;
             crate::workbench_state::install_workbench_state(app);

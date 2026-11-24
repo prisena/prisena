@@ -84,11 +84,33 @@ impl JobEventHub {
         dispatched: &FormatDispatchResponse,
         channel: JobEventChannel,
     ) {
+        self.watch_inner(workbench, dispatched, channel, true);
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn watch_after_copy(
+        &self,
+        workbench: Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+        channel: JobEventChannel,
+    ) {
+        self.watch_inner(workbench, dispatched, channel, false);
+    }
+
+    fn watch_inner(
+        &self,
+        workbench: Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+        channel: JobEventChannel,
+        announce: bool,
+    ) {
         let job_id = dispatched.job_id.clone();
-        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
-        let _ = channel.send(FormatJobEvent::Submitted {
-            job_id: job_id.clone(),
-        });
+        if announce {
+            crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
+            let _ = channel.send(FormatJobEvent::Submitted {
+                job_id: job_id.clone(),
+            });
+        }
         let Some(worker) = workbench.job_worker(&job_id) else {
             crate::performance_capture::recorder().job_settled(workbench.window_id(), &job_id);
             let _ = channel.send(host_failure(
@@ -351,6 +373,26 @@ fn read(batch: WatchBatch, worker: &WorkerPresentationBinding) -> Vec<(u64, Read
         for ((id, job_id), reading) in jobs.into_iter().zip(polled) {
             if let Ok(Some(snapshot)) = &reading {
                 observe_worker_diagnostics(&workbench, &job_id, snapshot);
+                #[cfg(prisena_remote_sources)]
+                if snapshot.state == JobState::Succeeded as i32
+                    && let Some(grace) = workbench.copy_result_grace(&job_id)
+                {
+                    let pending = Arc::downgrade(&workbench);
+                    let worker = worker.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(grace).await;
+                        if let Some(workbench) = pending.upgrade() {
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                workbench.forget_settled_jobs(&worker)
+                            })
+                            .await;
+                        }
+                    });
+                }
+            }
+            #[cfg(prisena_remote_sources)]
+            if !matches!(&reading, Ok(Some(_))) {
+                workbench.retire_lost_copy_job(&job_id);
             }
             readings.push((id, Reading { job_id, reading }));
         }
@@ -470,7 +512,7 @@ fn worker_timing(snapshot: &JobSnapshot) -> Option<FormatJobWorkerTiming> {
 }
 
 /// A `failed` event carrying a Host error's fixed code and subject.
-fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
+pub(crate) fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
     FormatJobEvent::Failed {
         job_id,
         code: serde_json::to_value(error.code)
