@@ -38,8 +38,9 @@
   实现 `NativeAccess`。它的三个动作是 `check`、`list`（一层目录）和 `open`
   （返回持有的文件描述符）。成员以描述符持有，读取用 `pread`。
 - 成员见证是本地 `fstat`：设备号、inode、长度、mtime 和 ctime。每读 64 KiB 前后
-  都重新检查一次。每个 Query 在开始和收尾时各重新验证一次全部 Required 成员和
-  Required 目录；Required 目录要重新列出，名字、类型和每项见证都必须相等。
+  都重新检查一次。Open 之后的每次操作（Preview、Query）在开始和收尾时各重新验证
+  一次全部 Required 成员和 Required 目录；Required 目录要重新列出，名字、类型和
+  每项见证都必须相等。
   Discovery 目录在 Open 之后不再重列。
 - 默认上限（`TableInputLimits`）：64 次列表、65,536 个目录项、512 个成员、每次读
   1 MiB、元数据合计 8 MiB；格式只能收窄。路径必须是相对路径，最多 32 段，不能有
