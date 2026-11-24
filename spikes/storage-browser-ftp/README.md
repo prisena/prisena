@@ -31,6 +31,25 @@ Path Checks, and the reported directory or refusal.
 The JSON record includes the implementation hashes,
 the original container cohort and cleanup.
 
+On 2026-11-24, the six Host and saved-path profiles passed at
+`9c8cb6d3100ce0cc498d258f7efa4be3ac112692`. The paired macOS 27.0.1
+smoke used `build-configs/loopback-development.json` and Worker Build ID
+`2f8f2c329e303e15`. The Host and Worker SHA-256 digests were
+`95fad980d9d71f2cae2feb5e92237cbb5cb7a491f696f323740f337b6ab568fe` and
+`c12e8097acc2056c2a4fd74637795c90b155be6216b41bc57eebfc380cd412d1`.
+
+Computer Use saved the explicit Pure-FTPd password through the native
+Vault sheet, verified the local Connection Check and matched the
+first-contact fingerprint with the Vault locked. Escape canceled
+certificate confirmation. After explicit Trust, Check Path prompted to
+unlock. Cancel kept the Vault locked. Unlocking produced an authenticated
+directory result with 14 names. The implicit ProFTPD Connection showed its
+TLS mode in both sheets and returned 13 names with two omissions.
+Return left the certificate sheet open during the smoke. The combined
+native acceptance tracks that keyboard case.
+[PR #1253](https://github.com/prisena/prisena/pull/1253) ·
+[Combined acceptance](https://github.com/prisena/prisena/issues/1248)
+
 ## Driving the formal Driver (WP11a)
 
 `./run.sh` now drives the formal prisena-core Driver by default
