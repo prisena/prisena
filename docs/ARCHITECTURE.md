@@ -1210,16 +1210,21 @@ The backend uses `MLST` for metadata and `MLSD` for directory names.
 It responds to an authenticated TLS end before checking the server's
 transfer completion. Its directory evidence retains the Pure-FTPd
 truncation indication and any PASV-advertised endpoint. The client dials
-the control peer's address. Both sockets share the operation's wire
-ceiling. At a listing limit, the backend drops the data socket and attempts
-bounded ABOR and NOOP before retiring the control socket. An external stop
-retires both sockets locally. On the remote development selection, native
+the control peer's address. Both sockets share the operation's 64 MiB wire
+ceiling. The Explorer Driver takes one ticket for authentication and one
+for MLSD. The latter admits each 128-entry output window under the same
+physical stream. The operation also enforces the 15-second directory
+envelope and the Browser's inspected-entry ceiling. Up to 1 MiB of the
+wire allowance is reserved for cleanup. At a listing limit or on stop,
+Explorer drops the data socket, then uses separate cleanup tickets for
+ABOR, NOOP and QUIT. QUIT requires a synchronized control connection.
+Revoked browsing authority or unavailable cleanup retires the socket
+locally. On the remote development selection, native
 Connections save FTPS passwords in PFTP Vault records and confirm a
 certificate from an exact control-connection observation. Check Path uses
 one session for MLST and a bounded MLSD view of an admitted directory.
-Browser-owned protocol cleanup is part of the Explorer integration.
 [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
-[FTPS Connections and Path Checks](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
+[FTPS Connections and browsing](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers

@@ -12,6 +12,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Browse saved FTPS directories in the remote development Explorer. MLSD
+  streams bounded windows through Host Storage Access and reports coverage
+  after authenticated transfer completion. Cancellation retires the data
+  socket and bounds cleanup of the original control connection.
+
 - Restore native FTPS Connections, password entry, certificate confirmation,
   and literal mounted path checks in the remote development build.
 

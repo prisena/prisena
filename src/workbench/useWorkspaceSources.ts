@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi } from "../api";
-import { connectConnectionRegistryChanges, openHdfsMountedRoot, openS3MountedRoot, openSftpMountedRoot } from "../api/connections";
+import {
+  connectConnectionRegistryChanges,
+  openFtpsMountedRoot,
+  openHdfsMountedRoot,
+  openS3MountedRoot,
+  openSftpMountedRoot,
+} from "../api/connections";
 import { subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
 import { BUILD_REMOTE_SOURCES } from "../buildSelection";
 import {
@@ -24,6 +30,7 @@ import type {
 } from "../types";
 import type { PickResult } from "../api/types";
 import { type FormatId } from "../formats/frontend/catalog";
+import type { ConnectionAccess } from "../generated/wire/types";
 import { openableFormatManifests } from "../formats/frontend/targetPresentation";
 import { overviewFileRoute, routeForLatestRevision } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
@@ -284,13 +291,18 @@ export function useWorkspaceSources({
   }, [dispatch]);
 
   const openMountedWorkspaceRoot = useCallback(async (
-    mountId: string, expectedDocumentRevision: number, protocol: "hdfs" | "s3" | "sftp" = "hdfs",
+    mountId: string, expectedDocumentRevision: number, protocol: ConnectionAccess["protocol"] = "hdfs",
   ) => {
     if (!BUILD_REMOTE_SOURCES || !dispatch({ type: "workspace-root/selection-started" })) return false;
     nativeRootSyncSequenceRef.current += 1;
     try {
-      const open = protocol === "s3" ? openS3MountedRoot : protocol === "sftp" ? openSftpMountedRoot : openHdfsMountedRoot;
-      const root = await open(mountId, expectedDocumentRevision);
+      const open = {
+        ftps: openFtpsMountedRoot,
+        hdfs: openHdfsMountedRoot,
+        s3: openS3MountedRoot,
+        sftp: openSftpMountedRoot,
+      };
+      const root = await open[protocol](mountId, expectedDocumentRevision);
       dispatch({ type: "workspace-root/added", root });
       void synchronizeWindowWorkspaceRoot();
       return true;

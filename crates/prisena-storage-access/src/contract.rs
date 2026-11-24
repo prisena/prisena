@@ -485,6 +485,16 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
     }
 
+    #[cfg(feature = "ftps")]
+    fn browse_ftps<'a>(
+        &'a self,
+        _request: crate::ftps::FtpsBrowseRequest,
+        _io: IoContext,
+        _admission: &'a dyn crate::ftps::FtpsBrowseAdmission,
+    ) -> BackendFuture<'a, crate::ftps::FtpsDirectoryEnd> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
     fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch>;
     fn stat(&self, request: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat>;
     fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>>;

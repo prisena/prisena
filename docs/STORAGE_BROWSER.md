@@ -1,7 +1,7 @@
 # Storage Browser architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock HDFS, S3 and SFTP browsing.
+> uses the Host Storage Access Layer for stock HDFS, S3, SFTP and FTPS browsing.
 > The later WP10–WP12 and controlled HDFS sections describe the paused branch.
 > [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
@@ -121,7 +121,25 @@ for MLST and MLSD. It reports
 the server's file type or one bounded directory batch with a look-ahead
 name. It distinguishes authenticated completion, truncation, indeterminate
 paths, interrupted transfers, trust refusals and transport errors.
-Explorer browsing is tracked in [#1245](https://github.com/prisena/prisena/issues/1245).
+
+**Open in This Window** binds the saved Mount to Explorer. An explicit
+browsing gesture activates it. First contact can observe the original
+server certificate without acquiring a password. After confirmation each
+new directory operation borrows the exact Vault Binding and opens a
+disposable FTPS control connection. Active directories use the existing
+FTPS calibration and recovery policy. Edits and trust decisions fence
+pending work. A trust or Connection Revision change retains the Root and
+requires another browsing gesture. A different mounted path receives a new
+Root identity.
+
+Explorer uses MLSD and delivers bounded windows in server order. A legal
+end requires authenticated TLS close and a 226 or 250 control reply.
+The coverage reports server truncation and names the client could not
+represent. Cancellation drops the data socket first. A live control
+connection can then use separate bounded tickets for ABOR, the NOOP
+sentinel and QUIT. The session retires when the operation ends.
+File reads are tracked in the captured-copy stage.
+[FTPS captured copies](https://github.com/prisena/prisena/issues/1247)
 
 ### Observation contract and earlier implementations
 

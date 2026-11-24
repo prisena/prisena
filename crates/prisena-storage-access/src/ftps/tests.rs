@@ -11,6 +11,8 @@ use crate::{EntryKind, FtpsFailure, LIST_DIRECTORY_ENVELOPE, lock};
 
 use super::*;
 
+mod browse;
+
 struct FixtureSource {
     key: StorageSessionKey,
     pin: Option<[u8; 32]>,

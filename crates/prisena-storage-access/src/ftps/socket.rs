@@ -7,6 +7,7 @@ use std::task::{Context, Poll, ready};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 
 use crate::{ByteAllowance, IoContext, LimitAxis, StorageFailure, lock};
 
@@ -20,40 +21,88 @@ pub(super) struct WireMeter {
 
 struct WireBytes {
     operation: ByteAllowance,
-    cleanup_remaining: Option<u64>,
+    remaining: u64,
+    cleanup_reserve: u64,
+    cleanup_remaining: u64,
+    cleanup_deadline: Option<Instant>,
+    local_cleanup: bool,
 }
 
 impl WireBytes {
     fn remaining(&self) -> u64 {
-        self.operation
-            .remaining()
-            .min(self.cleanup_remaining.unwrap_or(u64::MAX))
+        self.operation.remaining().min(self.remaining)
     }
 
     fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {
         self.operation.consumed(bytes)?;
-        if let Some(remaining) = &mut self.cleanup_remaining {
-            *remaining -= bytes;
+        self.remaining -= bytes;
+        if self.cleanup_deadline.is_some() {
+            self.cleanup_remaining -= bytes;
         }
         Ok(())
+    }
+
+    fn checkpoint(&self) -> Result<(), StorageFailure> {
+        match self.cleanup_deadline {
+            Some(deadline) if Instant::now() >= deadline => Err(StorageFailure::Deadline),
+            Some(_) => Ok(()),
+            None => self.operation.checkpoint(),
+        }
     }
 }
 
 impl WireMeter {
-    pub(super) fn new(io: &IoContext) -> Result<Arc<Self>, StorageFailure> {
+    pub(super) fn new(
+        io: &IoContext,
+        handshake_ceiling: Option<u64>,
+    ) -> Result<Arc<Self>, StorageFailure> {
+        let operation = io.wire_io_at_most(u64::MAX)?;
+        let cleanup_reserve =
+            handshake_ceiling.map_or(0, |_| CLEANUP_BYTES.min(operation.remaining() / 8));
+        let remaining =
+            (operation.remaining() - cleanup_reserve).min(handshake_ceiling.unwrap_or(u64::MAX));
         Ok(Arc::new(Self {
             bytes: Mutex::new(WireBytes {
-                operation: io.wire_io_at_most(u64::MAX)?,
-                cleanup_remaining: None,
+                operation,
+                remaining,
+                cleanup_reserve,
+                cleanup_remaining: CLEANUP_BYTES,
+                cleanup_deadline: None,
+                local_cleanup: false,
             }),
             failure: Mutex::default(),
         }))
     }
 
     pub(super) fn begin_cleanup(&self) {
-        lock(&self.bytes)
-            .cleanup_remaining
-            .get_or_insert(CLEANUP_BYTES);
+        let mut bytes = lock(&self.bytes);
+        if !bytes.local_cleanup {
+            bytes.remaining = bytes.remaining().min(CLEANUP_BYTES);
+            bytes.local_cleanup = true;
+        }
+    }
+
+    pub(super) fn remaining(&self) -> u64 {
+        lock(&self.bytes).remaining()
+    }
+
+    pub(super) fn begin_listing(&self) -> u64 {
+        let mut bytes = lock(&self.bytes);
+        bytes.remaining = bytes.operation.remaining() - bytes.cleanup_reserve;
+        bytes.remaining
+    }
+
+    /// Called only with an original control socket, after its data socket
+    /// has been dropped and a Browser cleanup ticket has been admitted.
+    pub(super) fn begin_ticketed_cleanup(&self, ceiling: u64, deadline: Instant) {
+        let mut bytes = lock(&self.bytes);
+        bytes.remaining = bytes
+            .operation
+            .remaining()
+            .min(ceiling)
+            .min(bytes.cleanup_remaining);
+        bytes.cleanup_deadline = Some(deadline);
+        *lock(&self.failure) = None;
     }
 
     pub(super) fn failure(&self) -> Option<StorageFailure> {
@@ -94,10 +143,7 @@ impl AsyncRead for MeteredTcp {
         let stream = self.get_mut();
         let meter = &stream.meter;
         let mut bytes = lock(&meter.bytes);
-        bytes
-            .operation
-            .checkpoint()
-            .map_err(|reason| meter.refuse(reason))?;
+        bytes.checkpoint().map_err(|reason| meter.refuse(reason))?;
         let maximum =
             (output.remaining().min(stream.buffer.len()) as u64).min(bytes.remaining()) as usize;
         if maximum == 0 {
@@ -127,10 +173,7 @@ impl AsyncWrite for MeteredTcp {
         let stream = self.get_mut();
         let meter = &stream.meter;
         let mut bytes = lock(&meter.bytes);
-        bytes
-            .operation
-            .checkpoint()
-            .map_err(|reason| meter.refuse(reason))?;
+        bytes.checkpoint().map_err(|reason| meter.refuse(reason))?;
         let maximum = (input.len() as u64).min(bytes.remaining()) as usize;
         if maximum == 0 {
             return Poll::Ready(Err(
@@ -147,7 +190,6 @@ impl AsyncWrite for MeteredTcp {
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let stream = self.get_mut();
         lock(&stream.meter.bytes)
-            .operation
             .checkpoint()
             .map_err(|reason| stream.meter.refuse(reason))?;
         Pin::new(&mut stream.socket).poll_flush(cx)

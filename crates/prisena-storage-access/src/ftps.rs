@@ -1,5 +1,6 @@
 //! Read-only, TLS-only FTP operations on one disposable control connection.
 
+mod browse;
 mod certificate;
 mod control;
 mod limits;
@@ -19,17 +20,24 @@ use std::os::unix::ffi::OsStrExt;
 use std::sync::Arc;
 
 use rustls::pki_types::ServerName;
+use tokio::time::timeout_at;
 use zeroize::Zeroizing;
 
 use crate::{
-    Backend, BackendFuture, DirectoryBatch, EntryKind, EntryStat, FtpsFailure, IoContext,
-    LimitAxis, ListRequest, ReadRangeRequest, RemoteLocator, Reply, RequestScope, StatKind,
-    StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
+    Backend, BackendFuture, CallAdmission, DirectoryBatch, EntryKind, EntryStat, FtpsFailure,
+    IoContext, LimitAxis, ListRequest, ReadRangeRequest, RemoteLocator, Reply, RequestScope,
+    StatKind, StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
     StorageSessionKey,
 };
 
 use crate::session::VaultAdmission;
 
+pub use crate::budget::ftps_directory_envelope;
+pub use browse::{
+    BROWSE_WINDOW_ENTRIES, FtpsBrowseAdmission, FtpsBrowseRequest, FtpsBrowseStep,
+    FtpsBrowseTicket, FtpsCleanupAllowance, FtpsCleanupStep, FtpsCleanupTicket, FtpsDirectoryEnd,
+    FtpsDirectoryWindow,
+};
 pub use certificate::{CertificateFacts, ObservedCertificate, is_safe_certificate_text};
 pub use tls::CertificateDecision;
 
@@ -193,6 +201,39 @@ impl StorageAccess {
         })
         .await
     }
+
+    pub async fn browse_ftps(
+        &self,
+        request: FtpsBrowseRequest,
+        dispatch: CallAdmission,
+        admission: Arc<dyn FtpsBrowseAdmission>,
+    ) -> Result<Reply<FtpsDirectoryEnd>, StorageError> {
+        let operation = self.sessions.operation(request.scope)?;
+        self.dispatch(
+            operation,
+            Some(dispatch),
+            move |operation, mut io| async move {
+                io.set_ftps_stop(request.stop.clone());
+                let result = operation
+                    .session
+                    .backend
+                    .browse_ftps(request, io.clone(), &*admission)
+                    .await;
+                if io.has_pending_tasks()
+                    && let Ok(join) = admission.admit_cleanup(FtpsCleanupStep::JoinTask)
+                {
+                    let _ = timeout_at(join.allowance().deadline.into(), io.drain_tasks()).await;
+                    join.complete(0, 0);
+                }
+                // A canceled system resolver can outlive the cleanup window.
+                // Keep the operation and its original permit until actual exit.
+                io.drain_tasks().await;
+                io.checkpoint()?;
+                result
+            },
+        )
+        .await
+    }
 }
 
 #[derive(Default)]
@@ -229,7 +270,12 @@ impl FtpsBackend {
         .await
     }
 
-    async fn open(&self, io: &IoContext) -> Result<control::ControlSession, StorageFailure> {
+    async fn open(
+        &self,
+        io: &IoContext,
+        wire: Arc<socket::WireMeter>,
+        reserve_attempt: bool,
+    ) -> Result<control::ControlSession, StorageFailure> {
         let credentials = std::mem::replace(
             &mut *io.ftps_credentials().lock().await,
             OperationCredentials::Consumed,
@@ -239,7 +285,16 @@ impl FtpsBackend {
             OperationCredentials::Prepared(password) => password,
             OperationCredentials::Consumed => return Err(StorageFailure::PermissionDenied),
         };
-        control::ControlSession::connect(&self.endpoint, self.pin, password, &self.source, io).await
+        control::ControlSession::connect(
+            &self.endpoint,
+            self.pin,
+            password,
+            &self.source,
+            io,
+            wire,
+            reserve_attempt,
+        )
+        .await
     }
 }
 
@@ -265,7 +320,9 @@ impl Backend for FtpsBackend {
     ) -> BackendFuture<'_, CheckedPath> {
         Box::pin(async move {
             let path = absolute(&path)?;
-            let mut connection = self.open(&io).await?;
+            let mut connection = self
+                .open(&io, socket::WireMeter::new(&io, None)?, false)
+                .await?;
             match connection.stat(&path, &io).await {
                 Ok(entry) if entry.kind == EntryKind::Directory => {}
                 Ok(entry) => {
@@ -284,13 +341,73 @@ impl Backend for FtpsBackend {
         })
     }
 
+    fn browse_ftps<'a>(
+        &'a self,
+        request: FtpsBrowseRequest,
+        io: IoContext,
+        admission: &'a dyn FtpsBrowseAdmission,
+    ) -> BackendFuture<'a, FtpsDirectoryEnd> {
+        Box::pin(async move {
+            let path = absolute(&request.directory)?;
+            let wire = socket::WireMeter::new(&io, Some(request.handshake_wire_bytes))?;
+            let authentication = browse::Request::new(
+                &io,
+                admission,
+                FtpsBrowseStep::Authenticate,
+                wire.remaining(),
+            )?;
+            let overall = io.deadline().into();
+            let deadline = (tokio::time::Instant::now() + request.connect_timeout).min(overall);
+            let open = self.open(
+                &io,
+                Arc::clone(&wire),
+                admission.reserves_foreground_attempt(),
+            );
+            let opened = tokio::select! {
+                biased;
+                reason = io.stopped() => Err(reason),
+                result = timeout_at(deadline, open) => result.unwrap_or_else(|_| {
+                    Err(if deadline == overall { StorageFailure::Deadline } else { StorageFailure::EndpointUnavailable })
+                }),
+            };
+            let mut control = authentication.complete(0, opened)?;
+            let listing = match browse::Request::new(
+                &io,
+                admission,
+                FtpsBrowseStep::List,
+                wire.begin_listing(),
+            ) {
+                Ok(ticket) => ticket,
+                Err(error) => {
+                    control.finish_browse(&io, admission, false).await;
+                    return Err(error);
+                }
+            };
+            let mut counters = mlsd::ParseCounters::default();
+            let result = tokio::select! {
+                biased;
+                reason = io.stopped() => Err(reason),
+                result = control.stream(&path, &io, listing.listing_ticket()?, &mut counters) => result,
+            };
+            let abort = match &result {
+                Ok(end) => end.partial_limit.is_some(),
+                Err(error) => matches!(error, StorageFailure::Canceled | StorageFailure::Deadline),
+            };
+            let result = listing.complete(counters.lines as u32, result);
+            control.finish_browse(&io, admission, abort).await;
+            result
+        })
+    }
+
     fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch> {
         Box::pin(async move {
             if request.continuation.is_some() {
                 return Err(StorageFailure::Protocol);
             }
             let path = absolute(&request.directory)?;
-            let mut connection = self.open(&io).await?;
+            let mut connection = self
+                .open(&io, socket::WireMeter::new(&io, None)?, false)
+                .await?;
             let listing = connection.list(&path, request.max_entries, &io).await?;
             connection.finish(&io).await?;
             Ok(listing)
@@ -303,7 +420,9 @@ impl Backend for FtpsBackend {
                 return Err(StorageFailure::UnsupportedConfiguration);
             }
             let path = absolute(&request.locator)?;
-            let mut connection = self.open(&io).await?;
+            let mut connection = self
+                .open(&io, socket::WireMeter::new(&io, None)?, false)
+                .await?;
             let entry = connection.stat(&path, &io).await?;
             connection.finish(&io).await?;
             Ok(entry)

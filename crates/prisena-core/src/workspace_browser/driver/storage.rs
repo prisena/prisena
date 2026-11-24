@@ -159,3 +159,46 @@ impl Drop for PaidBatch {
         self.monitor.0.fetch_sub(self.live.bytes, Ordering::AcqRel);
     }
 }
+
+#[cfg(any(feature = "ftps", feature = "sftp"))]
+pub(super) fn project_path_entry(
+    entry: prisena_storage_access::EntryObservation,
+) -> Option<crate::workspace_browser::contract::NativeEntry> {
+    use std::os::unix::ffi::OsStringExt;
+
+    use prisena_storage_access::EntryKind;
+
+    use crate::workspace_browser::contract::{RawKey, RawName};
+    use crate::workspace_browser::wire::{
+        BrowserComparator, BrowserEntryKind, BrowserFacet, BrowserModifiedTime,
+        BrowserTimePrecision, MAX_BROWSER_RAW_NAME_BYTES,
+    };
+
+    let name = RawName::new(entry.name.into_vec(), MAX_BROWSER_RAW_NAME_BYTES).ok()?;
+    let kind = match entry.kind {
+        EntryKind::File => BrowserEntryKind::File,
+        EntryKind::Directory => BrowserEntryKind::Directory,
+        EntryKind::Symlink => BrowserEntryKind::Symlink,
+        EntryKind::Other => BrowserEntryKind::Unknown,
+    };
+    Some(crate::workspace_browser::contract::NativeEntry {
+        key: RawKey {
+            name,
+            comparator: BrowserComparator::NoGlobalOrder,
+            facet: BrowserFacet::Name,
+        },
+        kind,
+        identity: None,
+        size: entry.attributes.and_then(|attrs| attrs.length),
+        modified: entry
+            .attributes
+            .and_then(|attrs| attrs.modified_seconds)
+            .and_then(|value| i64::try_from(value).ok())
+            .map(|unix_seconds| BrowserModifiedTime {
+                unix_seconds,
+                nanoseconds: 0,
+                precision: BrowserTimePrecision::Seconds,
+            }),
+        etag: None,
+    })
+}

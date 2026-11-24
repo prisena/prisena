@@ -346,6 +346,8 @@ enum SelectedRootSource {
     S3(Arc<S3WorkspaceMount>),
     #[cfg(feature = "sftp")]
     Sftp(Arc<SftpWorkspaceMount>),
+    #[cfg(feature = "ftps")]
+    Ftps(Arc<FtpsWorkspaceMount>),
 }
 
 struct RootRecord {
@@ -369,6 +371,11 @@ impl RootRecord {
             )),
             #[cfg(feature = "sftp")]
             SelectedRootSource::Sftp(_) => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "local-workspace-root",
+            )),
+            #[cfg(feature = "ftps")]
+            SelectedRootSource::Ftps(_) => Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
                 "local-workspace-root",
             )),

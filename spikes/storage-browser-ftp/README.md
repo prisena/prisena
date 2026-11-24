@@ -27,7 +27,7 @@ changed certificate pins, read-only MLST and MLSD, raw names, an entry cap,
 and Pure-FTPd's server-reported truncation. vsftpd provides the negative
 machine-listing case. The same run uses Core Settings to verify a saved
 Mount's first contact, certificate confirmation, locked and unlocked
-Path Checks, and the reported directory or refusal.
+Path Checks and Explorer browsing, and the reported directory or refusal.
 The JSON record includes the implementation hashes,
 the original container cohort and cleanup.
 

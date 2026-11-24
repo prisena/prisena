@@ -1,3 +1,5 @@
+use std::os::unix::ffi::OsStrExt;
+
 use prisena_storage_access::ftps::{
     CheckedPath, FtpsEndpoint, FtpsMode, PATH_CHECK_VISIBLE_ENTRIES,
 };
@@ -7,6 +9,7 @@ use prisena_storage_access::{
 };
 
 use crate::application_settings::{CredentialSource, SettingsSnapshot};
+use crate::ftps_settings::{MAX_FTPS_PATH_BYTES, MAX_FTPS_PATH_DEPTH};
 
 use super::*;
 
@@ -54,6 +57,16 @@ impl FtpsConnectionBinding {
             configuration: configuration.clone(),
             pin,
         })
+    }
+
+    pub fn endpoint_name(&self) -> String {
+        let host = self.configuration.host();
+        let port = self.configuration.port();
+        if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        }
     }
 
     fn session(
@@ -109,6 +122,7 @@ impl FtpsWorkspaceMount {
         self.mount_id == other.mount_id
             && self.root == other.root
             && self.connection.key == other.connection.key
+            && self.connection.pin == other.connection.pin
     }
 
     pub(crate) fn session(
@@ -123,7 +137,38 @@ impl FtpsWorkspaceMount {
         let root = Path::new(self.root.absolute_path())
             .strip_prefix("/")
             .map_err(|_| StorageFailure::PermissionDenied)?;
-        RemoteLocator::relative(root.join(relative))
+        let path = if relative.as_os_str().is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(relative)
+        };
+        if path.as_os_str().as_bytes().len() >= MAX_FTPS_PATH_BYTES
+            || path.components().count() > MAX_FTPS_PATH_DEPTH
+        {
+            return Err(StorageFailure::UnsupportedPath);
+        }
+        RemoteLocator::relative(path)
+    }
+
+    fn summary(&self, root_id: String) -> WorkspaceRootSummary {
+        WorkspaceRootSummary {
+            kind: WorkspaceRootKind::RemoteDirectory,
+            root_id,
+            display_name: self.display_name.clone(),
+            display_path: format!(
+                "ftps://{}{}",
+                self.connection.endpoint_name(),
+                self.root.absolute_path()
+            ),
+            remote: Some(RemoteRootFacts {
+                mount_id: self.mount_id.clone(),
+                connection_id: self.connection.key.connection_id.clone(),
+                connection_name: self.connection.display_name.clone(),
+                connection_revision: self.connection.key.connection_revision.clone(),
+                transport: RemoteRootTransport::FtpsPinnedCertificate,
+                file_open: RemoteRootFileOpen::None,
+            }),
+        }
     }
 
     pub async fn check_path(&self, storage: &StorageAccess) -> FtpsPathCheck {
@@ -245,6 +290,64 @@ impl Drop for PathCheckStop<'_> {
     }
 }
 
+impl SelectedWorkspaceRegistry {
+    pub fn bind_ftps(
+        &self,
+        mount: FtpsWorkspaceMount,
+    ) -> Result<WorkspaceRootSummary, SelectedHostError> {
+        let summary = mount.summary(next_root_id()?);
+        let previous = lock(&self.root)?.replace(RootRecord {
+            source: SelectedRootSource::Ftps(Arc::new(mount)),
+            summary: summary.clone(),
+        });
+        drop(previous);
+        Ok(summary)
+    }
+
+    pub fn ftps_source(
+        &self,
+        root_id: &str,
+    ) -> Result<Option<Arc<FtpsWorkspaceMount>>, SelectedHostError> {
+        let state = lock(&self.root)?;
+        let root = state
+            .as_ref()
+            .filter(|row| row.summary.root_id == root_id)
+            .ok_or_else(|| invalid("workspace-root"))?;
+        match &root.source {
+            SelectedRootSource::Ftps(mount) => Ok(Some(Arc::clone(mount))),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn rebind_ftps(
+        &self,
+        root_id: &str,
+        previous: &FtpsWorkspaceMount,
+        next: FtpsWorkspaceMount,
+    ) -> Result<WorkspaceRootSummary, SelectedHostError> {
+        let mut state = lock(&self.root)?;
+        let root = state
+            .as_mut()
+            .filter(|row| row.summary.root_id == root_id)
+            .ok_or_else(|| invalid("workspace-root"))?;
+        let SelectedRootSource::Ftps(current) = &root.source else {
+            return Err(invalid("workspace-root"));
+        };
+        if !current.same_source(previous) || current.mount_id != next.mount_id {
+            return Err(invalid("workspace-root"));
+        }
+        let id = if current.root == next.root {
+            root_id.to_owned()
+        } else {
+            next_root_id()?
+        };
+        let summary = next.summary(id);
+        root.summary = summary.clone();
+        root.source = SelectedRootSource::Ftps(Arc::new(next));
+        Ok(summary)
+    }
+}
+
 fn invalid(subject: &str) -> SelectedHostError {
     SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, subject)
 }
@@ -261,6 +364,9 @@ mod tests {
     use crate::ftps_certificate::FtpsCertificateObservations;
 
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    mod explorer;
 
     struct FixtureSource {
         settings: Arc<Mutex<NativeSettings>>,
@@ -307,9 +413,18 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    #[ignore = "requires an owned stock FTPS fixture"]
-    async fn saved_ftps_path_checks_the_original_binding_and_confirmed_certificate() {
+    struct SavedFixture {
+        _directory: tempfile::TempDir,
+        settings: Arc<Mutex<NativeSettings>>,
+        observations: Arc<FtpsCertificateObservations>,
+        source: Arc<dyn FtpsBindingSource>,
+        connection_id: String,
+        mount_id: String,
+        mode: FtpsModeV1,
+        supports_mlsd: bool,
+    }
+
+    fn fixture() -> SavedFixture {
         let port = std::env::var("PRISENA_FTPS_TEST_PORT")
             .unwrap()
             .parse()
@@ -354,7 +469,7 @@ mod tests {
             },
         )
         .unwrap();
-        let mount_id = &mounted.registry.mounted_roots[0].mount_id;
+        let mount_id = mounted.registry.mounted_roots[0].mount_id.clone();
         let settings = Arc::new(Mutex::new(settings));
         let observations = FtpsCertificateObservations::new();
         let source: Arc<dyn FtpsBindingSource> = Arc::new(FixtureSource {
@@ -362,56 +477,86 @@ mod tests {
             observations: Arc::clone(&observations),
             password: password.trim_end_matches(['\r', '\n']).into(),
         });
-        let mount = || {
+        SavedFixture {
+            _directory: directory,
+            settings,
+            observations,
+            source,
+            connection_id: saved.connection_id,
+            mount_id,
+            mode,
+            supports_mlsd,
+        }
+    }
+
+    impl SavedFixture {
+        fn select(&self) -> FtpsWorkspaceMount {
             FtpsWorkspaceMount::select(
-                settings.lock().unwrap().snapshot(),
-                mount_id,
-                Arc::clone(&source),
+                self.settings.lock().unwrap().snapshot(),
+                &self.mount_id,
+                Arc::clone(&self.source),
             )
             .unwrap()
-        };
-        let storage = StorageAccess::new().unwrap();
-        storage.set_vault_locked(true);
-        assert_eq!(
-            mount().check_path(&storage).await.status,
-            FtpsPathCheckStatus::TrustChanged
-        );
-        assert_eq!(
-            mount().check_path(&storage).await.status,
-            FtpsPathCheckStatus::CertificateAwaitingReview
-        );
-        {
-            let mut settings = settings.lock().unwrap();
-            let view = observations
-                .view(settings.snapshot(), &saved.connection_id)
+        }
+
+        fn confirm(&self) {
+            let mut settings = self.settings.lock().unwrap();
+            let view = self
+                .observations
+                .view(settings.snapshot(), &self.connection_id)
                 .unwrap();
             let pending = view.pending.unwrap();
-            assert_eq!(pending.mode, mode);
+            assert_eq!(pending.mode, self.mode);
             assert!(view.trusted.is_none());
             let request = FtpsCertificateRequest {
-                connection_id: saved.connection_id.clone(),
+                connection_id: self.connection_id.clone(),
                 observation_id: pending.observation_id,
                 expected_document_revision: settings.snapshot().document_revision(),
             };
-            let review = observations.review(settings.snapshot(), &request).unwrap();
-            let confirmation = observations
+            let review = self
+                .observations
+                .review(settings.snapshot(), &request)
+                .unwrap();
+            let confirmation = self
+                .observations
                 .confirmation_mutation(settings.snapshot(), &request, &review, 1_500)
                 .unwrap();
             settings
                 .apply(request.expected_document_revision, confirmation)
                 .unwrap();
-            observations.sync_settings(settings.snapshot());
-            assert!(observations.review(settings.snapshot(), &request).is_none());
+            self.observations.sync_settings(settings.snapshot());
+            assert!(
+                self.observations
+                    .review(settings.snapshot(), &request)
+                    .is_none()
+            );
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an owned stock FTPS fixture"]
+    async fn saved_ftps_path_checks_the_original_binding_and_confirmed_certificate() {
+        let fixture = fixture();
+        let storage = StorageAccess::new().unwrap();
+        storage.set_vault_locked(true);
         assert_eq!(
-            mount().check_path(&storage).await.status,
+            fixture.select().check_path(&storage).await.status,
+            FtpsPathCheckStatus::TrustChanged
+        );
+        assert_eq!(
+            fixture.select().check_path(&storage).await.status,
+            FtpsPathCheckStatus::CertificateAwaitingReview
+        );
+        fixture.confirm();
+        assert_eq!(
+            fixture.select().check_path(&storage).await.status,
             FtpsPathCheckStatus::VaultLocked
         );
         storage.set_vault_locked(false);
-        let checked = mount().check_path(&storage).await;
+        let checked = fixture.select().check_path(&storage).await;
         assert_eq!(checked.trust_epoch, 1);
         assert_eq!(checked.path, "/small");
-        if supports_mlsd {
+        if fixture.supports_mlsd {
             assert!(matches!(
                 checked.status,
                 FtpsPathCheckStatus::Directory | FtpsPathCheckStatus::KnownTruncated

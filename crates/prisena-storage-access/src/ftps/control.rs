@@ -21,6 +21,10 @@ use crate::{
     RemoteEntryAttributes, SignInPermit, StorageFailure,
 };
 
+use super::browse::{
+    BROWSE_WINDOW_ENTRIES, FtpsBrowseAdmission, FtpsBrowseTicket, FtpsCleanupStep,
+    FtpsDirectoryEnd, FtpsDirectoryWindow,
+};
 use super::limits::Limits;
 use super::mlsd::{self, Entry, Item, LineSplitter, ParseCounters, Parsed};
 use super::passive::{parse_epsv, parse_pasv};
@@ -40,6 +44,7 @@ pub(super) struct ControlSession {
     tls: Arc<ClientConfig>,
     wire: Arc<WireMeter>,
     synchronized: bool,
+    transfer_open: bool,
 }
 
 impl ControlSession {
@@ -49,15 +54,16 @@ impl ControlSession {
         password: Option<FtpsPassword>,
         source: &Arc<dyn FtpsBindingSource>,
         io: &IoContext,
+        wire: Arc<WireMeter>,
+        reserve_attempt: bool,
     ) -> Result<Self, StorageFailure> {
         let slot = io.reserve_sign_in().await?;
         let owner = Arc::clone(source);
         io.run_blocking(move |work| owner.authorize_connect(work.session_key(), pin))
             .await?;
-        let sign_in = io.debit_sign_in(slot, false)?;
+        let sign_in = io.debit_sign_in(slot, reserve_attempt)?;
 
         let limits = Limits::default();
-        let wire = WireMeter::new(io)?;
         let socket = step(io, limits.connect_timeout, dial(endpoint, io, &sign_in)).await?;
         let peer = socket
             .peer_addr()
@@ -120,6 +126,7 @@ impl ControlSession {
             tls,
             wire,
             synchronized: true,
+            transfer_open: false,
         };
         if session.command(b"PBSZ 0", None, io).await?.code != 200
             || session.command(b"PROT P", None, io).await?.code != 200
@@ -193,10 +200,46 @@ impl ControlSession {
         max_entries: u32,
         io: &IoContext,
     ) -> Result<DirectoryBatch, StorageFailure> {
+        let mut counters = ParseCounters::default();
+        let listing = self
+            .transfer(path, max_entries, io, None, &mut counters)
+            .await?;
+        if listing.partial_limit.is_some() {
+            self.abort(io).await;
+        }
+        Ok(listing)
+    }
+
+    pub(super) async fn stream(
+        &mut self,
+        path: &[u8],
+        io: &IoContext,
+        publish: &dyn FtpsBrowseTicket,
+        counters: &mut ParseCounters,
+    ) -> Result<FtpsDirectoryEnd, StorageFailure> {
+        let batch = self
+            .transfer(path, u32::MAX, io, Some(publish), counters)
+            .await?;
+        Ok(FtpsDirectoryEnd {
+            partial_limit: batch.partial_limit,
+            facts: batch.ftps.ok_or(StorageFailure::Internal)?,
+            unrepresentable_entries: batch.unrepresentable_entries,
+        })
+    }
+
+    async fn transfer(
+        &mut self,
+        path: &[u8],
+        max_entries: u32,
+        io: &IoContext,
+        publish: Option<&dyn FtpsBrowseTicket>,
+        counters: &mut ParseCounters,
+    ) -> Result<DirectoryBatch, StorageFailure> {
         let inspected_ceiling = io.inspected_entry_ceiling();
         if inspected_ceiling == 0 {
             return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries));
         }
+        self.synchronized = false;
         let integer_type = self.command(b"TYPE I", None, io).await?;
         if integer_type.code != 200 {
             return Err(path_failure(integer_type.code));
@@ -230,7 +273,7 @@ impl ControlSession {
                 io,
             )
             .await?;
-            self.synchronized = false;
+            self.transfer_open = true;
             let preliminary = async {
                 let reply = receive(
                     &mut self.control,
@@ -247,8 +290,13 @@ impl ControlSession {
             };
             start_listing(preliminary, data_handshake).await?
         };
-        let mut entries = Vec::with_capacity(max_entries as usize);
-        let mut counters = ParseCounters::default();
+        let window_capacity = if publish.is_some() {
+            BROWSE_WINDOW_ENTRIES
+        } else {
+            max_entries as usize
+        };
+        let mut entries = Vec::with_capacity(window_capacity);
+        let mut delivered_omissions = 0;
         let mut lines = LineSplitter::new(&self.limits);
         let partial_limit = 'listing: loop {
             while let Some(item) = lines.next_item() {
@@ -259,8 +307,7 @@ impl ControlSession {
                         counters.oversized_lines += 1;
                     }
                     Item::Line(line) => {
-                        if let Parsed::Entry(entry) =
-                            mlsd::parse_line(line, &self.limits, &mut counters)
+                        if let Parsed::Entry(entry) = mlsd::parse_line(line, &self.limits, counters)
                         {
                             if path.len() + entry.name.len() + usize::from(path != b"/") > 4096 {
                                 counters.long_names += 1;
@@ -274,6 +321,21 @@ impl ControlSession {
                     || entries.len() == max_entries as usize
                 {
                     break 'listing Some(LimitAxis::DirectoryEntries);
+                }
+                if let Some(ticket) = publish
+                    && entries.len() == window_capacity
+                {
+                    let omitted = counters.client_skipped() as u32;
+                    ticket
+                        .deliver(FtpsDirectoryWindow {
+                            entries: std::mem::replace(
+                                &mut entries,
+                                Vec::with_capacity(window_capacity),
+                            ),
+                            unrepresentable_entries: omitted - delivered_omissions,
+                        })
+                        .await?;
+                    delivered_omissions = omitted;
                 }
             }
             let read = step(io, self.limits.data_idle_timeout, async {
@@ -307,7 +369,6 @@ impl ControlSession {
         }
         drop(data);
         let reported_truncation = if partial_limit.is_some() {
-            self.abort(io).await;
             false
         } else {
             if lines.residual() {
@@ -327,10 +388,21 @@ impl ControlSession {
                 return Err(StorageFailure::Ftps(FtpsFailure::ListingInterrupted));
             }
             self.synchronized = true;
+            self.transfer_open = false;
             end.text
                 .windows(b"Output truncated to ".len())
                 .any(|bytes| bytes == b"Output truncated to ")
         };
+        if let Some(ticket) = publish
+            && !entries.is_empty()
+        {
+            ticket
+                .deliver(FtpsDirectoryWindow {
+                    entries: std::mem::take(&mut entries),
+                    unrepresentable_entries: counters.client_skipped() as u32 - delivered_omissions,
+                })
+                .await?;
+        }
         Ok(DirectoryBatch {
             entries,
             continuation: None,
@@ -455,6 +527,91 @@ impl ControlSession {
         }
         io.checkpoint()
     }
+
+    pub(super) async fn finish_browse(
+        mut self,
+        io: &IoContext,
+        admission: &dyn FtpsBrowseAdmission,
+        abort: bool,
+    ) {
+        if self.transfer_open && abort {
+            let deadline = Instant::now() + self.limits.abort_drain_timeout;
+            self.synchronized = self
+                .cleanup(io, admission, FtpsCleanupStep::Abort, deadline)
+                .await
+                && self
+                    .cleanup(io, admission, FtpsCleanupStep::Synchronize, deadline)
+                    .await;
+        }
+        if self.synchronized {
+            let deadline = Instant::now() + self.limits.quit_timeout;
+            self.cleanup(io, admission, FtpsCleanupStep::Quit, deadline)
+                .await;
+        }
+    }
+
+    async fn cleanup(
+        &mut self,
+        io: &IoContext,
+        admission: &dyn FtpsBrowseAdmission,
+        step: FtpsCleanupStep,
+        deadline: Instant,
+    ) -> bool {
+        let Ok(ticket) = admission.admit_cleanup(step) else {
+            return false;
+        };
+        let before = io.usage();
+        let allowance = ticket.allowance();
+        let deadline = deadline.min(allowance.deadline.into());
+        let settled = if allowance.calls > 0 && allowance.bytes > 0 && deadline > Instant::now() {
+            self.wire.begin_ticketed_cleanup(allowance.bytes, deadline);
+            matches!(
+                timeout_at(deadline, self.cleanup_command(io, step)).await,
+                Ok(Ok(()))
+            )
+        } else {
+            false
+        };
+        let after = io.usage();
+        ticket.complete(
+            after.wire_bytes - before.wire_bytes,
+            after.logical_requests - before.logical_requests,
+        );
+        settled
+    }
+
+    async fn cleanup_command(
+        &mut self,
+        io: &IoContext,
+        step: FtpsCleanupStep,
+    ) -> Result<(), StorageFailure> {
+        let (verb, maximum_replies) = match step {
+            FtpsCleanupStep::Abort => (b"ABOR".as_slice(), 4),
+            FtpsCleanupStep::Synchronize => (b"NOOP".as_slice(), 4),
+            FtpsCleanupStep::Quit => (b"QUIT".as_slice(), 1),
+            FtpsCleanupStep::JoinTask => return Err(StorageFailure::Internal),
+        };
+        io.ftps_cleanup_command()?;
+        write_command(&mut self.control, verb, None, &self.wire).await?;
+        for _ in 0..maximum_replies {
+            let reply = read_reply(
+                &mut self.control,
+                &mut self.replies,
+                &self.limits,
+                &self.wire,
+            )
+            .await?;
+            if match step {
+                FtpsCleanupStep::Abort => matches!(reply.code, 200..=299 | 500..=599),
+                FtpsCleanupStep::Synchronize => reply.code == 200,
+                FtpsCleanupStep::Quit => reply.code == 221,
+                FtpsCleanupStep::JoinTask => false,
+            } {
+                return Ok(());
+            }
+        }
+        Err(StorageFailure::Protocol)
+    }
 }
 
 async fn dial(
@@ -530,6 +687,15 @@ async fn send(
 ) -> Result<(), StorageFailure> {
     io.request()?;
     io.attempt()?;
+    step(io, timeout, write_command(socket, verb, argument, wire)).await
+}
+
+async fn write_command(
+    socket: &mut (impl AsyncWrite + Unpin),
+    verb: &[u8],
+    argument: Option<&[u8]>,
+    wire: &WireMeter,
+) -> Result<(), StorageFailure> {
     let mut line = Zeroizing::new(Vec::with_capacity(
         verb.len() + argument.map_or(0, |value| value.len() + 1) + 2,
     ));
@@ -543,11 +709,8 @@ async fn send(
         wire.failure()
             .unwrap_or(StorageFailure::EndpointUnavailable)
     };
-    step(io, timeout, async {
-        socket.write_all(&line).await.map_err(failed)?;
-        socket.flush().await.map_err(failed)
-    })
-    .await
+    socket.write_all(&line).await.map_err(failed)?;
+    socket.flush().await.map_err(failed)
 }
 
 async fn receive(
@@ -557,18 +720,29 @@ async fn receive(
     wire: &WireMeter,
     io: &IoContext,
 ) -> Result<Reply, StorageFailure> {
-    step(io, limits.reply_timeout, async {
-        replies.read_reply(socket, limits).await.map_err(|error| {
-            wire.failure().unwrap_or(match error {
-                ReplyError::Io(_) | ReplyError::Eof => StorageFailure::EndpointUnavailable,
-                ReplyError::LineTooLong | ReplyError::TooManyLines | ReplyError::TooLarge => {
-                    StorageFailure::Limit(LimitAxis::ProtocolInput)
-                }
-                ReplyError::Malformed => StorageFailure::Protocol,
-            })
+    step(
+        io,
+        limits.reply_timeout,
+        read_reply(socket, replies, limits, wire),
+    )
+    .await
+}
+
+async fn read_reply(
+    socket: &mut (impl AsyncRead + Unpin),
+    replies: &mut ReplyReader,
+    limits: &Limits,
+    wire: &WireMeter,
+) -> Result<Reply, StorageFailure> {
+    replies.read_reply(socket, limits).await.map_err(|error| {
+        wire.failure().unwrap_or(match error {
+            ReplyError::Io(_) | ReplyError::Eof => StorageFailure::EndpointUnavailable,
+            ReplyError::LineTooLong | ReplyError::TooManyLines | ReplyError::TooLarge => {
+                StorageFailure::Limit(LimitAxis::ProtocolInput)
+            }
+            ReplyError::Malformed => StorageFailure::Protocol,
         })
     })
-    .await
 }
 
 async fn step<T>(

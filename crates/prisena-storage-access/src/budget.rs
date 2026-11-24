@@ -69,6 +69,16 @@ pub const QUERY_ENVELOPE: OperationEnvelope = envelope(300, 20_000, 30_000, 2_04
 pub const PHYSICAL_READ_ENVELOPE: OperationEnvelope = envelope(15, 64, 96, 4, 16);
 pub const LIST_DIRECTORY_ENVELOPE: OperationEnvelope = envelope(15, 64, 192, 0, 64);
 
+/// One continuous MLSD traversal. Its output windows issue no extra commands.
+#[cfg(feature = "ftps")]
+pub fn ftps_directory_envelope(wire_bytes: u64, inspected_entries: u32) -> OperationEnvelope {
+    OperationEnvelope {
+        wire_bytes: LIST_DIRECTORY_ENVELOPE.wire_bytes.min(wire_bytes),
+        inspected_entries: inspected_entries.min(1_000_000),
+        ..LIST_DIRECTORY_ENVELOPE
+    }
+}
+
 pub(crate) struct OperationBudget {
     envelope: OperationEnvelope,
     counters: Mutex<OperationCounters>,
@@ -298,6 +308,8 @@ pub struct IoContext {
     accounting: Arc<Mutex<CallAccounting>>,
     tasks: TaskTracker,
     admission: Option<crate::CallAdmission>,
+    #[cfg(feature = "ftps")]
+    ftps_stop: Option<CancellationToken>,
     #[cfg(feature = "sftp")]
     pub(crate) sftp_admission: Option<Arc<dyn crate::sftp::SftpBrowseAdmission>>,
 }
@@ -323,6 +335,8 @@ impl IoContext {
             accounting: Arc::default(),
             tasks: TaskTracker::new(),
             admission,
+            #[cfg(feature = "ftps")]
+            ftps_stop: None,
             #[cfg(feature = "sftp")]
             sftp_admission: None,
         }
@@ -384,6 +398,14 @@ impl IoContext {
         if self.canceled.is_cancelled() {
             return Err(StorageFailure::Canceled);
         }
+        #[cfg(feature = "ftps")]
+        if self
+            .ftps_stop
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            return Err(StorageFailure::Canceled);
+        }
         if let Some(admission) = &self.admission {
             admission.checkpoint()?;
         }
@@ -393,9 +415,23 @@ impl IoContext {
     pub(crate) async fn stopped(&self) -> StorageFailure {
         tokio::select! {
             _ = self.canceled.cancelled() => {}
+            _ = self.wait_for_ftps_stop() => {}
             _ = tokio::time::sleep_until(self.deadline().into()) => {}
         }
         self.checkpoint().err().unwrap_or(StorageFailure::Deadline)
+    }
+
+    #[cfg(feature = "ftps")]
+    pub(crate) fn set_ftps_stop(&mut self, stop: CancellationToken) {
+        self.ftps_stop = Some(stop);
+    }
+
+    async fn wait_for_ftps_stop(&self) {
+        #[cfg(feature = "ftps")]
+        if let Some(stop) = &self.ftps_stop {
+            return stop.cancelled().await;
+        }
+        std::future::pending::<()>().await;
     }
 
     /// Count a logical request immediately before dispatch.
@@ -424,6 +460,27 @@ impl IoContext {
             LimitAxis::PhysicalAttempts,
         )?;
         lock(&self.accounting).usage.physical_attempts += 1;
+        Ok(())
+    }
+
+    /// Used only after the FTPS control socket enters an admitted cleanup
+    /// window. A stopped operation can no longer use ordinary dispatch.
+    #[cfg(feature = "ftps")]
+    pub(crate) fn ftps_cleanup_command(&self) -> Result<(), StorageFailure> {
+        let budget = &self.operation.budget;
+        let mut counts = lock(&budget.counters);
+        if counts.used.physical_attempts >= budget.envelope.physical_attempts {
+            return Err(StorageFailure::Limit(LimitAxis::PhysicalAttempts));
+        }
+        increment(
+            &mut counts.used.logical_requests,
+            budget.envelope.logical_requests,
+            LimitAxis::LogicalRequests,
+        )?;
+        counts.used.physical_attempts += 1;
+        let mut accounting = lock(&self.accounting);
+        accounting.usage.logical_requests += 1;
+        accounting.usage.physical_attempts += 1;
         Ok(())
     }
 
@@ -597,6 +654,11 @@ impl IoContext {
     pub(crate) async fn drain_tasks(&self) {
         self.tasks.close();
         self.tasks.wait().await;
+    }
+
+    #[cfg(feature = "ftps")]
+    pub(crate) fn has_pending_tasks(&self) -> bool {
+        !self.tasks.is_empty()
     }
 }
 

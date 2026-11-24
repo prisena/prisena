@@ -25,7 +25,7 @@ const PROTOCOL_LABELS: Record<ConnectionProjection["access"]["protocol"], Messag
   ftps: "connections.protocolFtps",
 };
 
-type BrowseProtocol = Extract<ConnectionProjection["access"]["protocol"], "hdfs" | "s3" | "sftp">;
+type BrowseProtocol = ConnectionProjection["access"]["protocol"];
 
 export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
   visible: boolean;
@@ -148,7 +148,7 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
 
 function NewConnectionForm(props: ComponentProps<typeof HdfsConnectionForm>) {
   const { t } = useI18n();
-  const [protocol, setProtocol] = useState<BrowseProtocol | "ftps">("hdfs");
+  const [protocol, setProtocol] = useState<BrowseProtocol>("hdfs");
   return <>
     <div className="connections-sidebar__route connections-sidebar__form">
       <label>{t("connections.protocol")}<select value={protocol} disabled={props.disabled}
@@ -387,12 +387,9 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
                 onClick={() => void checks.run({ kind: "root", connectionId, connectionRevision, mountId: mount.mountId,
                   absolutePath: path, expectedDocumentRevision: documentRevision })}>{t("connections.checkRoot")}</button>
             </>}
-            {supported && mount.root.protocol === "s3" && <button type="button" disabled={busy || !openMount}
+            {supported && mount.root.protocol !== "hdfs" && <button type="button" disabled={busy || !openMount}
               aria-label={t("connections.openPathNamed", { name: mount.displayName })}
-              onClick={() => void openMount?.(mount.mountId, "s3")}>{t("connections.openHere")}</button>}
-            {supported && mount.root.protocol === "sftp" && <button type="button" disabled={busy || !openMount}
-              aria-label={t("connections.openPathNamed", { name: mount.displayName })}
-              onClick={() => void openMount?.(mount.mountId, "sftp")}>{t("connections.openHere")}</button>}
+              onClick={() => void openMount?.(mount.mountId, mount.root.protocol)}>{t("connections.openHere")}</button>}
             {supported && <button type="button" disabled={busy} aria-label={t("connections.editMountNamed", { name: mount.displayName })}
               onClick={() => go({ kind: "mount", connectionId, mountId: mount.mountId })}>{t("connections.edit")}</button>}
             {((mount.root.protocol !== "sftp" && mount.root.protocol !== "ftps") || supported) && <button type="button" disabled={busy} aria-label={t("connections.forgetMountNamed", { name: mount.displayName })}

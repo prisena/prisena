@@ -9,7 +9,7 @@ use prisena_core::connection_registry::{
 };
 use prisena_core::workspace_root::{
     FtpsFailure, FtpsMountedRootRequest, FtpsPathCheck, FtpsPathCheckStatus, FtpsWorkspaceMount,
-    StorageFailure,
+    StorageFailure, WorkspaceRootSummary,
 };
 use tauri::{Manager, Runtime, State, WebviewWindow};
 
@@ -54,6 +54,19 @@ pub(crate) async fn check_ftps_connection<R: Runtime>(
             owner.is_live()
         })
         .await
+}
+
+#[tauri::command]
+pub(crate) async fn open_ftps_mounted_root<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, ApplicationSettingsState>,
+    host: State<'_, crate::SelectedHostState>,
+    authority: State<'_, FtpsAuthority>,
+    request: FtpsMountedRootRequest,
+) -> Result<WorkspaceRootSummary, String> {
+    let mut startup = state.startup.lock().await;
+    let mount = selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
+    host.bind_ftps_workspace(&window, mount)
 }
 
 #[tauri::command]
@@ -351,6 +364,7 @@ pub(crate) async fn dismiss_ftps_certificate<R: Runtime>(
     {
         return Err("ftpsCertificateObservationChanged".to_owned());
     }
+    host.refresh_ftps_roots(&request.connection_id);
     Ok(FtpsCertificateActionResponse::Applied {
         connection_id: request.connection_id,
         document_revision: request.expected_document_revision,
