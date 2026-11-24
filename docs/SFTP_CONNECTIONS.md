@@ -4,13 +4,13 @@
 > Open Copy through Host Storage Access. The WP10–WP12 design details below
 > also preserve their archive history.
 > [Current browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
-> [Host Storage Access](ARCHITECTURE.md#storage-access-layer)
+> [Host Storage Access](ARCHITECTURE.md#storage-access-layer) ·
+> [Captured copy verification](../spikes/storage-browser-sftp/README.md#captured-copy-verification-on-2026-11-24)
 
 
-**SFTP configuration, native vault-static credential entry, host-key trust,
-the Mounted Root Check, Storage Browser listing and Open Copy are implemented
-on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is
-pending.**
+The archived opt-in path (`PRISENA_STORAGE_BROWSER=1`) provided SFTP
+configuration, native vault-static credential entry, host-key trust, the
+Mounted Root Check, Storage Browser listing and Open Copy.
 The Local/S3 default keeps SFTP disabled; WP-L removes the old Explorer
 fallback without changing protocol opt-in. **Owner-accepted** (2026-10-31,
 [#912](https://github.com/prisena/prisena/issues/912)): existing and imported

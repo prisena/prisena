@@ -21,6 +21,7 @@ esac
 
 declarations_json="$(jq -cs 'sort_by(.id)' plugins/formats/*/plugin.json)"
 declared_plugins="$(jq -c 'map("plugin-" + .id)' <<<"$declarations_json")"
+remote_plugin_ids="$(jq -c '[.[] | select(any(.sources[]; . == "remoteRange" or . == "capturedCopy")) | .id]' <<<"$declarations_json")"
 if [[ -n "$requested_plugin" ]] && ! jq -e --arg feature "plugin-$requested_plugin" \
     'index($feature) != null' <<<"$declared_plugins" >/dev/null; then
   printf 'Unknown format plugin %q. Declared IDs: %s\n' "$requested_plugin" \
@@ -47,8 +48,8 @@ if [[ -n "$requested_plugin" ]]; then
   if ! baseline="$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null)"; then
     printf '%s\n' 'Cannot determine the merge base with origin/main.' >&2
   elif ! git cat-file -e "$baseline:plugins/formats/$requested_plugin" 2>/dev/null; then
-    if jq -e --arg id "$requested_plugin" 'any(.[]; .id == $id and (.sources | index("remoteRange") != null))' <<<"$declarations_json" >/dev/null; then
-      printf '%s\n' 'A new Range Channel declaration requires the remote feature selection.' >&2
+    if jq -e --arg id "$requested_plugin" 'index($id) != null' <<<"$remote_plugin_ids" >/dev/null; then
+      printf '%s\n' 'A new remote source declaration requires the remote feature selection.' >&2
     elif bun run scripts/extension-probe.ts --audit "$baseline" "$requested_plugin" >/dev/null; then
       scoped_plugin="$requested_plugin"
       new_plugin="$requested_plugin"
@@ -82,7 +83,7 @@ test_support="$(jq -c --argjson plugins "$declared_plugins" '
    | select(.features | has("test-support"))
    | .name + "?/test-support"] | sort
 ' <<<"$metadata_json")"
-remote_features="$(jq -c '[.[] | select(.sources | index("remoteRange")) | "prisena-plugin-" + .id + "?/remote-sources"]' <<<"$declarations_json")"
+remote_features="$(jq -c 'map("prisena-plugin-" + . + "?/remote-sources")' <<<"$remote_plugin_ids")"
 if ! jq -e --argjson plugins "$declared_plugins" --argjson test_support "$test_support" --argjson remote_features "$remote_features" '
   . as $features
   | ([keys[] | select(startswith("plugin-"))] | sort) == ($plugins | sort)
@@ -127,7 +128,7 @@ if [[ -z "$scoped_plugin" ]]; then
   if [[ -f build-configs/delta-memory-ceiling-development.json ]]; then
     selections+=("plugin-parquet,plugin-delta,query,generate,query-test-controls,developer-detail,worker-memory-ceiling")
   fi
-  remote_plugins="$(jq -r '.[] | select(.sources | index("remoteRange")) | .id' <<<"$declarations_json")"
+  remote_plugins="$(jq -r '.[]' <<<"$remote_plugin_ids")"
   for plugin in $remote_plugins; do
     selections+=("plugin-$plugin,query,developer-detail,remote-sources")
   done

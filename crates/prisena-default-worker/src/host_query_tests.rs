@@ -1970,7 +1970,7 @@ fn mint_test_local_reply(
 
 #[cfg(feature = "plugin-parquet")]
 #[test]
-fn parquet_local_open_refuses_captured_copies_before_descriptor_delivery() {
+fn parquet_open_prepares_captured_copies_only_on_the_remote_selection() {
     use prisena_format_plugin_contract::captured_copy::{
         CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime, CapturedCopyProtocol,
         CapturedCopyProvenance, CapturedCopyTimePrecision,
@@ -2043,11 +2043,11 @@ fn parquet_local_open_refuses_captured_copies_before_descriptor_delivery() {
                 },
                 HostedPlugin::policy(),
             );
-            assert_eq!(
-                prepared.err(),
-                Some(WorkerConnectionError::PermissionDenied),
-                "{protocol:?}"
-            );
+            // Preparation checks the declaration. The separate descriptor
+            // delivery and adapter still validate the source and request.
+            let refusal = (!cfg!(feature = "remote-sources"))
+                .then_some(WorkerConnectionError::PermissionDenied);
+            assert_eq!(prepared.err(), refusal, "{protocol:?}");
         }
     }
     let session = hosted.open_demo();
