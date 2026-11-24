@@ -91,6 +91,13 @@ pub trait ParquetRandomAccess: Send + Sync {
         0
     }
 
+    /// Reads this source serves at once. Random-access Open scans up to this
+    /// many Column Chunks' Page headers concurrently (at most eight); the
+    /// default keeps one read in flight.
+    fn concurrent_reads(&self) -> usize {
+        1
+    }
+
     fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_>;
 }
 
@@ -831,6 +838,10 @@ where
 {
     fn len(&self) -> u64 {
         self.reader.len()
+    }
+
+    fn concurrent_reads(&self) -> usize {
+        self.reader.concurrent_reads()
     }
 
     fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
@@ -4050,6 +4061,228 @@ mod tests {
         }
     }
 
+    /// Four Int64 columns in two row groups. Every Column Chunk holds four
+    /// plain, uncompressed 512 KiB Pages, so the 16 MiB file has 32 Pages
+    /// whose bodies a Page-header scan never needs.
+    fn large_page_fixture(path: &Path, offset_index: bool) {
+        use datafusion::arrow::array::{ArrayRef, Int64Array};
+        use datafusion::parquet::file::properties::EnabledStatistics;
+        const COLUMNS: i64 = 4;
+        const ROWS: i64 = 524_288;
+        const BATCH_ROWS: i64 = 65_536;
+        let schema = Arc::new(Schema::new(
+            (0..COLUMNS)
+                .map(|column| Field::new(format!("c{column}"), DataType::Int64, false))
+                .collect::<Vec<_>>(),
+        ));
+        let mut properties = WriterProperties::builder()
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_dictionary_enabled(false)
+            .set_encoding(Encoding::PLAIN)
+            .set_data_page_size_limit(512 * 1024)
+            .set_data_page_row_count_limit(usize::MAX)
+            .set_max_row_group_row_count(Some(usize::try_from(ROWS / 2).unwrap()));
+        if !offset_index {
+            properties = properties
+                .set_statistics_enabled(EnabledStatistics::Chunk)
+                .set_offset_index_disabled(true);
+        }
+        let mut writer = ArrowWriter::try_new(
+            File::create(path).expect("large-Page fixture should be created"),
+            Arc::clone(&schema),
+            Some(properties.build()),
+        )
+        .expect("large-Page fixture writer should open");
+        for start in (0..ROWS).step_by(usize::try_from(BATCH_ROWS).unwrap()) {
+            let columns = (0..COLUMNS)
+                .map(|column| {
+                    Arc::new(Int64Array::from_iter_values(
+                        (start..start + BATCH_ROWS).map(|row| row * COLUMNS + column),
+                    )) as ArrayRef
+                })
+                .collect();
+            writer
+                .write(&RecordBatch::try_new(Arc::clone(&schema), columns).unwrap())
+                .expect("large-Page fixture batch should write");
+        }
+        writer.close().expect("large-Page fixture should close");
+    }
+
+    fn remote_provenance(name: &str) -> RemoteParquetOverviewProvenance {
+        RemoteParquetOverviewProvenance {
+            source_name: name.to_owned(),
+            source_path: format!("hdfs://nn.example:8020/warehouse/{name}"),
+            source_revision: format!("remote-revision.{name}"),
+            modified_at: "2026-11-25T00:00:00.000Z".to_owned(),
+        }
+    }
+
+    /// Remote and local Opens of one file retain the same structure: counts,
+    /// row groups, Column Chunks and every physical Page.
+    fn assert_same_structure(remote: &ParquetSubject, local: &ParquetSubject) {
+        assert_eq!(remote.structure_counts(), local.structure_counts());
+        assert_eq!(
+            serde_json::to_value(get_row_groups(remote, 0, 500)).unwrap(),
+            serde_json::to_value(get_row_groups(local, 0, 500)).unwrap()
+        );
+        for row_group in 0..local.structure_counts().row_groups {
+            assert_eq!(
+                serde_json::to_value(get_column_chunks(remote, row_group, 0, 500)).unwrap(),
+                serde_json::to_value(get_column_chunks(local, row_group, 0, 500)).unwrap()
+            );
+            for column in 0..local.structure.column_chunks[row_group].len() {
+                assert_eq!(
+                    serde_json::to_value(
+                        get_parquet_pages(remote, row_group, column, 0, 500).unwrap()
+                    )
+                    .unwrap(),
+                    serde_json::to_value(
+                        get_parquet_pages(local, row_group, column, 0, 500).unwrap()
+                    )
+                    .unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn random_access_open_reads_page_header_windows_instead_of_page_bodies() {
+        for offset_index in [true, false] {
+            let scratch = ScratchParquet(unique_scratch_path(if offset_index {
+                "header-windows-indexed"
+            } else {
+                "header-windows-unindexed"
+            }));
+            large_page_fixture(&scratch.0, offset_index);
+            let bytes = std::fs::read(&scratch.0).expect("read the large-Page fixture");
+            let file_bytes = bytes.len() as u64;
+            let reader = CountedMemory {
+                bytes: bytes.into(),
+                read: AtomicU64::new(0),
+            };
+            let policy = ParquetOpenBudget::default();
+            let (remote, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
+                &reader,
+                remote_provenance("large-pages.parquet"),
+                91,
+                &policy,
+            ))
+            .expect("the large-Page fixture should open through random access");
+            let (local, _) = inspect_parquet_file_with_policy(&scratch.0, 92, &policy)
+                .expect("the large-Page fixture should open locally");
+
+            assert_eq!(remote.structure_counts().pages, 32);
+            assert_same_structure(&remote, &local);
+            let read = reader.read.load(Ordering::Acquire);
+            assert_eq!(remote.metadata_source_read_bytes(), read);
+            // 32 header windows of 16 KiB plus the footer and Offset Index:
+            // about 3% of the file. Reading Page bodies would read nearly all.
+            assert!(
+                read * 20 <= file_bytes,
+                "remote Open (Offset Index: {offset_index}) read {read} of {file_bytes} bytes"
+            );
+        }
+    }
+
+    /// Serves reads from memory, declares eight concurrent reads, and yields
+    /// once inside every read so overlapping reads are observable.
+    struct OverlappingMemory {
+        bytes: bytes::Bytes,
+        in_flight: AtomicU64,
+        most_in_flight: AtomicU64,
+    }
+
+    impl ParquetRandomAccess for OverlappingMemory {
+        fn len(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        fn concurrent_reads(&self) -> usize {
+            8
+        }
+
+        fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+            Box::pin(async move {
+                let now = self.in_flight.fetch_add(1, Ordering::AcqRel) + 1;
+                self.most_in_flight.fetch_max(now, Ordering::AcqRel);
+                let mut yielded = false;
+                futures::future::poll_fn(|context| {
+                    if yielded {
+                        std::task::Poll::Ready(())
+                    } else {
+                        yielded = true;
+                        context.waker().wake_by_ref();
+                        std::task::Poll::Pending
+                    }
+                })
+                .await;
+                self.in_flight.fetch_sub(1, Ordering::AcqRel);
+                let start = usize::try_from(range.start)
+                    .map_err(|_| "range start is not addressable".to_owned())?;
+                let end = usize::try_from(range.end)
+                    .map_err(|_| "range end is not addressable".to_owned())?;
+                self.bytes
+                    .get(start..end)
+                    .map(bytes::Bytes::copy_from_slice)
+                    .ok_or_else(|| "range is outside the fixture".to_owned())
+            })
+        }
+    }
+
+    #[test]
+    fn random_access_open_overlaps_column_chunk_scans_under_one_page_allowance() {
+        let scratch = ScratchParquet(unique_scratch_path("overlapping-scans"));
+        large_page_fixture(&scratch.0, true);
+        let reader = OverlappingMemory {
+            bytes: std::fs::read(&scratch.0)
+                .expect("read the large-Page fixture")
+                .into(),
+            in_flight: AtomicU64::new(0),
+            most_in_flight: AtomicU64::new(0),
+        };
+        let open = |policy: &ParquetOpenBudget| {
+            futures::executor::block_on(inspect_parquet_file_from_random_access(
+                &reader,
+                remote_provenance("overlapping.parquet"),
+                93,
+                policy,
+            ))
+        };
+
+        let policy = ParquetOpenBudget::default();
+        let (remote, _) = open(&policy).expect("overlapping scans should open the fixture");
+        let (local, _) = inspect_parquet_file_with_policy(&scratch.0, 94, &policy)
+            .expect("the large-Page fixture should open locally");
+        assert!(
+            reader.most_in_flight.load(Ordering::Acquire) > 1,
+            "eight Column Chunks should be scanned with overlapping reads"
+        );
+        assert_same_structure(&remote, &local);
+
+        // The aggregate Page allowance stays exact across overlapping scans.
+        let pages = remote.structure_counts().pages as u64;
+        let exact = ParquetOpenBudget { pages, ..policy };
+        assert_eq!(
+            open(&exact)
+                .expect("an allowance of exactly every Page should open")
+                .0
+                .structure_counts()
+                .pages as u64,
+            pages
+        );
+        let short = ParquetOpenBudget {
+            pages: pages - 1,
+            ..policy
+        };
+        let Err(error) = open(&short) else {
+            panic!("one Page over the allowance must fail");
+        };
+        assert!(
+            error.contains("Open budget for aggregate Parquet physical Pages was exhausted"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn random_access_open_scans_one_hundred_thousand_pages_in_bounded_blocks() {
         const PAGE_COUNT: usize = 100_000;
@@ -4886,28 +5119,25 @@ mod captured_copy_open_measurements {
         writer.close().unwrap();
     }
 
-    /// B-R29 / M1. Test fixture sizes are measurements, not new application
-    /// limits. Generate the two TPC-H files using the plugin's ignored
-    /// `generate_captured_copy_measurement_fixtures` test, then run this test
-    /// with --ignored --nocapture. No server, container or network is used.
-    /// This measures remote Open with ParquetOpenBudget::default(). Captured
-    /// copies use the local descriptor path, whose Page-header reads are
-    /// smaller. Application Open budgets are frozen and truncated by the
-    /// Session allowance; optional-index fallback can change the read count.
+    /// B-R29 / M1 and #1257. Test fixture sizes are measurements, not new
+    /// application limits. The test writes its plain Int64 fixtures (about
+    /// 1.1 GiB in all) under `target/m1-remote-open-measurement/fixtures` and
+    /// reuses them; run it with --ignored --nocapture. No server, container or
+    /// network is used. This measures remote Open with
+    /// ParquetOpenBudget::default(). Captured copies use the local descriptor
+    /// path, whose Page-header reads are smaller. Application Open budgets are
+    /// frozen and truncated by the Session allowance; optional-index fallback
+    /// can change the read count.
     #[test]
-    #[ignore = "M1 source-byte measurement; requires generated TPC-H SF0.1/SF1 fixtures"]
+    #[ignore = "M1 source-byte measurement; writes about 1.1 GiB of fixtures"]
     fn measure_remote_open_source_bytes() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let fixtures = root.join("target/m1-remote-open-measurement/fixtures");
-        let tpch_small = fixtures.join("sf0.1/parquet/lineitem.parquet");
-        let tpch_large = fixtures.join("sf1/parquet/lineitem.parquet");
-        for path in [&tpch_small, &tpch_large] {
-            assert!(
-                path.is_file(),
-                "generate the TPC-H M1 fixtures before running this measurement"
-            );
-        }
         std::fs::create_dir_all(&fixtures).unwrap();
+        let one_mib_pages = fixtures.join("1mib-pages.parquet");
+        plain_pages(&one_mib_pages, 1024 * 1024, 512);
+        let small_pages = fixtures.join("64kib-pages.parquet");
+        plain_pages(&small_pages, 64 * 1024, 512);
         let large = fixtures.join("8mib-pages.parquet");
         plain_pages(&large, 8 * 1024 * 1024, 64);
         // A 513 MiB plain payload crosses the existing source-byte budget.
@@ -4926,10 +5156,10 @@ mod captured_copy_open_measurements {
         println!("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |");
         for (label, path) in [
             ("demo", root.join("test-data/prisena-demo.parquet")),
-            ("TPC-H lineitem SF0.1 default", tpch_small),
-            ("TPC-H lineitem SF1 default", tpch_large),
+            ("256 MiB payload / 1 MiB pages", one_mib_pages),
+            ("256 MiB payload / 64 KiB pages", small_pages),
             ("8 MiB pages (uncompressed)", large),
-            ("513 MiB payload / 1 MiB pages", boundary),
+            ("513 MiB payload / 1 MiB pages", boundary.clone()),
         ] {
             let reader = CountedFile::open(&path, None);
             let (subject, _) =
@@ -4940,6 +5170,11 @@ mod captured_copy_open_measurements {
             let outcome = capture(&capped);
             assert!(capped.bytes.load(Ordering::Acquire) <= cap);
             assert_eq!(outcome.is_ok(), bytes <= cap);
+            if path == boundary {
+                // #1257: a file larger than the Open allowance still opens,
+                // because the scan reads Page-header windows, not Page bodies.
+                assert!(reader.length > cap && outcome.is_ok());
+            }
             println!(
                 "| {label} | {} | {} | {bytes} | {:.4} | {} | {} | {} |",
                 reader.length,

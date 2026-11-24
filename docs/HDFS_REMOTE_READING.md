@@ -77,6 +77,13 @@ block locations and remote sockets stay in the Host. The Worker runs with its
 local confinement profile.
 [Plugin Range Channel](PLUGINS.md#remote-range-sources)
 
+Open reads Page headers, not Page bodies: at most 16 KiB at each Page
+header, with runs of Pages of at most 64 KiB read whole, eight Column Chunks
+at a time. A 513 MiB file with 1 MiB Pages opens after reading about 8 MiB in
+519 requests. Each Page larger than 64 KiB costs one request, so the Open
+envelope's 8,192 requests bound the largest files.
+[Parquet range backing](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
+
 The Host obtains a fresh closed-file witness at Job start. Its File ID, length
 and modification time are paired with ordered block identities, generation
 stamps, offsets and lengths. The operation reads from that admitted
