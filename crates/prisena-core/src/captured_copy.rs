@@ -130,6 +130,7 @@ impl CaptureService {
             }
             entry.copy.quota_live()
         });
+        held.watched.retain(|epoch| epoch.strong_count() != 0);
     }
 
     fn finish_epoch(&self, worker: &Weak<WorkerConnection>) -> bool {
