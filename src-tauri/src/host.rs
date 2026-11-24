@@ -936,16 +936,13 @@ impl SelectedHostState {
                     if (source_changed
                         || next.display_name != old.display_name
                         || next.connection.display_name != old.connection.display_name)
-                        && let Ok(summary) =
-                            workspace.rebind_ftps(&root.root_id, &old, next.clone())
+                        && workspace
+                            .rebind_ftps(&root.root_id, &old, next.clone())
+                            .is_ok()
                         && source_changed
                         && let Some(browser) = workbench.existing_storage_browser()
                     {
-                        if summary.root_id == root.root_id {
-                            browser.rebind_ftps_root(&root.root_id, &next);
-                        } else {
-                            browser.remove_root(&root.root_id);
-                        }
+                        browser.rebind_ftps_root(&root.root_id, &next);
                     }
                 }
                 Err(_) => {

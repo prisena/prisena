@@ -233,6 +233,7 @@ impl FtpsWorkspaceMount {
             Err(StorageFailure::Throttled | StorageFailure::Limit(LimitAxis::SignInAttempts)) => {
                 FtpsPathCheckStatus::Throttled
             }
+            Err(StorageFailure::Limit(LimitAxis::ProcessQueue)) => FtpsPathCheckStatus::Unavailable,
             Err(StorageFailure::Limit(_)) => FtpsPathCheckStatus::ProtocolLimit,
             Err(StorageFailure::Revoked) => FtpsPathCheckStatus::ConnectionChanged,
             Err(StorageFailure::PathIndeterminate | StorageFailure::NotFound) => {
@@ -336,12 +337,7 @@ impl SelectedWorkspaceRegistry {
         if !current.same_source(previous) || current.mount_id != next.mount_id {
             return Err(invalid("workspace-root"));
         }
-        let id = if current.root == next.root {
-            root_id.to_owned()
-        } else {
-            next_root_id()?
-        };
-        let summary = next.summary(id);
+        let summary = next.summary(root_id.to_owned());
         root.summary = summary.clone();
         root.source = SelectedRootSource::Ftps(Arc::new(next));
         Ok(summary)

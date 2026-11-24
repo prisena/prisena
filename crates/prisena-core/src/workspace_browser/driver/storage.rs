@@ -22,6 +22,8 @@ pub(crate) struct StorageStop {
     pub(super) operation: OperationId,
     state: Arc<Mutex<StorageStopState>>,
     pub(super) canceled: CancellationToken,
+    #[cfg(feature = "ftps")]
+    pub(super) revoked: CancellationToken,
 }
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ impl StorageStop {
             operation,
             state: Arc::default(),
             canceled: CancellationToken::new(),
+            #[cfg(feature = "ftps")]
+            revoked: CancellationToken::new(),
         }
     }
 
@@ -64,6 +68,10 @@ impl StopHandle for StorageStop {
         }
         if let Some(admission) = &state.admission {
             admission.withdraw_before_dispatch();
+        }
+        #[cfg(feature = "ftps")]
+        if matches!(reason, StopReason::Revoked | StopReason::Rebinding) {
+            self.revoked.cancel();
         }
         self.canceled.cancel();
     }

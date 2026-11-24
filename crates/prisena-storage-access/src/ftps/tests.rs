@@ -196,6 +196,35 @@ async fn a_pinned_operation_keeps_its_actual_vault_lock_drain_cause() {
 }
 
 #[tokio::test]
+async fn ftps_operations_share_two_slots_across_sessions_of_the_same_binding() {
+    let access = StorageAccess::new().unwrap();
+    let endpoint =
+        FtpsEndpoint::new("127.0.0.1".into(), 21, "fixture".into(), FtpsMode::Explicit).unwrap();
+    let old = scope(
+        &access,
+        &endpoint,
+        source("ftps-two-slots", 1, Some([1; 32]), "fixture"),
+    );
+    access.drain_session(old.session);
+    let pinned = source("ftps-two-slots", 2, Some([2; 32]), "fixture");
+    let new = scope(&access, &endpoint, pinned);
+    assert_ne!(old.session, new.session);
+    assert_eq!(
+        access
+            .begin_operation(new.session, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap_err()
+            .reason,
+        StorageFailure::Limit(LimitAxis::ProcessQueue),
+    );
+    access.finish_operation(old.operation);
+    let available = access
+        .begin_operation(new.session, LIST_DIRECTORY_ENVELOPE, None)
+        .unwrap();
+    access.finish_operation(new.operation);
+    access.finish_operation(available);
+}
+
+#[tokio::test]
 async fn stopping_a_held_tls_handshake_closes_the_original_connection() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let endpoint = FtpsEndpoint::new(

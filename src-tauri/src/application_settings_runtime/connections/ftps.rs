@@ -62,11 +62,49 @@ pub(crate) async fn open_ftps_mounted_root<R: Runtime>(
     state: State<'_, ApplicationSettingsState>,
     host: State<'_, crate::SelectedHostState>,
     authority: State<'_, FtpsAuthority>,
+    vault: State<'_, CredentialVaultState>,
     request: FtpsMountedRootRequest,
 ) -> Result<WorkspaceRootSummary, String> {
-    let mut startup = state.startup.lock().await;
-    let mount = selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
-    host.bind_ftps_workspace(&window, mount)
+    let owner = ConnectionWindow::new(window, host.inner())?;
+    let (original, can_unlock) = {
+        let mut startup = state.startup.lock().await;
+        let settings = ready_settings(&mut startup)?;
+        let mount = selected_mount(settings, &host, &authority, &request)?;
+        let can_unlock = mount.connection.pin.is_some()
+            && authority
+                .observations
+                .authorize(settings.snapshot(), &mount.connection.key)
+                .is_ok_and(|binding| binding.pin == mount.connection.pin);
+        (mount, can_unlock)
+    };
+    if !owner.is_live() {
+        return Err("connectionOwnerUnavailable".to_owned());
+    }
+    let newly_unlocked = if can_unlock {
+        let _presentation = vault.reserve_presentation()?;
+        match vault.unlock_for_credential(owner.window()).await? {
+            CredentialVaultReadiness::Canceled => return Err("vaultCanceled".to_owned()),
+            CredentialVaultReadiness::AlreadyUnlocked => false,
+            CredentialVaultReadiness::NewlyUnlocked => true,
+        }
+    } else {
+        false
+    };
+    let result = {
+        let mut startup = state.startup.lock().await;
+        (|| {
+            let current =
+                selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
+            if !owner.is_live() || !current.same_source(&original) {
+                return Err("connectionOwnerUnavailable".to_owned());
+            }
+            host.bind_ftps_workspace(owner.window(), current)
+        })()
+    };
+    if newly_unlocked {
+        retry_after_unlock(owner.window(), vault.inner().clone());
+    }
+    result
 }
 
 #[tauri::command]
@@ -156,12 +194,7 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
         }
         .await;
         if retry_cleanup {
-            let app = owner.window().app_handle().clone();
-            tauri::async_runtime::spawn(async move {
-                if let Ok(Some(revision)) = vault.retry_binding_cleanup(&app).await {
-                    publish(&app, revision).await;
-                }
-            });
+            retry_after_unlock(owner.window(), vault);
         }
         result
     })
@@ -376,4 +409,13 @@ async fn publish<R: Runtime>(app: &tauri::AppHandle<R>, revision: u64) {
     let host = app.state::<crate::SelectedHostState>();
     let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
     publish_registry_change(app, &state, &host, &formats, revision).await;
+}
+
+fn retry_after_unlock<R: Runtime>(window: &WebviewWindow<R>, vault: CredentialVaultState) {
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        if let Ok(Some(revision)) = vault.retry_binding_cleanup(&app).await {
+            publish(&app, revision).await;
+        }
+    });
 }

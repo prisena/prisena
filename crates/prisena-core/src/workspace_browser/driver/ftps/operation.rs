@@ -4,7 +4,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use prisena_storage_access::ftps::{BROWSE_WINDOW_ENTRIES, FtpsBrowseRequest, FtpsDirectoryEnd};
+use prisena_storage_access::ftps::{
+    BROWSE_WINDOW_BYTES, BROWSE_WINDOW_ENTRIES, FtpsBrowseRequest, FtpsBrowseStop, FtpsDirectoryEnd,
+};
 use prisena_storage_access::{EntryObservation, Reply, StorageError, StorageFailure};
 use tokio::sync::mpsc;
 
@@ -119,7 +121,13 @@ impl FtpsOperation {
             directory: self.grant.locator.clone(),
             handshake_wire_bytes: self.slice.limits.handshake_input_bytes,
             connect_timeout: self.slice.limits.connect,
-            stop: self.stop.canceled.clone(),
+            window_bytes: BROWSE_WINDOW_BYTES
+                .min(self.scheduler.policy().protocol.body_bytes)
+                .min(usize::try_from(self.slice.limits.source_bytes).unwrap_or(usize::MAX)),
+            stop: FtpsBrowseStop {
+                canceled: self.stop.canceled.clone(),
+                revoked: self.stop.revoked.clone(),
+            },
         };
         let storage = Arc::clone(&self.grant.storage);
         let admission = Arc::new(self.admission.clone());
@@ -210,14 +218,25 @@ impl FtpsOperation {
             .take()
             .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
         let facts = self.admission.facts();
-        if let Some(error) = &facts.refusal {
-            return Err(error.clone());
-        }
-        let end = reply.map_err(|error| ftps_failure(error.reason))?.value;
         self.omissions.unrepresentable = self
             .omissions
             .unrepresentable
-            .max(u64::from(end.unrepresentable_entries));
+            .max(u64::from(facts.unrepresentable_entries));
+        let end = facts
+            .refusal
+            .clone()
+            .map_or_else(
+                || {
+                    reply
+                        .map_err(|error| ftps_failure(error.reason))
+                        .map(|reply| reply.value)
+                },
+                Err,
+            )
+            .map_err(|mut error| {
+                error.omissions = self.omissions;
+                error
+            })?;
         self.omissions.known_truncated = end.facts.reported_truncation;
         if let Some(limit) = end.partial_limit {
             let mut problem = ftps_failure(StorageFailure::Limit(limit));
@@ -312,6 +331,10 @@ impl NamespaceOperation for FtpsOperation {
         drop(self.grant);
         drop(self.preparation);
         let native = self.admission.facts();
+        self.omissions.unrepresentable = self
+            .omissions
+            .unrepresentable
+            .max(u64::from(native.unrepresentable_entries));
         let mut cost = self.preparation_cost;
         crate::workspace_browser::authority::add_cost(&mut cost, native.cost);
         let capability = if self.end.is_some() || native.qualification.is_some() {

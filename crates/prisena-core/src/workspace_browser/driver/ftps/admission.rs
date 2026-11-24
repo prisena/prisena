@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use prisena_storage_access::ftps::{
     FtpsBrowseAdmission, FtpsBrowseStep, FtpsBrowseTicket, FtpsCleanupAllowance, FtpsCleanupStep,
-    FtpsCleanupTicket, FtpsDirectoryWindow,
+    FtpsCleanupTicket, FtpsDirectoryWindow, FtpsListingCounts,
 };
 use prisena_storage_access::{OperationUsage, StorageFailure};
 use tokio::sync::mpsc;
@@ -26,6 +26,7 @@ pub(super) struct BrowseFacts {
     pub refusal: Option<BrowserFailure>,
     pub qualification: Option<BrowserQualificationReason>,
     pub completion: Option<ObservationEvidence>,
+    pub unrepresentable_entries: u32,
 }
 
 #[derive(Clone)]
@@ -142,24 +143,28 @@ struct AdmittedRequest {
 }
 
 impl FtpsBrowseTicket for AdmittedRequest {
+    fn admit_window(&self) -> Result<(), StorageFailure> {
+        if self.step != FtpsBrowseStep::List {
+            return Err(StorageFailure::Protocol);
+        }
+        self.admission
+            .authority
+            .admit_delivery(&self.ticket)
+            .map_err(|refused| self.admission.refused(refused.failure))
+    }
+
     fn deliver(
         &self,
         page: FtpsDirectoryWindow,
     ) -> Pin<Box<dyn Future<Output = Result<(), StorageFailure>> + Send + '_>> {
         Box::pin(async move {
             let admission = &self.admission;
-            if self.step != FtpsBrowseStep::List {
-                return Err(StorageFailure::Protocol);
-            }
             let slot = admission
                 .windows
                 .reserve()
                 .await
                 .map_err(|_| StorageFailure::Canceled)?;
-            admission
-                .authority
-                .admit_delivery(&self.ticket)
-                .map_err(|refused| admission.refused(refused.failure))?;
+            self.admit_window()?;
             slot.send(ObservedWindow {
                 page,
                 evidence: ObservationEvidence {
@@ -180,7 +185,7 @@ impl FtpsBrowseTicket for AdmittedRequest {
     fn complete(
         self: Box<Self>,
         usage: OperationUsage,
-        inspected: u32,
+        counts: FtpsListingCounts,
         result: Result<(), StorageFailure>,
     ) -> Result<(), StorageFailure> {
         let admission = &self.admission;
@@ -190,12 +195,13 @@ impl FtpsBrowseTicket for AdmittedRequest {
             logical_requests: usage.logical_requests,
             physical_attempts: usage.physical_attempts,
             source_bytes: usage.wire_bytes,
-            entries: u64::from(inspected),
+            entries: u64::from(counts.inspected_entries),
             ..WorkCost::default()
         };
         {
             let mut facts = admission.facts();
             add_cost(&mut facts.cost, cost);
+            facts.unrepresentable_entries = counts.unrepresentable_entries;
             facts.qualification = original
                 .as_ref()
                 .err()

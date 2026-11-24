@@ -124,16 +124,16 @@ paths, interrupted transfers, trust refusals and transport errors.
 
 **Open in This Window** binds the saved Mount to Explorer. An explicit
 browsing gesture activates it. First contact can observe the original
-server certificate without acquiring a password. After confirmation each
-new directory operation borrows the exact Vault Binding and opens a
-disposable FTPS control connection. Active directories use the existing
-FTPS calibration and recovery policy. Edits and trust decisions fence
-pending work. A trust or Connection Revision change retains the Root and
-requires another browsing gesture. A different mounted path receives a new
-Root identity.
+server certificate without acquiring a password. Opening a trusted
+Mount prompts for Vault unlock when needed. Each new directory operation
+borrows the exact Vault Binding and opens a disposable FTPS control
+connection. Active directories use the existing FTPS calibration and
+recovery policy. A change to the mounted path, Connection Revision or
+trust epoch retains the Root in Rebinding until another browsing gesture.
 
-Explorer uses MLSD and delivers bounded windows in server order. A legal
-end requires authenticated TLS close and a 226 or 250 control reply.
+Explorer uses MLSD and delivers bounded windows in server order. Each
+window checks the original dispatch and has its own plaintext-byte quote.
+A legal end requires authenticated TLS close and a 226 or 250 control reply.
 The coverage reports server truncation and names the client could not
 represent. Cancellation drops the data socket first. A live control
 connection can then use separate bounded tickets for ABOR, the NOOP

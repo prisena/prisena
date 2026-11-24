@@ -34,9 +34,9 @@ use crate::session::VaultAdmission;
 
 pub use crate::budget::ftps_directory_envelope;
 pub use browse::{
-    BROWSE_WINDOW_ENTRIES, FtpsBrowseAdmission, FtpsBrowseRequest, FtpsBrowseStep,
-    FtpsBrowseTicket, FtpsCleanupAllowance, FtpsCleanupStep, FtpsCleanupTicket, FtpsDirectoryEnd,
-    FtpsDirectoryWindow,
+    BROWSE_WINDOW_BYTES, BROWSE_WINDOW_ENTRIES, FtpsBrowseAdmission, FtpsBrowseRequest,
+    FtpsBrowseStep, FtpsBrowseStop, FtpsBrowseTicket, FtpsCleanupAllowance, FtpsCleanupStep,
+    FtpsCleanupTicket, FtpsDirectoryEnd, FtpsDirectoryWindow, FtpsListingCounts,
 };
 pub use certificate::{CertificateFacts, ObservedCertificate, is_safe_certificate_text};
 pub use tls::CertificateDecision;
@@ -208,6 +208,9 @@ impl StorageAccess {
         dispatch: CallAdmission,
         admission: Arc<dyn FtpsBrowseAdmission>,
     ) -> Result<Reply<FtpsDirectoryEnd>, StorageError> {
+        if !(1..=BROWSE_WINDOW_BYTES).contains(&request.window_bytes) {
+            return Err(StorageFailure::Limit(LimitAxis::ProtocolInput).into());
+        }
         let operation = self.sessions.operation(request.scope)?;
         self.dispatch(
             operation,
@@ -370,7 +373,7 @@ impl Backend for FtpsBackend {
                     Err(if deadline == overall { StorageFailure::Deadline } else { StorageFailure::EndpointUnavailable })
                 }),
             };
-            let mut control = authentication.complete(0, opened)?;
+            let mut control = authentication.complete(FtpsListingCounts::default(), opened)?;
             let listing = match browse::Request::new(
                 &io,
                 admission,
@@ -387,13 +390,19 @@ impl Backend for FtpsBackend {
             let result = tokio::select! {
                 biased;
                 reason = io.stopped() => Err(reason),
-                result = control.stream(&path, &io, listing.listing_ticket()?, &mut counters) => result,
+                result = control.stream(&path, &io, listing.listing_ticket()?, request.window_bytes, &mut counters) => result,
             };
             let abort = match &result {
                 Ok(end) => end.partial_limit.is_some(),
                 Err(error) => matches!(error, StorageFailure::Canceled | StorageFailure::Deadline),
             };
-            let result = listing.complete(counters.lines as u32, result);
+            let result = listing.complete(
+                FtpsListingCounts {
+                    inspected_entries: counters.lines as u32,
+                    unrepresentable_entries: counters.client_skipped() as u32,
+                },
+                result,
+            );
             control.finish_browse(&io, admission, abort).await;
             result
         })

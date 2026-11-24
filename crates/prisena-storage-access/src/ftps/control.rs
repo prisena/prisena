@@ -23,7 +23,7 @@ use crate::{
 
 use super::browse::{
     BROWSE_WINDOW_ENTRIES, FtpsBrowseAdmission, FtpsBrowseTicket, FtpsCleanupStep,
-    FtpsDirectoryEnd, FtpsDirectoryWindow,
+    FtpsDirectoryEnd, WindowDelivery,
 };
 use super::limits::Limits;
 use super::mlsd::{self, Entry, Item, LineSplitter, ParseCounters, Parsed};
@@ -215,15 +215,16 @@ impl ControlSession {
         path: &[u8],
         io: &IoContext,
         publish: &dyn FtpsBrowseTicket,
+        window_bytes: usize,
         counters: &mut ParseCounters,
     ) -> Result<FtpsDirectoryEnd, StorageFailure> {
+        let delivery = WindowDelivery::new(publish, window_bytes)?;
         let batch = self
-            .transfer(path, u32::MAX, io, Some(publish), counters)
+            .transfer(path, u32::MAX, io, Some(delivery), counters)
             .await?;
         Ok(FtpsDirectoryEnd {
             partial_limit: batch.partial_limit,
             facts: batch.ftps.ok_or(StorageFailure::Internal)?,
-            unrepresentable_entries: batch.unrepresentable_entries,
         })
     }
 
@@ -232,7 +233,7 @@ impl ControlSession {
         path: &[u8],
         max_entries: u32,
         io: &IoContext,
-        publish: Option<&dyn FtpsBrowseTicket>,
+        mut delivery: Option<WindowDelivery<'_>>,
         counters: &mut ParseCounters,
     ) -> Result<DirectoryBatch, StorageFailure> {
         let inspected_ceiling = io.inspected_entry_ceiling();
@@ -290,13 +291,12 @@ impl ControlSession {
             };
             start_listing(preliminary, data_handshake).await?
         };
-        let window_capacity = if publish.is_some() {
+        let window_capacity = if delivery.is_some() {
             BROWSE_WINDOW_ENTRIES
         } else {
             max_entries as usize
         };
         let mut entries = Vec::with_capacity(window_capacity);
-        let mut delivered_omissions = 0;
         let mut lines = LineSplitter::new(&self.limits);
         let partial_limit = 'listing: loop {
             while let Some(item) = lines.next_item() {
@@ -322,24 +322,26 @@ impl ControlSession {
                 {
                     break 'listing Some(LimitAxis::DirectoryEntries);
                 }
-                if let Some(ticket) = publish
+                if let Some(window) = &mut delivery
                     && entries.len() == window_capacity
                 {
-                    let omitted = counters.client_skipped() as u32;
-                    ticket
-                        .deliver(FtpsDirectoryWindow {
-                            entries: std::mem::replace(
-                                &mut entries,
-                                Vec::with_capacity(window_capacity),
-                            ),
-                            unrepresentable_entries: omitted - delivered_omissions,
-                        })
+                    window
+                        .advance(&mut entries, counters.client_skipped() as u32)
                         .await?;
-                    delivered_omissions = omitted;
                 }
             }
+            if let Some(window) = &mut delivery
+                && window.remaining == 0
+            {
+                window
+                    .advance(&mut entries, counters.client_skipped() as u32)
+                    .await?;
+            }
+            let quote = delivery
+                .as_ref()
+                .map_or(usize::MAX, |window| window.remaining);
             let read = step(io, self.limits.data_idle_timeout, async {
-                lines.fill(&mut data).await.map_err(|error| {
+                lines.fill(&mut data, quote).await.map_err(|error| {
                     self.wire
                         .failure()
                         .unwrap_or(if error.kind() == io::ErrorKind::UnexpectedEof {
@@ -352,7 +354,11 @@ impl ControlSession {
             .await;
             match read {
                 Ok(0) => break None,
-                Ok(_) => {}
+                Ok(bytes) => {
+                    if let Some(window) = &mut delivery {
+                        window.remaining -= bytes;
+                    }
+                }
                 Err(StorageFailure::Limit(LimitAxis::WireBytes)) => {
                     break Some(LimitAxis::WireBytes);
                 }
@@ -393,14 +399,9 @@ impl ControlSession {
                 .windows(b"Output truncated to ".len())
                 .any(|bytes| bytes == b"Output truncated to ")
         };
-        if let Some(ticket) = publish
-            && !entries.is_empty()
-        {
-            ticket
-                .deliver(FtpsDirectoryWindow {
-                    entries: std::mem::take(&mut entries),
-                    unrepresentable_entries: counters.client_skipped() as u32 - delivered_omissions,
-                })
+        if let Some(window) = &mut delivery {
+            window
+                .deliver(&mut entries, counters.client_skipped() as u32)
                 .await?;
         }
         Ok(DirectoryBatch {
@@ -563,12 +564,17 @@ impl ControlSession {
         let before = io.usage();
         let allowance = ticket.allowance();
         let deadline = deadline.min(allowance.deadline.into());
-        let settled = if allowance.calls > 0 && allowance.bytes > 0 && deadline > Instant::now() {
+        let settled = if allowance.calls > 0
+            && allowance.bytes > 0
+            && deadline > Instant::now()
+            && io.ftps_cleanup_checkpoint().is_ok()
+        {
             self.wire.begin_ticketed_cleanup(allowance.bytes, deadline);
-            matches!(
-                timeout_at(deadline, self.cleanup_command(io, step)).await,
-                Ok(Ok(()))
-            )
+            tokio::select! {
+                biased;
+                () = io.ftps_cleanup_revoked() => false,
+                result = timeout_at(deadline, self.cleanup_command(io, step)) => matches!(result, Ok(Ok(()))),
+            }
         } else {
             false
         };

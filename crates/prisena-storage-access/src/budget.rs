@@ -309,7 +309,7 @@ pub struct IoContext {
     tasks: TaskTracker,
     admission: Option<crate::CallAdmission>,
     #[cfg(feature = "ftps")]
-    ftps_stop: Option<CancellationToken>,
+    ftps_stop: Option<crate::ftps::FtpsBrowseStop>,
     #[cfg(feature = "sftp")]
     pub(crate) sftp_admission: Option<Arc<dyn crate::sftp::SftpBrowseAdmission>>,
 }
@@ -399,12 +399,13 @@ impl IoContext {
             return Err(StorageFailure::Canceled);
         }
         #[cfg(feature = "ftps")]
-        if self
-            .ftps_stop
-            .as_ref()
-            .is_some_and(CancellationToken::is_cancelled)
-        {
-            return Err(StorageFailure::Canceled);
+        if let Some(stop) = &self.ftps_stop {
+            if stop.revoked.is_cancelled() {
+                return Err(StorageFailure::Revoked);
+            }
+            if stop.canceled.is_cancelled() {
+                return Err(StorageFailure::Canceled);
+            }
         }
         if let Some(admission) = &self.admission {
             admission.checkpoint()?;
@@ -422,16 +423,48 @@ impl IoContext {
     }
 
     #[cfg(feature = "ftps")]
-    pub(crate) fn set_ftps_stop(&mut self, stop: CancellationToken) {
+    pub(crate) fn set_ftps_stop(&mut self, stop: crate::ftps::FtpsBrowseStop) {
         self.ftps_stop = Some(stop);
     }
 
     async fn wait_for_ftps_stop(&self) {
         #[cfg(feature = "ftps")]
         if let Some(stop) = &self.ftps_stop {
-            return stop.cancelled().await;
+            tokio::select! {
+                () = stop.canceled.cancelled() => {}
+                () = stop.revoked.cancelled() => {}
+            }
+            return;
         }
         std::future::pending::<()>().await;
+    }
+
+    #[cfg(feature = "ftps")]
+    pub(crate) fn ftps_cleanup_checkpoint(&self) -> Result<(), StorageFailure> {
+        if self.operation.session.revoked.is_cancelled()
+            || self
+                .ftps_stop
+                .as_ref()
+                .is_some_and(|stop| stop.revoked.is_cancelled())
+        {
+            Err(StorageFailure::Revoked)
+        } else {
+            Ok(())
+        }
+    }
+
+    #[cfg(feature = "ftps")]
+    pub(crate) async fn ftps_cleanup_revoked(&self) {
+        tokio::select! {
+            () = self.operation.session.revoked.cancelled() => {}
+            () = async {
+                if let Some(stop) = &self.ftps_stop {
+                    stop.revoked.cancelled().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
     }
 
     /// Count a logical request immediately before dispatch.
@@ -726,6 +759,11 @@ impl ByteAllowance {
     #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn checkpoint(&self) -> Result<(), StorageFailure> {
         self.context.checkpoint()
+    }
+
+    #[cfg(feature = "ftps")]
+    pub(crate) fn ftps_cleanup_checkpoint(&self) -> Result<(), StorageFailure> {
+        self.context.ftps_cleanup_checkpoint()
     }
 
     pub fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {

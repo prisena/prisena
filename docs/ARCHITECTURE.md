@@ -1212,9 +1212,11 @@ transfer completion. Its directory evidence retains the Pure-FTPd
 truncation indication and any PASV-advertised endpoint. The client dials
 the control peer's address. Both sockets share the operation's 64 MiB wire
 ceiling. The Explorer Driver takes one ticket for authentication and one
-for MLSD. The latter admits each 128-entry output window under the same
-physical stream. The operation also enforces the 15-second directory
-envelope and the Browser's inspected-entry ceiling. Up to 1 MiB of the
+for MLSD. Each output window admits up to 128 entries and 8 MiB of
+plaintext data under that stream. At most two FTPS operations hold
+slots for one Credential Binding, including operations on old Session
+instances that are still draining. Each operation enforces the 15-second
+directory envelope and the Browser's inspected-entry ceiling. Up to 1 MiB of the
 wire allowance is reserved for cleanup. At a listing limit or on stop,
 Explorer drops the data socket, then uses separate cleanup tickets for
 ABOR, NOOP and QUIT. QUIT requires a synchronized control connection.

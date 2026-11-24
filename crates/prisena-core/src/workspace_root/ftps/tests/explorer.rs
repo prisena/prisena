@@ -10,7 +10,7 @@ use crate::workspace_browser::application::{
 };
 use crate::workspace_browser::wire::*;
 
-use super::{RemoteRootFileOpen, RemoteRootTransport, fixture};
+use super::{FtpsMountedRootSettingsV1, RemoteRootFileOpen, RemoteRootTransport, fixture};
 
 struct Explorer {
     browser: Arc<ApplicationBrowser>,
@@ -244,5 +244,24 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
             })
             .await;
     }
+    let mut edited = pinned.clone();
+    edited.root = FtpsMountedRootSettingsV1::new("/skips").unwrap();
+    let rebound = workbench
+        .workspace()
+        .rebind_ftps(&explorer.root, &pinned, edited.clone())
+        .unwrap();
+    assert_eq!(rebound.root_id, explorer.root);
+    assert!(rebound.display_path.ends_with("/skips"));
+    explorer.browser.rebind_ftps_root(&explorer.root, &edited);
+    explorer
+        .until(|status| {
+            matches!(
+                status.root,
+                BrowserRootState::Rebinding {
+                    phase: BrowserRebindingPhase::AwaitingActivation
+                }
+            )
+        })
+        .await;
     explorer.browser.close();
 }

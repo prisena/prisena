@@ -309,7 +309,8 @@ export function useWorkspaceSources({
     } catch (error) {
       const message = errorMessage(error);
       const explanation = message === "staleSettingsDocumentRevision" ? t("connections.staleSettingsDocument")
-        : message === "connectionCommitIndeterminate" ? t("connections.connectionCommitIndeterminate") : message;
+        : message === "connectionCommitIndeterminate" ? t("connections.connectionCommitIndeterminate")
+          : message === "vaultCanceled" ? t("connections.vaultCanceled") : message;
       dispatch({ type: "workspace-root/selection-failed", error: explanation });
       return false;
     }

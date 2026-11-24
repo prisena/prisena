@@ -358,6 +358,9 @@ fn ftps_failure(error: StorageFailure) -> BrowserFailure {
         }
         StorageFailure::Ftps(FtpsFailure::VaultLocked) => failure(Code::CredentialUnavailable),
         StorageFailure::Ftps(FtpsFailure::ListingInterrupted) => failure(Code::EndpointUnavailable),
+        StorageFailure::Limit(prisena_storage_access::LimitAxis::ProcessQueue) => {
+            limited(BrowserLimitReason::ResourceCapacity)
+        }
         StorageFailure::UnsupportedConfiguration => failure(Code::UnsupportedPath),
         error => browser_failure(error),
     }

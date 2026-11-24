@@ -16,12 +16,14 @@ enum DataEnd {
     Completed,
     Interrupted,
     Canceled,
+    RevokedDuringAbort,
 }
 
 struct Fixture {
     endpoint: FtpsEndpoint,
     source: Arc<FixtureSource>,
     waiting: oneshot::Receiver<()>,
+    abort_started: oneshot::Receiver<()>,
     release: oneshot::Sender<()>,
     commands: tokio::task::JoinHandle<Vec<String>>,
 }
@@ -60,6 +62,7 @@ async fn fixture(end: DataEnd, cleanup: bool) -> Fixture {
     ));
     let (signal, waiting) = oneshot::channel();
     let (release, wait) = oneshot::channel();
+    let (notify_abort, abort_started) = oneshot::channel();
     let commands = tokio::spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
         let mut control = BufReader::new(tls.accept(tcp).await.unwrap());
@@ -95,6 +98,9 @@ async fn fixture(end: DataEnd, cleanup: bool) -> Fixture {
         // This incomplete window must only appear after authenticated EOF
         // and success on the control socket.
         rows.extend_from_slice(b"type=file;size=1; last\r\n");
+        if matches!(end, DataEnd::Interrupted) {
+            rows.extend_from_slice(b"unrepresentable trailing line\r\n");
+        }
         data.write_all(&rows).await.unwrap();
         data.flush().await.unwrap();
         signal.send(()).unwrap();
@@ -111,7 +117,7 @@ async fn fixture(end: DataEnd, cleanup: bool) -> Fixture {
                 drop(data);
                 reply(&mut control, b"426 Transfer interrupted\r\n").await;
             }
-            DataEnd::Canceled => {
+            DataEnd::Canceled | DataEnd::RevokedDuringAbort => {
                 let mut byte = [0];
                 let closed = data.read(&mut byte).await.unwrap_err();
                 assert!(matches!(
@@ -122,10 +128,14 @@ async fn fixture(end: DataEnd, cleanup: bool) -> Fixture {
                 if cleanup {
                     expect_command(&mut control, "ABOR\r\n").await;
                     commands.push("ABOR".into());
-                    reply(&mut control, b"426 Aborted\r\n226 Settled\r\n").await;
-                    expect_command(&mut control, "NOOP\r\n").await;
-                    commands.push("NOOP".into());
-                    reply(&mut control, b"225 Older reply\r\n200 Sentinel\r\n").await;
+                    if matches!(end, DataEnd::RevokedDuringAbort) {
+                        notify_abort.send(()).unwrap();
+                    } else {
+                        reply(&mut control, b"426 Aborted\r\n226 Settled\r\n").await;
+                        expect_command(&mut control, "NOOP\r\n").await;
+                        commands.push("NOOP".into());
+                        reply(&mut control, b"225 Older reply\r\n200 Sentinel\r\n").await;
+                    }
                 }
             }
         }
@@ -146,6 +156,7 @@ async fn fixture(end: DataEnd, cleanup: bool) -> Fixture {
         endpoint,
         source,
         waiting,
+        abort_started,
         release,
         commands,
     }
@@ -163,10 +174,11 @@ struct Observed {
     completed: Vec<(
         FtpsBrowseStep,
         OperationUsage,
-        u32,
+        FtpsListingCounts,
         Result<(), StorageFailure>,
     )>,
     cleanup: Vec<(FtpsCleanupStep, u64, u64)>,
+    windows: usize,
 }
 
 impl FtpsBrowseAdmission for Observer {
@@ -194,6 +206,12 @@ impl FtpsBrowseAdmission for Observer {
 }
 
 impl FtpsBrowseTicket for (Observer, FtpsBrowseStep) {
+    fn admit_window(&self) -> Result<(), StorageFailure> {
+        assert_eq!(self.1, FtpsBrowseStep::List);
+        lock(&self.0.facts).windows += 1;
+        Ok(())
+    }
+
     fn deliver(
         &self,
         window: FtpsDirectoryWindow,
@@ -211,12 +229,12 @@ impl FtpsBrowseTicket for (Observer, FtpsBrowseStep) {
     fn complete(
         self: Box<Self>,
         usage: OperationUsage,
-        inspected: u32,
+        counts: FtpsListingCounts,
         result: Result<(), StorageFailure>,
     ) -> Result<(), StorageFailure> {
         lock(&self.0.facts)
             .completed
-            .push((self.1, usage, inspected, result));
+            .push((self.1, usage, counts, result));
         Ok(())
     }
 }
@@ -247,13 +265,17 @@ async fn run_stream(end: DataEnd, permit_abort: bool) {
         facts: Arc::clone(&facts),
         permit_abort,
     };
-    let stop = tokio_util::sync::CancellationToken::new();
+    let stop = FtpsBrowseStop {
+        canceled: tokio_util::sync::CancellationToken::new(),
+        revoked: tokio_util::sync::CancellationToken::new(),
+    };
     let call = storage.browse_ftps(
         FtpsBrowseRequest {
             scope,
             directory: RemoteLocator::relative("owned".into()).unwrap(),
             handshake_wire_bytes: 1024 * 1024,
             connect_timeout: Duration::from_secs(4),
+            window_bytes: BROWSE_WINDOW_BYTES,
             stop: stop.clone(),
         },
         CallAdmission::default(),
@@ -267,19 +289,40 @@ async fn run_stream(end: DataEnd, permit_abort: bool) {
     assert_eq!(window.entries.len(), BROWSE_WINDOW_ENTRIES);
     fixture.waiting.await.unwrap();
     assert!(received.try_recv().is_err());
-    if matches!(end, DataEnd::Canceled) {
-        stop.cancel();
+    let abort_started = if matches!(end, DataEnd::Canceled | DataEnd::RevokedDuringAbort) {
+        stop.canceled.cancel();
+        if matches!(end, DataEnd::RevokedDuringAbort) {
+            tokio::select! {
+                reached = fixture.abort_started => reached.unwrap(),
+                early = &mut call => panic!("stream never attempted ABOR: {early:?}"),
+            }
+            // Even a cleanup whose Operation was already removed must
+            // follow later hard revocation of its original Session.
+            storage.cancel_operation(scope.operation);
+            storage.revoke_session_key(&fixture.source.key);
+            true
+        } else {
+            false
+        }
     } else {
         fixture.release.send(()).unwrap();
-    }
-    let result = call.await;
+        false
+    };
+    let result = if abort_started {
+        tokio::time::timeout(Duration::from_millis(600), call)
+            .await
+            .unwrap()
+    } else {
+        call.await
+    };
     let commands = fixture.commands.await.unwrap();
     let facts = lock(&facts);
     assert_eq!(facts.completed.len(), 2);
     assert_eq!(facts.completed[0].0, FtpsBrowseStep::Authenticate);
     assert_eq!(facts.completed[0].1.sign_ins, 1);
     assert_eq!(facts.completed[1].0, FtpsBrowseStep::List);
-    assert!(facts.completed[1].2 >= BROWSE_WINDOW_ENTRIES as u32);
+    assert!(facts.completed[1].2.inspected_entries >= BROWSE_WINDOW_ENTRIES as u32);
+    assert!(facts.windows >= 2);
     let expected_cleanup = match end {
         DataEnd::Completed => {
             let reply = result.unwrap();
@@ -294,6 +337,7 @@ async fn run_stream(end: DataEnd, permit_abort: bool) {
                 result.unwrap_err().reason,
                 StorageFailure::Ftps(FtpsFailure::ListingInterrupted)
             );
+            assert_eq!(facts.completed[1].2.unrepresentable_entries, 1);
             assert!(received.try_recv().is_err());
             assert!(commands.is_empty());
             vec![]
@@ -312,6 +356,12 @@ async fn run_stream(end: DataEnd, permit_abort: bool) {
                 assert!(commands.is_empty());
                 vec![]
             }
+        }
+        DataEnd::RevokedDuringAbort => {
+            assert_eq!(result.unwrap_err().reason, StorageFailure::Canceled);
+            assert!(received.try_recv().is_err());
+            assert_eq!(commands, ["ABOR"]);
+            vec![FtpsCleanupStep::Abort]
         }
     };
     assert_eq!(fixture.source.borrowed.load(Ordering::Acquire), 1);
@@ -347,6 +397,16 @@ async fn cancellation_closes_data_and_uses_only_admitted_control_cleanup() {
         run_stream(DataEnd::Canceled, true).await;
         run_stream(DataEnd::Canceled, false).await;
     })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn revocation_interrupts_an_already_admitted_abort() {
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        run_stream(DataEnd::RevokedDuringAbort, true),
+    )
     .await
     .unwrap();
 }

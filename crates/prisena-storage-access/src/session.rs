@@ -28,6 +28,8 @@ struct Registry {
     sessions: HashMap<StorageSessionHandle, Arc<Session>>,
     operations: HashMap<OperationId, Arc<Operation>>,
     sign_in_gates: HashMap<StorageSessionKey, Weak<Semaphore>>,
+    #[cfg(feature = "ftps")]
+    ftps_operations: HashMap<(String, String), Weak<Semaphore>>,
     #[cfg(feature = "hdfs-kerberos")]
     hdfs_authentication: HashMap<String, HashMap<String, AuthenticationDecision>>,
 }
@@ -111,6 +113,12 @@ impl Sessions {
             vault_admission: admission.vault_admission,
         };
         let sign_in = entries.sign_in_gate(&key);
+        #[cfg(feature = "ftps")]
+        let ftps_operations = matches!(
+            admission.vault_admission,
+            VaultAdmission::FtpsPassword | VaultAdmission::FtpsFirstContact
+        )
+        .then(|| entries.ftps_operation_gate(&key));
         let session = Arc::new(Session {
             key: key.clone(),
             handle,
@@ -123,6 +131,10 @@ impl Sessions {
                 idle_since: Instant::now(),
             }),
             changed: Notify::new(),
+            #[cfg(feature = "ftps")]
+            revoked: CancellationToken::new(),
+            #[cfg(feature = "ftps")]
+            ftps_operations,
         });
         if admission.phase == Phase::Active {
             entries.active.insert(key, handle);
@@ -234,6 +246,16 @@ impl Sessions {
             serial: next_id()?,
             deadline,
         };
+        #[cfg(feature = "ftps")]
+        let ftps_slot = session
+            .ftps_operations
+            .as_ref()
+            .map(|gate| {
+                Arc::clone(gate)
+                    .try_acquire_owned()
+                    .map_err(|_| StorageFailure::Limit(crate::LimitAxis::ProcessQueue))
+            })
+            .transpose()?;
         session.begin(idle_timeout, checking)?;
         let operation = Arc::new(Operation {
             session,
@@ -250,6 +272,8 @@ impl Sessions {
             sftp: tokio::sync::Mutex::default(),
             #[cfg(feature = "ftps")]
             ftps: tokio::sync::Mutex::default(),
+            #[cfg(feature = "ftps")]
+            _ftps_slot: ftps_slot,
             #[cfg(feature = "hdfs-kerberos")]
             registry: Arc::downgrade(self),
             #[cfg(feature = "hdfs-kerberos")]
@@ -611,6 +635,19 @@ impl Registry {
         gate
     }
 
+    #[cfg(feature = "ftps")]
+    fn ftps_operation_gate(&mut self, key: &StorageSessionKey) -> Arc<Semaphore> {
+        self.ftps_operations
+            .retain(|_, gate| gate.strong_count() != 0);
+        let binding = (key.connection_id.clone(), key.credential_binding.clone());
+        if let Some(gate) = self.ftps_operations.get(&binding).and_then(Weak::upgrade) {
+            return gate;
+        }
+        let gate = Arc::new(Semaphore::new(2));
+        self.ftps_operations.insert(binding, Arc::downgrade(&gate));
+        gate
+    }
+
     fn remove_active(&mut self, session: &Session) {
         if self.active.get(&session.key) == Some(&session.handle) {
             self.active.remove(&session.key);
@@ -625,6 +662,10 @@ pub(crate) struct Session {
     pub(crate) sign_in: Arc<Semaphore>,
     state: Mutex<SessionState>,
     changed: Notify,
+    #[cfg(feature = "ftps")]
+    pub(crate) revoked: CancellationToken,
+    #[cfg(feature = "ftps")]
+    ftps_operations: Option<Arc<Semaphore>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -704,6 +745,10 @@ impl Session {
 
     fn set_phase(&self, phase: Phase) {
         lock(&self.state).phase = phase;
+        #[cfg(feature = "ftps")]
+        if phase == Phase::Closed {
+            self.revoked.cancel();
+        }
         self.changed.notify_waiters();
     }
 
@@ -793,6 +838,8 @@ pub(crate) struct Operation {
     pub(crate) sftp: tokio::sync::Mutex<crate::sftp::OperationCredentials>,
     #[cfg(feature = "ftps")]
     pub(crate) ftps: tokio::sync::Mutex<crate::ftps::OperationCredentials>,
+    #[cfg(feature = "ftps")]
+    _ftps_slot: Option<tokio::sync::OwnedSemaphorePermit>,
     #[cfg(feature = "hdfs-kerberos")]
     registry: Weak<Sessions>,
     #[cfg(feature = "hdfs-kerberos")]

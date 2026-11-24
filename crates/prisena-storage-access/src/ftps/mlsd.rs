@@ -102,7 +102,12 @@ impl LineSplitter {
     }
 
     /// Reads more bytes. `Ok(0)` is the transport's end of stream.
-    pub async fn fill<R: AsyncRead + Unpin>(&mut self, io: &mut R) -> io::Result<usize> {
+    pub async fn fill<R: AsyncRead + Unpin>(
+        &mut self,
+        io: &mut R,
+        quote: usize,
+    ) -> io::Result<usize> {
+        debug_assert!(quote > 0);
         if self.start > 0 && (self.start == self.end || self.end == self.buf.len()) {
             self.buf.copy_within(self.start..self.end, 0);
             self.end -= self.start;
@@ -114,7 +119,8 @@ impl LineSplitter {
             self.end = 0;
             self.discarding = true;
         }
-        let read = io.read(&mut self.buf[self.end..]).await?;
+        let end = self.end + quote.min(self.buf.len() - self.end);
+        let read = io.read(&mut self.buf[self.end..end]).await?;
         self.end += read;
         self.bytes_read += read as u64;
         Ok(read)
@@ -388,13 +394,27 @@ mod tests {
                         }
                     }
                 }
-                if splitter.fill(&mut io).await.unwrap() == 0 {
+                if splitter.fill(&mut io, usize::MAX).await.unwrap() == 0 {
                     break;
                 }
             }
         });
         let residual = splitter.residual();
         (entries, counters, residual)
+    }
+
+    #[tokio::test]
+    async fn window_quote_caps_even_an_unrepresentable_line() {
+        let mut splitter = LineSplitter::new(&Limits::default());
+        let input = vec![b'x'; 20_000];
+        let mut source = input.as_slice();
+        assert_eq!(splitter.fill(&mut source, 3_000).await.unwrap(), 3_000);
+        assert_eq!(source.len(), 17_000);
+        assert!(splitter.next_item().is_none());
+        assert_eq!(splitter.fill(&mut source, 7_000).await.unwrap(), 7_000);
+        assert!(splitter.next_item().is_none());
+        assert!(splitter.residual());
+        assert_eq!(splitter.bytes_read, 10_000);
     }
 
     #[test]

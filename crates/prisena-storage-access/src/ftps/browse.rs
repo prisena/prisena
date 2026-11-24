@@ -13,13 +13,21 @@ use crate::{
 };
 
 pub const BROWSE_WINDOW_ENTRIES: usize = 128;
+pub const BROWSE_WINDOW_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct FtpsBrowseStop {
+    pub canceled: CancellationToken,
+    pub revoked: CancellationToken,
+}
 
 pub struct FtpsBrowseRequest {
     pub scope: RequestScope,
     pub directory: RemoteLocator,
     pub handshake_wire_bytes: u64,
     pub connect_timeout: Duration,
-    pub stop: CancellationToken,
+    pub window_bytes: usize,
+    pub stop: FtpsBrowseStop,
 }
 
 pub struct FtpsDirectoryWindow {
@@ -31,6 +39,11 @@ pub struct FtpsDirectoryWindow {
 pub struct FtpsDirectoryEnd {
     pub partial_limit: Option<LimitAxis>,
     pub facts: DirectoryFacts,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FtpsListingCounts {
+    pub inspected_entries: u32,
     pub unrepresentable_entries: u32,
 }
 
@@ -64,6 +77,9 @@ pub trait FtpsBrowseAdmission: Send + Sync {
 }
 
 pub trait FtpsBrowseTicket: Send + Sync {
+    /// Recheck authority before parsing or receiving the next quoted window.
+    fn admit_window(&self) -> Result<(), StorageFailure>;
+
     /// Admit a delivery under the original MLSD dispatch before retaining it.
     fn deliver(
         &self,
@@ -73,7 +89,7 @@ pub trait FtpsBrowseTicket: Send + Sync {
     fn complete(
         self: Box<Self>,
         usage: OperationUsage,
-        inspected: u32,
+        counts: FtpsListingCounts,
         result: Result<(), StorageFailure>,
     ) -> Result<(), StorageFailure>;
 }
@@ -89,6 +105,59 @@ pub trait FtpsCleanupTicket: Send {
     fn allowance(&self) -> FtpsCleanupAllowance;
 
     fn complete(self: Box<Self>, bytes: u64, calls: u64);
+}
+
+pub(super) struct WindowDelivery<'a> {
+    ticket: &'a dyn FtpsBrowseTicket,
+    quote: usize,
+    pub(super) remaining: usize,
+    sent_omissions: u32,
+}
+
+impl<'a> WindowDelivery<'a> {
+    pub(super) fn new(
+        ticket: &'a dyn FtpsBrowseTicket,
+        quote: usize,
+    ) -> Result<Self, StorageFailure> {
+        ticket.admit_window()?;
+        Ok(Self {
+            ticket,
+            quote,
+            remaining: quote,
+            sent_omissions: 0,
+        })
+    }
+
+    pub(super) async fn advance(
+        &mut self,
+        entries: &mut Vec<EntryObservation>,
+        omitted: u32,
+    ) -> Result<(), StorageFailure> {
+        self.deliver(entries, omitted).await?;
+        self.ticket.admit_window()?;
+        self.remaining = self.quote;
+        if entries.capacity() == 0 {
+            entries.reserve_exact(BROWSE_WINDOW_ENTRIES);
+        }
+        Ok(())
+    }
+
+    pub(super) async fn deliver(
+        &mut self,
+        entries: &mut Vec<EntryObservation>,
+        omitted: u32,
+    ) -> Result<(), StorageFailure> {
+        if !entries.is_empty() {
+            self.ticket
+                .deliver(FtpsDirectoryWindow {
+                    entries: std::mem::take(entries),
+                    unrepresentable_entries: omitted - self.sent_omissions,
+                })
+                .await?;
+            self.sent_omissions = omitted;
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Request<'a> {
@@ -118,16 +187,16 @@ impl<'a> Request<'a> {
 
     pub(super) fn complete<T>(
         mut self,
-        inspected: u32,
+        counts: FtpsListingCounts,
         result: Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
-        self.settle(inspected, result.as_ref().map(|_| ()).map_err(Clone::clone))?;
+        self.settle(counts, result.as_ref().map(|_| ()).map_err(Clone::clone))?;
         result
     }
 
     fn settle(
         &mut self,
-        inspected: u32,
+        counts: FtpsListingCounts,
         result: Result<(), StorageFailure>,
     ) -> Result<(), StorageFailure> {
         let Some(ticket) = self.ticket.take() else {
@@ -143,7 +212,7 @@ impl<'a> Request<'a> {
                 wire_bytes: after.wire_bytes - before.wire_bytes,
                 source_bytes: after.source_bytes - before.source_bytes,
             },
-            inspected,
+            counts,
             result,
         )
     }
@@ -156,6 +225,6 @@ impl Drop for Request<'_> {
             .checkpoint()
             .err()
             .unwrap_or(StorageFailure::Canceled);
-        let _ = self.settle(0, Err(reason));
+        let _ = self.settle(FtpsListingCounts::default(), Err(reason));
     }
 }
