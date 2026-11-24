@@ -778,7 +778,9 @@ the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
 credentials request in place as historical, refused shapes. The captured
 copy uses the existing descriptor scope and gives the Worker one unnamed,
 read-only file. The Host provides the content SHA-256 and the protocol's
-observational provenance. A remote directory scope is deferred.
+observational provenance. A remote directory scope is deferred; a
+[design proposal](research/remote-table-formats-design-20261125.md) describes
+one for HDFS and S3 and awaits the owner's decisions.
 Recognition still requires separate native admission. The sandbox uses the
 existing profile without network rules.
 

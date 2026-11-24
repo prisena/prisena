@@ -115,7 +115,7 @@ connections.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE or stock Kerberos with its selected DataNode protection, including SASL and AES/CTR. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
-| Decided for later stages | Remote table access will have its own design. |
+| Decided for later stages | Remote table access has a [design proposal](research/remote-table-formats-design-20261125.md) that awaits the owner's decisions; nothing is implemented. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
 The paired native HA run refreshed the same Explorer Root and opened a fresh
