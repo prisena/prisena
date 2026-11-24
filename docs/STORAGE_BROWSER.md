@@ -97,9 +97,12 @@ order over bounded projection batches. EOF gives server-reported completion.
 The entry and request ceilings keep observed rows with partial coverage.
 Vault lock fences new borrows. Binding replacement and deletion revoke the old Storage Session.
 A trust-epoch change refreshes the Root and requires a new browsing gesture.
-Files are browse-only in this selection until captured copies are enabled.
+For a declared Parquet file, **Open Copy** captures one regular file up to
+512 MiB. The source is the currently selected name on the exact Mount.
+The copy has its own content Revision. **Copy Again** acquires the current
+server file through the retained Mount authority.
 [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md) ·
-[Captured copy stage](https://github.com/prisena/prisena/issues/1246)
+[SFTP Open Copy](SFTP_CONNECTIONS.md#opening-files)
 
 ### FTPS Connections and Path Checks
 

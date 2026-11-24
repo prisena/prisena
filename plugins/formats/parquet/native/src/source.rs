@@ -25,11 +25,12 @@ use datafusion::physical_plan::ExecutionPlan;
 use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
 use prisena_format_plugin_contract::range_channel::MAX_RANGE_BYTES;
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterSourceAuthority, JobExecutionContext, LocalSourceFile,
+    AdapterFailure, AdapterSourceAuthority, CapturedCopyProvenance, CapturedCopyTimePrecision,
+    JobExecutionContext, LocalSourceFile,
 };
 use prisena_model::{RemoteOperationBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::{
-    ParquetRandomAccess, ParquetRangeFuture, ParquetSubject, ensure_unchanged,
+    ParquetOverview, ParquetRandomAccess, ParquetRangeFuture, ParquetSubject, ensure_unchanged,
     parquet_arrow_schema, random_access_async_file_reader,
 };
 use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard};
@@ -40,6 +41,38 @@ use prisena_plugin_sdk::range_source::RangeSource;
 use crate::support::failure_with_local_detail;
 
 const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
+
+/// The descriptor witness remains on the retained subject. These facts
+/// describe the remote observation and the content of the received copy.
+pub(crate) fn apply_copy_provenance(
+    overview: &mut ParquetOverview,
+    copy: &CapturedCopyProvenance,
+) -> Result<(), AdapterFailure> {
+    if overview.file_size != copy.size {
+        return Err(AdapterFailure::new("sourceChanged", "copy-size"));
+    }
+    let modified = datafusion::arrow::temporal_conversions::timestamp_s_to_datetime(
+        copy.server_modified.unix_seconds,
+    )
+    .ok_or_else(|| AdapterFailure::new("invalidSource", "server-modified"))?;
+    let base = modified.format("%Y-%m-%dT%H:%M:%S");
+    let nanos = copy.server_modified.nanoseconds;
+    overview.modified_at = match copy.server_modified.precision {
+        CapturedCopyTimePrecision::Seconds => format!("{base}Z"),
+        CapturedCopyTimePrecision::Milliseconds => format!("{base}.{:03}Z", nanos / 1_000_000),
+        CapturedCopyTimePrecision::Nanoseconds => format!("{base}.{nanos:09}Z"),
+    };
+    overview.source_name = copy
+        .path_display
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Captured copy")
+        .to_owned();
+    overview.source_path = copy.path_display.clone();
+    overview.source_revision = copy.content_revision();
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ReadPurpose {

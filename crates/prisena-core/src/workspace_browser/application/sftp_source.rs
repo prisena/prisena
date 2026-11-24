@@ -360,7 +360,8 @@ mod tests {
                     &document,
                     &BrowserOpenSelection::CurrentNameBinding { view, display_id }
                 )
-                .is_err()
+                .unwrap()
+                .is_captured_copy()
         );
         browser.close();
 
@@ -489,7 +490,10 @@ mod tests {
         accept: impl Fn(&[BrowserEntry], &BrowserViewStatus) -> Option<T>,
     ) -> (Arc<ApplicationBrowser>, BrowserDocument, BrowserViewRef, T) {
         let root = workbench.workspace().bind_sftp(mount).unwrap();
-        assert_eq!(root.remote.unwrap().file_open, RemoteRootFileOpen::None);
+        assert_eq!(
+            root.remote.unwrap().file_open,
+            RemoteRootFileOpen::captured_copy()
+        );
         let browser = service();
         let document = browser.document();
         let permit = browser.reserve_preparation(&document).unwrap();

@@ -1,6 +1,10 @@
 # SFTP Connections, credentials and host-key trust
 
-> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+> The remote development build supports SFTP Connections, browsing and
+> Open Copy through Host Storage Access. The WP10–WP12 design details below
+> also preserve their archive history.
+> [Current browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
+> [Host Storage Access](ARCHITECTURE.md#storage-access-layer)
 
 
 **SFTP configuration, native vault-static credential entry, host-key trust,
@@ -277,10 +281,8 @@ uses declaration extension hints only; browsing reads no file byte.
 
 ## Opening files
 
-**Open Copy is implemented on the opt-in path (WP12,
-[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md));
-native acceptance is pending**
-([Local acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
+**Open Copy** uses Host Storage Access in the remote development build.
+[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 Prisena never reads an SFTP file live. The Host copies the file once into a
 temporary, unnamed file on this Mac, and Open, Preview, Page detail, Page
 bytes and read-only SQL then read only that copy, through the same local

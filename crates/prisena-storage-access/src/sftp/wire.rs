@@ -3,14 +3,22 @@
 
 pub(super) const FXP_INIT: u8 = 1;
 pub(super) const FXP_VERSION: u8 = 2;
+pub(super) const FXP_OPEN: u8 = 3;
 pub(super) const FXP_CLOSE: u8 = 4;
+pub(super) const FXP_READ: u8 = 5;
 pub(crate) const FXP_LSTAT: u8 = 7;
+pub(super) const FXP_FSTAT: u8 = 8;
 pub(super) const FXP_OPENDIR: u8 = 11;
 pub(super) const FXP_READDIR: u8 = 12;
 pub(super) const FXP_STATUS: u8 = 101;
 pub(super) const FXP_HANDLE: u8 = 102;
+pub(super) const FXP_DATA: u8 = 103;
 pub(super) const FXP_NAME: u8 = 104;
 pub(super) const FXP_ATTRS: u8 = 105;
+pub(super) const FXP_EXTENDED: u8 = 200;
+pub(super) const FXP_EXTENDED_REPLY: u8 = 201;
+pub(super) const FXF_READ: u32 = 1;
+pub(super) const LIMITS_EXTENSION: &[u8] = b"limits@openssh.com";
 
 /// The only protocol version this client speaks.
 pub(super) const SFTP_VERSION: u32 = 3;
@@ -307,6 +315,23 @@ pub(super) fn read_attrs_reply(
     Ok(attrs)
 }
 
+pub(super) fn read_data(payload: &[u8], maximum: u32) -> Result<&[u8], WireError> {
+    let mut reader = Reader::new(payload);
+    let bytes = reader.string("DATA", maximum)?;
+    reader.end("DATA")?;
+    Ok(bytes)
+}
+
+pub(super) fn read_copy_limits(payload: &[u8]) -> Result<(u64, u64), WireError> {
+    let mut reader = Reader::new(payload);
+    let packet = reader.u64("maximum packet")?;
+    let read = reader.u64("maximum read")?;
+    reader.u64("maximum write")?;
+    reader.u64("maximum open handles")?;
+    reader.end("limits")?;
+    Ok((packet, read))
+}
+
 /// VERSION payload: the server version followed by bounded extension pairs.
 /// Only extension names are kept, for diagnostics.
 pub(super) fn read_version(
@@ -345,6 +370,11 @@ impl Request {
     }
 
     pub(super) fn u32(mut self, value: u32) -> Self {
+        self.0.extend_from_slice(&value.to_be_bytes());
+        self
+    }
+
+    pub(super) fn u64(mut self, value: u64) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }

@@ -149,6 +149,31 @@ impl NamespaceDriver for SftpDriver {
         path_child_locator(parent, entry, LOCATORS)
     }
 
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if entry.kind != BrowserEntryKind::File {
+            return self.child_locator(parent, entry);
+        }
+        self.root().location(parent)?;
+        let name = entry.key.name.bytes();
+        if entry.key.facet != BrowserFacet::Name
+            || matches!(name, b"." | b"..")
+            || name.contains(&0)
+            || name.contains(&b'/')
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.is_empty() { b"" } else { b"/" },
+            name,
+            LOCATORS,
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let root = self.root();
         root.location(directory)?;

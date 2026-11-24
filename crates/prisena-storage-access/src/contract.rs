@@ -418,6 +418,7 @@ pub enum StorageFailure {
     UnsupportedConfiguration,
     UnsupportedDataProtection,
     Ftps(FtpsFailure),
+    Copy(crate::capture::CopyRefusal),
     Throttled,
 }
 
@@ -468,6 +469,15 @@ pub type BackendFuture<'a, T> =
 pub trait Backend: Send + Sync + 'static {
     #[cfg(feature = "sftp")]
     fn prepare_credentials(&self, _io: IoContext) -> BackendFuture<'_, ()> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
+    #[cfg(feature = "sftp")]
+    fn copy_sftp(
+        &self,
+        _request: crate::sftp::SftpCopyRequest,
+        _io: IoContext,
+    ) -> BackendFuture<'_, crate::sftp::SftpCopy> {
         Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
     }
 

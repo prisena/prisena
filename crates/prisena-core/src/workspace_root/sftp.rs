@@ -196,7 +196,7 @@ impl SftpWorkspaceMount {
                 connection_name: self.connection.display_name.clone(),
                 connection_revision: self.connection.key.connection_revision.clone(),
                 transport: RemoteRootTransport::SshPinnedHostKey,
-                file_open: RemoteRootFileOpen::None,
+                file_open: RemoteRootFileOpen::captured_copy(),
             }),
         }
     }

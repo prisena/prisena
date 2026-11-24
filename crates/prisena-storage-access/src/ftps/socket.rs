@@ -45,7 +45,7 @@ impl WireBytes {
     fn checkpoint(&self) -> Result<(), StorageFailure> {
         match self.cleanup_deadline {
             Some(deadline) if Instant::now() >= deadline => Err(StorageFailure::Deadline),
-            Some(_) => self.operation.ftps_cleanup_checkpoint(),
+            Some(_) => self.operation.transfer_cleanup_checkpoint(),
             None => self.operation.checkpoint(),
         }
     }

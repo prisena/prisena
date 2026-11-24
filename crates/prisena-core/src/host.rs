@@ -40,6 +40,11 @@ use crate::range_job::{
 };
 use crate::source_authority::{DelegatedSource, LocalSourceSelection};
 
+#[cfg(feature = "sftp")]
+mod open_copy;
+#[cfg(feature = "sftp")]
+pub use open_copy::OpenCopyJob;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SelectedHostErrorCode {
@@ -1084,6 +1089,8 @@ pub struct ProcessWorkbenchRuntime {
     workers: Arc<FormatWorkerRegistry>,
     state: Mutex<ProcessState>,
     range_sources: Mutex<RangeSources>,
+    #[cfg(feature = "sftp")]
+    capture_service: Mutex<Option<Arc<crate::captured_copy::CaptureService>>>,
 }
 
 impl Default for ProcessWorkbenchRuntime {
@@ -1098,6 +1105,8 @@ impl ProcessWorkbenchRuntime {
             workers,
             state: Mutex::new(ProcessState::default()),
             range_sources: Mutex::default(),
+            #[cfg(feature = "sftp")]
+            capture_service: Mutex::default(),
         }
     }
 
@@ -1522,6 +1531,8 @@ struct OpeningRecord {
     source_reference: String,
     prepared_sequence: Option<u64>,
     job_id: Option<String>,
+    #[cfg(feature = "sftp")]
+    copy: Option<open_copy::DeferredCopy>,
 }
 
 impl OpeningRecord {
@@ -1529,6 +1540,14 @@ impl OpeningRecord {
         self.source.as_ref().ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "opening-source")
         })
+    }
+
+    fn dispatch_started(&self) -> bool {
+        #[cfg(feature = "sftp")]
+        if self.copy_job().is_some() {
+            return true;
+        }
+        self.prepared_sequence.is_some() || self.job_id.is_some()
     }
 }
 
@@ -2136,6 +2155,11 @@ impl Workbench {
                 "session-open-provider",
             ));
         }
+        #[cfg(feature = "sftp")]
+        if let Some(copy) = source.copy_authority() {
+            copy.intent.current()?;
+            return self.install_copy(selection, open_request_id, Arc::clone(&copy.intent));
+        }
         let route = self
             .process
             .workers
@@ -2284,26 +2308,8 @@ impl Workbench {
         route: OpeningRoute,
         source: DelegatedSource,
     ) -> Result<(), SelectedHostError> {
-        if !valid_id(open_request_id) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidIdentity,
-                "open-request",
-            ));
-        }
-        if self.closed.load(Ordering::Acquire)
-            || state.openings.contains_key(open_request_id)
-            || state
-                .openings
-                .values()
-                .any(|record| record.source_reference == source.source_reference())
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::RequestConflict,
-                "source-authority",
-            ));
-        }
-        state.openings.insert(
-            open_request_id.into(),
+        self.install_opening_locked(
+            state,
             OpeningRecord {
                 route,
                 open_request_id: open_request_id.into(),
@@ -2311,8 +2317,38 @@ impl Workbench {
                 source: Some(source),
                 prepared_sequence: None,
                 job_id: None,
+                #[cfg(feature = "sftp")]
+                copy: None,
             },
-        );
+        )
+    }
+
+    fn install_opening_locked(
+        &self,
+        state: &mut WorkbenchState,
+        opening: OpeningRecord,
+    ) -> Result<(), SelectedHostError> {
+        if !valid_id(&opening.open_request_id) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidIdentity,
+                "open-request",
+            ));
+        }
+        if self.closed.load(Ordering::Acquire)
+            || state.openings.contains_key(&opening.open_request_id)
+            || state
+                .openings
+                .values()
+                .any(|record| record.source_reference == opening.source_reference)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::RequestConflict,
+                "source-authority",
+            ));
+        }
+        state
+            .openings
+            .insert(opening.open_request_id.clone(), opening);
         Ok(())
     }
 
@@ -2803,12 +2839,27 @@ impl Workbench {
                 &authority.generation_id,
             ));
         }
+        #[cfg(feature = "sftp")]
+        let copy_job = open_request_id
+            .as_ref()
+            .and_then(|id| state.openings.get(id))
+            .and_then(OpeningRecord::copy_job);
+        #[cfg(feature = "sftp")]
+        let host_job_id = match copy_job {
+            Some(job) if job.is_canceled() => {
+                return Err(crate::captured_copy::copy_failure("canceled"));
+            }
+            Some(job) => job.job_id().to_owned(),
+            None => mint_private_identity("job-handle")?,
+        };
+        #[cfg(not(feature = "sftp"))]
+        let host_job_id = mint_private_identity("job-handle")?;
         if state
             .prepared
             .insert(
                 sequence,
                 PreparedRecord {
-                    host_job_id: mint_private_identity("job-handle")?,
+                    host_job_id,
                     route: route.clone(),
                     prepared,
                     worker_session_id,
@@ -2863,6 +2914,45 @@ impl Workbench {
             .as_ref()
             .and_then(DelegatedSource::range_binding)
             .map(|binding| Arc::new(RangeJob::new(binding.clone())));
+        #[cfg(feature = "sftp")]
+        let copy_open = record
+            .open_request_id
+            .as_deref()
+            .zip(record.source.as_ref())
+            .and_then(|(opening, source)| {
+                source.copy_authority().map(|copy| (opening, source, copy))
+            });
+        #[cfg(feature = "sftp")]
+        let _copy_binding = copy_open
+            .map(|(_, _, copy)| copy.intent.current())
+            .transpose()?;
+        #[cfg(feature = "sftp")]
+        let _copy_delivery = if let Some((open_request, source, copy)) = copy_open {
+            let delivery = lock(&copy.delivery)?;
+            if !copy.quota_live()
+                || self.closed.load(Ordering::Acquire)
+                || !lock(&self.state)?
+                    .openings
+                    .get(open_request)
+                    .is_some_and(|opening| {
+                        opening.copy_job().is_some_and(|job| !job.is_canceled())
+                            && opening.source_reference == source.source_reference()
+                    })
+            {
+                return Err(crate::captured_copy::copy_failure("canceled"));
+            }
+            self.process
+                .capture_service()?
+                .retain_for_worker(Arc::clone(&record.route.connection), Arc::clone(copy))
+                .map_err(|reason| {
+                    crate::captured_copy::copy_storage_failure(
+                        prisena_storage_access::StorageFailure::Copy(reason),
+                    )
+                })?;
+            Some(delivery)
+        } else {
+            None
+        };
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
@@ -3217,11 +3307,23 @@ impl Workbench {
     }
 
     pub fn cancel_job(&self, job_id: &str) -> Result<AckDisposition, SelectedHostError> {
-        let record = lock(&self.state)?
-            .jobs
-            .get(job_id)
-            .cloned()
-            .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        let record = {
+            let state = lock(&self.state)?;
+            #[cfg(feature = "sftp")]
+            if !state.jobs.contains_key(job_id)
+                && let Some(copy) = state
+                    .openings
+                    .values()
+                    .filter_map(OpeningRecord::copy_job)
+                    .find(|job| job.job_id() == job_id)
+            {
+                copy.cancel();
+                return Ok(AckDisposition::Fenced);
+            }
+            state.jobs.get(job_id).cloned().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
+            })?
+        };
         let disposition = record.channel_job.cancel()?;
         if disposition == AckDisposition::Fenced
             && let Some(range) = &record.range
@@ -4008,6 +4110,13 @@ impl Workbench {
             });
         }
 
+        #[cfg(feature = "sftp")]
+        let copy_binding = record
+            .source
+            .as_ref()
+            .and_then(DelegatedSource::copy_authority)
+            .map(|copy| copy.intent.current())
+            .transpose();
         let mut release_new_session = None;
         let attachment = {
             let mut state = lock(&self.state)?;
@@ -4026,6 +4135,9 @@ impl Workbench {
                 .and_then(|open_request_id| state.openings.get(open_request_id))
                 .cloned();
             let range_authority = ensure_range_result(&state, &record, job_id);
+            #[cfg(feature = "sftp")]
+            let range_authority =
+                range_authority.and(copy_binding.as_ref().map(|_| ()).map_err(Clone::clone));
             let valid_destination = !self.closed.load(Ordering::Acquire)
                 && range_authority.is_ok()
                 && opening.as_ref().is_some_and(|opening| {
@@ -4058,6 +4170,15 @@ impl Workbench {
                     )
                 })?;
                 let source_access = HostSessionSourceAccess::Direct;
+                #[cfg(feature = "sftp")]
+                let source_access = source.copy_authority().map_or(source_access, |copy| {
+                    HostSessionSourceAccess::CapturedCopy {
+                        protocol: HostCopyProtocol::Sftp,
+                        size_bytes: copy.provenance.size,
+                        content_revision: copy.provenance.content_revision(),
+                        length_basis: HostCopyLengthBasis::Exact,
+                    }
+                });
                 #[cfg(feature = "hdfs")]
                 let source_access = source
                     .range_binding()
@@ -4108,10 +4229,11 @@ impl Workbench {
             }
         };
         if let Some(error) = release_new_session {
-            spawn_session_release(
+            spawn_bound_session_release(
                 Arc::clone(&record.route.connection),
                 &self.window_id,
                 worker_session_id,
+                record.source.as_ref(),
             );
             return Err(error);
         }
@@ -4400,6 +4522,13 @@ impl Workbench {
                 changed += 1;
             }
         }
+        #[cfg(feature = "sftp")]
+        {
+            drop(state);
+            if let Some(service) = lock(&self.process.capture_service)?.as_ref() {
+                service.sweep_epoch_copies();
+            }
+        }
         Ok(changed)
     }
 
@@ -4412,7 +4541,7 @@ impl Workbench {
         Ok(lock(&self.state)?
             .openings
             .get(open_request_id)
-            .is_some_and(|opening| opening.prepared_sequence.is_some() || opening.job_id.is_some()))
+            .is_some_and(OpeningRecord::dispatch_started))
     }
 
     /// Native chooser cancellation must not replace the Job cancel/drain path.
@@ -4432,9 +4561,10 @@ impl Workbench {
         let (opening, jobs) = {
             let mut state = lock(&self.state)?;
             if pending_only
-                && state.openings.get(open_request_id).is_some_and(|opening| {
-                    opening.prepared_sequence.is_some() || opening.job_id.is_some()
-                })
+                && state
+                    .openings
+                    .get(open_request_id)
+                    .is_some_and(OpeningRecord::dispatch_started)
             {
                 return Ok(false);
             }
@@ -4472,9 +4602,23 @@ impl Workbench {
             }
             (opening, jobs)
         };
+        #[cfg(feature = "sftp")]
+        if let Some(copy) = opening.copy_job() {
+            copy.cancel();
+        }
         if let Some(route) = opening.route.bound() {
             let worker = Arc::clone(&route.connection);
             let owner = owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?;
+            #[cfg(feature = "sftp")]
+            if let Some(copy) = opening
+                .source
+                .as_ref()
+                .and_then(DelegatedSource::copy_authority)
+            {
+                open_copy::release_copy(worker, owner, None, Arc::clone(copy));
+                drop(jobs);
+                return Ok(true);
+            }
             std::thread::spawn(move || release_owner_until_resolved(worker, owner));
         }
         // Dropping the opening's Jobs releases them, which discards a result
@@ -4490,6 +4634,8 @@ impl Workbench {
         }
         let workers = {
             let state = lock(&self.state)?;
+            #[cfg(feature = "sftp")]
+            self.release_window_copies(&state);
             state
                 .jobs
                 .values()
@@ -4543,6 +4689,12 @@ impl Workbench {
         // Poison still fences; HDFS publication refuses the poisoned lock.
         let _state = self.state.lock();
         self.closed.store(true, Ordering::Release);
+        #[cfg(feature = "sftp")]
+        if let Ok(state) = &_state {
+            for copy in state.openings.values().filter_map(OpeningRecord::copy_job) {
+                copy.cancel();
+            }
+        }
         if let Some(browser) = self.storage_browser.get() {
             browser.fence();
         }
@@ -4826,11 +4978,33 @@ fn spawn_session_release(
 }
 
 fn spawn_session_record_release(window_id: &str, session: SessionRecord) {
-    spawn_session_release(
+    spawn_bound_session_release(
         Arc::clone(&session.route.connection),
         window_id,
         session.worker_session_id,
+        Some(&session.source),
     );
+}
+
+fn spawn_bound_session_release(
+    worker: Arc<WorkerConnection>,
+    window_id: &str,
+    worker_session_id: String,
+    source: Option<&DelegatedSource>,
+) {
+    #[cfg(feature = "sftp")]
+    if let Some(copy) = source.and_then(DelegatedSource::copy_authority) {
+        let owner = OwnerReference {
+            kind: OwnerKind::Session as i32,
+            window_id: Some(window_id.into()),
+            owner_id: Some(worker_session_id.clone()),
+        };
+        open_copy::release_copy(worker, owner, Some(worker_session_id), Arc::clone(copy));
+        return;
+    }
+    #[cfg(not(feature = "sftp"))]
+    let _ = source;
+    spawn_session_release(worker, window_id, worker_session_id);
 }
 
 fn owner_reference(

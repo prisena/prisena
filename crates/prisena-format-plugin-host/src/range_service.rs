@@ -435,7 +435,7 @@ pub fn range_failure(reason: &StorageFailure) -> Failure {
         ),
         PermissionDenied | UnsupportedPath => (FailureCode::PermissionDenied, None),
         Unauthorized { .. } => (FailureCode::Unauthorized, None),
-        Protocol | Ftps(_) => (FailureCode::Protocol, None),
+        Protocol | Ftps(_) | Copy(_) => (FailureCode::Protocol, None),
         Internal => (FailureCode::Internal, None),
         CredentialUnavailable => (FailureCode::CredentialUnavailable, None),
         Revoked => (FailureCode::Revoked, None),

@@ -69,6 +69,12 @@ pub const QUERY_ENVELOPE: OperationEnvelope = envelope(300, 20_000, 30_000, 2_04
 pub const PHYSICAL_READ_ENVELOPE: OperationEnvelope = envelope(15, 64, 96, 4, 16);
 pub const LIST_DIRECTORY_ENVELOPE: OperationEnvelope = envelope(15, 64, 192, 0, 64);
 
+/// ADR-0242's finite pre-submission copy. One 512 MiB file has 16,384 full
+/// reads of 32 KiB. The remaining calls cover bounded short replies, source
+/// observations and retirement under the original operation.
+#[cfg(feature = "sftp")]
+pub const CAPTURE_COPY_ENVELOPE: OperationEnvelope = envelope(600, 32_768, 32_800, 512, 768);
+
 /// One continuous MLSD traversal. Its output windows issue no extra commands.
 #[cfg(feature = "ftps")]
 pub fn ftps_directory_envelope(wire_bytes: u64, inspected_entries: u32) -> OperationEnvelope {
@@ -312,6 +318,8 @@ pub struct IoContext {
     ftps_stop: Option<crate::ftps::FtpsBrowseStop>,
     #[cfg(feature = "sftp")]
     pub(crate) sftp_admission: Option<Arc<dyn crate::sftp::SftpBrowseAdmission>>,
+    #[cfg(feature = "sftp")]
+    pub(crate) sftp_copy: bool,
 }
 
 #[derive(Default)]
@@ -339,6 +347,8 @@ impl IoContext {
             ftps_stop: None,
             #[cfg(feature = "sftp")]
             sftp_admission: None,
+            #[cfg(feature = "sftp")]
+            sftp_copy: false,
         }
     }
 
@@ -439,31 +449,40 @@ impl IoContext {
         std::future::pending::<()>().await;
     }
 
-    #[cfg(feature = "ftps")]
-    pub(crate) fn ftps_cleanup_checkpoint(&self) -> Result<(), StorageFailure> {
-        if self.operation.session.revoked.is_cancelled()
-            || self
-                .ftps_stop
-                .as_ref()
-                .is_some_and(|stop| stop.revoked.is_cancelled())
-        {
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    fn ftps_browser_revoked(&self) -> bool {
+        #[cfg(feature = "ftps")]
+        return self
+            .ftps_stop
+            .as_ref()
+            .is_some_and(|stop| stop.revoked.is_cancelled());
+        #[cfg(not(feature = "ftps"))]
+        false
+    }
+
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    async fn wait_for_ftps_revocation(&self) {
+        #[cfg(feature = "ftps")]
+        if let Some(stop) = &self.ftps_stop {
+            return stop.revoked.cancelled().await;
+        }
+        std::future::pending::<()>().await;
+    }
+
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    pub(crate) fn transfer_cleanup_checkpoint(&self) -> Result<(), StorageFailure> {
+        if self.operation.session.revoked.is_cancelled() || self.ftps_browser_revoked() {
             Err(StorageFailure::Revoked)
         } else {
             Ok(())
         }
     }
 
-    #[cfg(feature = "ftps")]
-    pub(crate) async fn ftps_cleanup_revoked(&self) {
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    pub(crate) async fn transfer_cleanup_revoked(&self) {
         tokio::select! {
             () = self.operation.session.revoked.cancelled() => {}
-            () = async {
-                if let Some(stop) = &self.ftps_stop {
-                    stop.revoked.cancelled().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {}
+            () = self.wait_for_ftps_revocation() => {}
         }
     }
 
@@ -496,10 +515,10 @@ impl IoContext {
         Ok(())
     }
 
-    /// Used only after the FTPS control socket enters an admitted cleanup
+    /// Used only after a transfer socket enters an admitted cleanup
     /// window. A stopped operation can no longer use ordinary dispatch.
-    #[cfg(feature = "ftps")]
-    pub(crate) fn ftps_cleanup_command(&self) -> Result<(), StorageFailure> {
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    pub(crate) fn transfer_cleanup_command(&self) -> Result<(), StorageFailure> {
         let budget = &self.operation.budget;
         let mut counts = lock(&budget.counters);
         if counts.used.physical_attempts >= budget.envelope.physical_attempts {
@@ -761,9 +780,14 @@ impl ByteAllowance {
         self.context.checkpoint()
     }
 
-    #[cfg(feature = "ftps")]
-    pub(crate) fn ftps_cleanup_checkpoint(&self) -> Result<(), StorageFailure> {
-        self.context.ftps_cleanup_checkpoint()
+    #[cfg(any(feature = "ftps", feature = "sftp"))]
+    pub(crate) fn transfer_cleanup_checkpoint(&self) -> Result<(), StorageFailure> {
+        self.context.transfer_cleanup_checkpoint()
+    }
+
+    #[cfg(feature = "sftp")]
+    pub(crate) fn is_sftp_copy(&self) -> bool {
+        self.context.sftp_copy
     }
 
     pub fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {

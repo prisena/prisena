@@ -746,11 +746,10 @@ the build-selection flag and every rule about supply, stops and limits. The
 owner has not reviewed these individually and may revise them.
 
 **Source declaration and admission.** In
-`prisena-format-plugin-source-v12`, the `sources` order is
-`localFile`, `localDirectory`, `remoteRange`.
-`capturedCopy` returns with the SFTP and FTPS stage under a later schema
-version, with ADR-0242's rules. Only Parquet declares `remoteRange` in A4.
-The other declarations change only their schema version. A `remoteRange`
+`prisena-format-plugin-source-v13`, the `sources` order is
+`localFile`, `localDirectory`, `remoteRange`, `capturedCopy`.
+Parquet declares both remote authorities. The captured copy follows
+ADR-0242. A `remoteRange`
 source requires a file target and derives
 `OperationAuthorityKindV1::RemoteRangeRead` (`remoteRangeRead` on the wire)
 and `SourceMode::RemoteRange` (`remoteRange`). It is an alternative to local
@@ -771,15 +770,15 @@ Development Notes from that Worker, for its local Jobs too. Replacing that
 catalog condition with a per-Job one needs its own decision record.
 
 `remoteSources` enables the `remote-sources` Worker and Host features.
-Connections, HDFS and S3 Open, and the A5 loopback entry share this build flag.
+Connections, HDFS and S3 Open, SFTP Open Copy and the A5 loopback entry
+share this build flag.
 
 A4 leaves `OperationAuthorityKindV1::RemoteRead`, `SourceMode::RemoteProxy`,
 the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
-credentials request in place and refused, as they are on `main`. Their
-meaning was direct remote access in the Worker. The S3 stage removes them or
-keeps them for the exception of ADR-0298 item 5, once its measurement is
-known. The captured-copy authority, source mode and proto scope also stay
-refused until the SFTP and FTPS stage. A remote directory scope is deferred.
+credentials request in place as historical, refused shapes. The captured
+copy uses the existing descriptor scope and gives the Worker one unnamed,
+read-only file. The Host provides the content SHA-256 and the protocol's
+observational provenance. A remote directory scope is deferred.
 Recognition still requires separate native admission. The sandbox uses the
 existing profile without network rules.
 
