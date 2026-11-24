@@ -441,6 +441,39 @@ fn retains_range_job_codes_outside_the_local_default_product() {
 }
 
 #[test]
+fn captured_copy_producers_follow_the_remote_build_selection() {
+    let core = source(
+        "crates/prisena-core",
+        &["captured_copy", "intent"],
+        r#"
+        #![cfg(any(feature = "sftp", feature = "ftps"))]
+        fn report() {
+            OperationFailureV1 { code: "captureQuota".into(), subject: "capturedCopy".into() };
+        }
+        "#,
+    );
+    let native = source(
+        "src-tauri",
+        &["host", "open_copy"],
+        r#"
+        #![cfg(prisena_remote_sources)]
+        fn report() {
+            OperationFailureV1 { code: "vaultCanceled".into(), subject: "capturedCopy".into() };
+        }
+        "#,
+    );
+    let sources = [core, native];
+    let mut selection = product();
+    let local = Inventory::discover(&sources, &selection);
+    selection.remote_sources = true;
+    let remote = Inventory::discover(&sources, &selection);
+    for code in ["captureQuota", "vaultCanceled"] {
+        assert!(!entry(&local, code).default_product);
+        assert!(entry(&remote, code).default_product);
+    }
+}
+
+#[test]
 fn keeps_the_existing_label_across_a_conditional_local_rebinding() {
     let input = source(
         "crates/prisena-format-worker-runtime",

@@ -80,14 +80,16 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "canceled",
-      "occurrences": 4,
+      "occurrences": 7,
       "subjects": [
+        "capturedCopy",
         "job",
         "paimon-query",
         "result",
         "source"
       ],
       "crates": [
+        "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
         "prisena-plugin-paimon"
@@ -132,6 +134,90 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": false
     },
     {
+      "code": "captureBusy",
+      "occurrences": 2,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureDeadline",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureDiskSpace",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureIncomplete",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureNotRegularFile",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureQuota",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
       "code": "captureRejected",
       "occurrences": 1,
       "subjects": [
@@ -142,6 +228,76 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureSizeUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureStorageUnavailable",
+      "occurrences": 2,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureTlsNotQualified",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureTooLarge",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureWitnessUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
       ],
       "defaultProduct": false
     },
@@ -187,6 +343,34 @@ export const FAILURE_CODE_INVENTORY = {
         "workerStartup"
       ],
       "defaultProduct": true
+    },
+    {
+      "code": "connectionAttemptLimit",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "connectionChanged",
+      "occurrences": 2,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
     },
     {
       "code": "connectionRevisionRevoked",
@@ -241,11 +425,13 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "credentialUnavailable",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
+        "capturedCopy",
         "credential"
       ],
       "crates": [
+        "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime"
       ],
@@ -607,6 +793,20 @@ export const FAILURE_CODE_INVENTORY = {
         "workerStartup"
       ],
       "defaultProduct": true
+    },
+    {
+      "code": "endpointUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
     },
     {
       "code": "executionTimeout",
@@ -1505,10 +1705,11 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidAuthority",
-      "occurrences": 50,
+      "occurrences": 58,
       "subjects": [
         "browser-entry",
         "browser-owner",
+        "capturedCopy",
         "generation-authority",
         "generation-open-path",
         "generation-operation",
@@ -1970,9 +2171,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidSource",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
-        "member"
+        "member",
+        "server-modified"
       ],
       "crates": [
         "prisena-plugin-parquet"
@@ -3204,6 +3406,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": false
     },
     {
+      "code": "protocol",
+      "occurrences": 2,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
       "code": "providerBuildFailed",
       "occurrences": 4,
       "subjects": [
@@ -3873,6 +4089,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "revoked",
+      "occurrences": 2,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
       "code": "runEvidenceAlreadyStaged",
       "occurrences": 1,
       "subjects": [
@@ -4102,6 +4332,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "sourceAccessDenied",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
       "code": "sourceAuthenticationFailed",
       "occurrences": 2,
       "subjects": [
@@ -4119,9 +4363,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceChanged",
-      "occurrences": 53,
+      "occurrences": 56,
       "subjects": [
         "checkpoint-hint",
+        "copy-size",
         "data-member",
         "delta-physical-extent",
         "delta-physical-footer",
@@ -4169,6 +4414,20 @@ export const FAILURE_CODE_INVENTORY = {
         "operation"
       ],
       "defaultProduct": true
+    },
+    {
+      "code": "sourceChangedDuringCapture",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
     },
     {
       "code": "sourceDrainFailed",
@@ -4468,9 +4727,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 31,
+      "occurrences": 32,
       "subjects": [
         "avro",
+        "capturedCopy",
         "delta-query",
         "hudi-physical-footer",
         "iceberg-preview",
@@ -4489,6 +4749,7 @@ export const FAILURE_CODE_INVENTORY = {
         "throttled"
       ],
       "crates": [
+        "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
         "prisena-plugin-avro",
@@ -4746,6 +5007,34 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "trustChanged",
+      "occurrences": 3,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unauthorized",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
       ],
       "defaultProduct": false
     },
@@ -5093,6 +5382,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "unsupportedPath",
+      "occurrences": 3,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
       "code": "unsupportedRows",
       "occurrences": 1,
       "subjects": [
@@ -5108,9 +5411,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "unsupportedSource",
-      "occurrences": 16,
+      "occurrences": 17,
       "subjects": [
         "avro-local-file",
+        "captured-copy",
         "csv-local-file",
         "delta-local-table-root",
         "duckdb-local-leased-file",
@@ -5352,6 +5656,16 @@ export const FAILURE_CODE_INVENTORY = {
   ],
   "unresolved": [
     {
+      "file": "crates/prisena-core/src/captured_copy/intent.rs",
+      "symbol": "captured_copy::intent::copy_failure",
+      "category": "operation",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "prisena_format_plugin_contract :: OperationFailureV1 { code : code . into () , subject : \"capturedCopy\" . into () , diagnostic : None , detail_omitted : false , origin : None , developer_detail : None , developer_detail_omitted : false , }"
+    },
+    {
       "file": "crates/prisena-core/src/host.rs",
       "symbol": "host::<SelectedHostError as From < WorkerConnectionError >>::from",
       "category": "operation",
@@ -5423,8 +5737,38 @@ export const FAILURE_CODE_INVENTORY = {
       "expression": "SelectedHostError :: new (SelectedHostErrorCode :: InvalidAuthority , subject)"
     },
     {
+      "file": "crates/prisena-core/src/workspace_root/ftps.rs",
+      "symbol": "workspace_root::ftps::invalid",
+      "category": "host",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: InvalidAuthority , subject)"
+    },
+    {
       "file": "crates/prisena-core/src/workspace_root/hdfs.rs",
       "symbol": "workspace_root::hdfs::selected_hdfs_error",
+      "category": "host",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: InvalidAuthority , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/workspace_root/s3.rs",
+      "symbol": "workspace_root::s3::invalid",
+      "category": "host",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: InvalidAuthority , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/workspace_root/sftp.rs",
+      "symbol": "workspace_root::sftp::invalid",
       "category": "host",
       "defaultProduct": false,
       "fields": [
