@@ -102,12 +102,11 @@ impl CaptureService {
             worker.on_retirement(move || {
                 std::thread::spawn(move || {
                     let mut delay = Duration::from_millis(150);
-                    while let (Some(service), Some(worker)) = (service.upgrade(), epoch.upgrade()) {
-                        if service.finish_epoch(&worker) {
+                    while let Some(service) = service.upgrade() {
+                        if service.finish_epoch(&epoch) {
                             break;
                         }
                         drop(service);
-                        drop(worker);
                         std::thread::sleep(delay);
                         delay = (delay * 2).min(Duration::from_secs(2));
                     }
@@ -133,7 +132,7 @@ impl CaptureService {
         });
     }
 
-    fn finish_epoch(&self, worker: &Arc<WorkerConnection>) -> bool {
+    fn finish_epoch(&self, worker: &Weak<WorkerConnection>) -> bool {
         self.sweep_epoch_copies();
         let mut held = self
             .epoch_copies
@@ -142,12 +141,11 @@ impl CaptureService {
         if held
             .entries
             .iter()
-            .any(|entry| Arc::ptr_eq(&entry.worker, worker))
+            .any(|entry| std::ptr::eq(Arc::as_ptr(&entry.worker), worker.as_ptr()))
         {
             return false;
         }
-        let retired = Arc::downgrade(worker);
-        held.watched.retain(|epoch| !epoch.ptr_eq(&retired));
+        held.watched.retain(|epoch| !epoch.ptr_eq(worker));
         true
     }
 }

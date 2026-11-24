@@ -285,8 +285,8 @@ uses declaration extension hints only; browsing reads no file byte.
 A stopped copy retires its original SSH connection. A synchronized channel
 closes its known handle under bounded cleanup. Russh acknowledges enqueuing
 writes, so reopening the socket after a stop could send a queued READ. A
-channel with unresolved requests retires locally and joins the original
-transport task.
+channel with unresolved requests retires locally and attempts a bounded
+join. The operation slot remains held until the tracked socket closes.
 [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 Prisena never reads an SFTP file live. The Host copies the file once into a
 temporary, unnamed file on this Mac, and Open, Preview, Page detail, Page
