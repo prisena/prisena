@@ -18,7 +18,7 @@ source cohort.
 
 ## Host Storage Access
 
-Run `./run.sh --driver storage-access --remove-images --record /absolute/path`
+Run `./run.sh --driver storage-access --with-nosize --remove-images --record /absolute/path`
 to test the locked FTPS Storage Access feature. Use a unique fixture run ID
 and an isolated Cargo target as for the prototype. This selection uses the
 four stock containers for six explicit and implicit TLS profiles. It checks
@@ -28,8 +28,10 @@ and Pure-FTPd's server-reported truncation. vsftpd provides the negative
 machine-listing case. The same run uses Core Settings to verify a saved
 Mount's first contact, certificate confirmation, locked and unlocked
 Path Checks and Explorer browsing, and the reported directory or refusal.
-The JSON record includes the implementation hashes,
-the original container cohort and cleanup.
+The copy matrix opens the fixed Parquet fixture through a fresh control
+connection and checks the complete bytes, SHA-256 and length basis. The
+JSON record includes the implementation hashes, fixture digest, original
+container cohort and cleanup.
 
 On 2026-11-24, the six Host and saved-path profiles passed at
 `9c8cb6d3100ce0cc498d258f7efa4be3ac112692`. The paired macOS 27.0.1
@@ -78,6 +80,26 @@ implicit TLS mode and the certificate fingerprint matched the fixture.
 After confirmation and reconnect, Explorer showed 13 names and two client
 omissions with a normal 226 transfer end.
 [PR #1254](https://github.com/prisena/prisena/pull/1254)
+
+### Captured copy fixture verification on 2026-11-24
+
+At `a928178024fd986a956aa222210ae6aa2f9f7723`, all six stock profiles
+passed their Host, Path Check and Explorer cases on macOS 27.0.1. The copy
+matrix passed seven cases. Both vsftpd 3.0.5 modes refused the missing MLST
+capability before reading the body. The two stock Pure-FTPd 1.0.54 profiles
+and both ProFTPD 1.3.9c modes matched binary `SIZE` and the fixed Parquet
+bytes. The separate no-SIZE Pure-FTPd fixture matched the same bytes using
+the authenticated stream end. Their content digest was
+`78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+The run verified cleanup of every test container and its fixture volume.
+
+The scripted loopback peers verified a resumed control leaf, a refused
+full handshake, EPSV refusal, a bare TCP end, a 451 completion, a changed
+source, cancellation and hard revocation. An exhausted source allowance
+stopped before `RETR`. An oversized transfer counted the approved prefix
+and refused the extra byte. The detached copy's disk quota is covered by
+the shared Host lifetime tests.
+[PR #1256](https://github.com/prisena/prisena/pull/1256)
 
 ## Driving the formal Driver (WP11a)
 
