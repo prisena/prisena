@@ -4283,6 +4283,109 @@ mod tests {
         );
     }
 
+    /// Counts the requests a random-access Open makes.
+    struct CountedRequests {
+        bytes: bytes::Bytes,
+        requests: AtomicU64,
+    }
+
+    impl ParquetRandomAccess for CountedRequests {
+        fn len(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        fn concurrent_reads(&self) -> usize {
+            8
+        }
+
+        fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+            Box::pin(async move {
+                self.requests.fetch_add(1, Ordering::AcqRel);
+                let start = usize::try_from(range.start)
+                    .map_err(|_| "range start is not addressable".to_owned())?;
+                let end = usize::try_from(range.end)
+                    .map_err(|_| "range end is not addressable".to_owned())?;
+                self.bytes
+                    .get(start..end)
+                    .map(bytes::Bytes::copy_from_slice)
+                    .ok_or_else(|| "range is outside the fixture".to_owned())
+            })
+        }
+    }
+
+    #[test]
+    fn random_access_open_reads_each_small_column_chunk_in_one_request() {
+        use datafusion::arrow::array::{ArrayRef, Int64Array};
+        use datafusion::parquet::file::properties::EnabledStatistics;
+        // No Offset Index, as pyarrow writes by default. Eight Int64 columns
+        // in four row groups: every 80,000-byte Column Chunk holds four plain
+        // Pages of about 24 KiB. A first read of one header window would need
+        // a second request per chunk; one whole-block read never did.
+        const COLUMNS: i64 = 8;
+        const ROWS: i64 = 40_000;
+        let scratch = ScratchParquet(unique_scratch_path("small-column-chunks"));
+        let schema = Arc::new(Schema::new(
+            (0..COLUMNS)
+                .map(|column| Field::new(format!("c{column}"), DataType::Int64, false))
+                .collect::<Vec<_>>(),
+        ));
+        let properties = WriterProperties::builder()
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_dictionary_enabled(false)
+            .set_encoding(Encoding::PLAIN)
+            .set_data_page_size_limit(24 * 1024)
+            .set_data_page_row_count_limit(usize::MAX)
+            .set_max_row_group_row_count(Some(10_000))
+            .set_statistics_enabled(EnabledStatistics::Chunk)
+            .set_offset_index_disabled(true)
+            .build();
+        let mut writer = ArrowWriter::try_new(
+            File::create(&scratch.0).expect("small-chunk fixture should be created"),
+            Arc::clone(&schema),
+            Some(properties),
+        )
+        .expect("small-chunk fixture writer should open");
+        let columns = (0..COLUMNS)
+            .map(|column| {
+                Arc::new(Int64Array::from_iter_values(
+                    (0..ROWS).map(|row| row * COLUMNS + column),
+                )) as ArrayRef
+            })
+            .collect();
+        writer
+            .write(&RecordBatch::try_new(Arc::clone(&schema), columns).unwrap())
+            .expect("small-chunk fixture batch should write");
+        writer.close().expect("small-chunk fixture should close");
+
+        let reader = CountedRequests {
+            bytes: std::fs::read(&scratch.0)
+                .expect("read the small-chunk fixture")
+                .into(),
+            requests: AtomicU64::new(0),
+        };
+        let policy = ParquetOpenBudget::default();
+        let (remote, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
+            &reader,
+            remote_provenance("small-chunks.parquet"),
+            95,
+            &policy,
+        ))
+        .expect("the small-chunk fixture should open through random access");
+        let (local, _) = inspect_parquet_file_with_policy(&scratch.0, 96, &policy)
+            .expect("the small-chunk fixture should open locally");
+        assert_same_structure(&remote, &local);
+        let counts = remote.structure_counts();
+        assert_eq!(counts.column_chunks, 32);
+        assert!(counts.pages >= 4 * counts.column_chunks);
+        // One request per Column Chunk plus the footer's tail and body.
+        let requests = reader.requests.load(Ordering::Acquire);
+        assert!(
+            requests <= counts.column_chunks as u64 + 4,
+            "{requests} requests for {} Column Chunks",
+            counts.column_chunks
+        );
+    }
+
     #[test]
     fn random_access_open_scans_one_hundred_thousand_pages_in_bounded_blocks() {
         const PAGE_COUNT: usize = 100_000;
@@ -5138,6 +5241,8 @@ mod captured_copy_open_measurements {
         plain_pages(&one_mib_pages, 1024 * 1024, 512);
         let small_pages = fixtures.join("64kib-pages.parquet");
         plain_pages(&small_pages, 64 * 1024, 512);
+        let joined_pages = fixtures.join("32kib-pages.parquet");
+        plain_pages(&joined_pages, 32 * 1024, 512);
         let large = fixtures.join("8mib-pages.parquet");
         plain_pages(&large, 8 * 1024 * 1024, 64);
         // A 513 MiB plain payload crosses the existing source-byte budget.
@@ -5157,7 +5262,9 @@ mod captured_copy_open_measurements {
         for (label, path) in [
             ("demo", root.join("test-data/prisena-demo.parquet")),
             ("256 MiB payload / 1 MiB pages", one_mib_pages),
-            ("256 MiB payload / 64 KiB pages", small_pages),
+            // 65,536-byte bodies plus a header: each just over the join limit.
+            ("256 MiB payload / 64 KiB pages, one read each", small_pages),
+            ("256 MiB payload / 32 KiB pages, joined", joined_pages),
             ("8 MiB pages (uncompressed)", large),
             ("513 MiB payload / 1 MiB pages", boundary.clone()),
         ] {

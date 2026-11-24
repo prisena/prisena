@@ -813,12 +813,14 @@ cap that budget at the supplied deadline, and remote Open uses the budget's
 version-2 `parquet_open` profile. A random-access Open reads the footer,
 the retained Offset Index and at most 16 KiB at each Page header, and skips
 the bodies of larger Pages. Runs of Pages of at most 64 KiB, header
-included, are read whole in blocks of up to 1 MiB. The reader declares the
-Range Channel's eight unanswered reads, so Open scans up to eight Column
-Chunks at once under one shared Page allowance. A file with 1 MiB Pages
-costs about 1.6% of its bytes and one request per Page, so the 8,192-request
-Open allowance, rather than its 512 MiB, now bounds most large files
-([#1257](https://github.com/prisena/prisena/issues/1257)).
+included, are read whole in blocks of up to 1 MiB. A Column Chunk of at
+most 1 MiB still costs one request: it is read whole unless a consistent
+Offset Index shows one window reaching all of its Page headers. The reader
+declares the Range Channel's eight unanswered reads, so Open scans up to
+eight Column Chunks at once under one shared Page allowance. A file with
+1 MiB Pages costs about 1.6% of its bytes and one request per Page, so the
+8,192-request Open allowance, rather than its 512 MiB, now bounds most large
+files ([#1257](https://github.com/prisena/prisena/issues/1257)).
 
 **Supply.** Submit carries no descriptor. When the Job takes its class slot
 it enters `awaitingCredentials` and sends readiness in

@@ -2619,57 +2619,150 @@ impl PageAllowance {
     }
 }
 
-/// Bytes to read at an uncached Page header at `position`.
+/// How a remote Page-header scan sizes its reads within one Column Chunk.
 ///
-/// When the Column Chunk's retained Offset Index gives the later Page starts,
-/// the read extends across consecutive small Pages and stops before the body
-/// of a large one. Without them, the previous Page's size predicts the next:
-/// after a small Page the read is a whole block, after a large one only the
-/// header window. The result is a read-ahead hint; decoding still follows the
-/// Page headers themselves.
-fn random_access_header_window(
-    position: u64,
+/// A Column Chunk of at most `RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES` costs one
+/// request, as it did when every miss read a whole block: it is read whole
+/// unless a consistent Offset Index shows that one window already reaches all
+/// of its Page headers. In a larger Column Chunk, reads cover only Page-header
+/// windows, extended across runs of small Pages. Page starts come from a
+/// consistent Offset Index; without one, the dictionary Page's exact size or
+/// the previous Page's size predicts the next Page. Windows are read-ahead
+/// hints only: decoding still follows the Page headers themselves.
+struct HeaderReadPlan<'a> {
+    chunk_start: u64,
     chunk_end: u64,
-    later_page_starts: Option<&[PageLocation]>,
-    previous_page_bytes: Option<u64>,
-    max_page_header_bytes: u64,
-) -> u64 {
-    let header_window = RANDOM_ACCESS_PAGE_HEADER_WINDOW_BYTES.min(max_page_header_bytes.max(1));
-    let available = chunk_end.saturating_sub(position);
-    let window = match later_page_starts {
-        Some(locations) => {
-            let first_later = locations.partition_point(|location| {
-                u64::try_from(location.offset).is_ok_and(|offset| offset <= position)
+    header_window: u64,
+    /// Data Page starts from a retained Offset Index whose offsets increase
+    /// strictly and lie inside the Column Chunk, at or after `chunk_start`.
+    starts: Option<&'a [PageLocation]>,
+    /// The dictionary Page's size, from the footer's two Page offsets.
+    dictionary_bytes: Option<u64>,
+    whole_chunk: bool,
+}
+
+impl<'a> HeaderReadPlan<'a> {
+    fn new(
+        chunk: &ColumnChunkMetaData,
+        chunk_start: u64,
+        chunk_end: u64,
+        locations: Option<&'a [PageLocation]>,
+        max_page_header_bytes: u64,
+    ) -> Self {
+        let dictionary_bytes = chunk
+            .dictionary_page_offset()
+            .and_then(|offset| u64::try_from(offset).ok())
+            .filter(|offset| *offset == chunk_start)
+            .and_then(|start| {
+                u64::try_from(chunk.data_page_offset())
+                    .ok()
+                    .filter(|data| *data > start && *data < chunk_end)
+                    .map(|data| data - start)
             });
-            let mut end = position.saturating_add(header_window);
-            let mut page_start = position;
-            for location in &locations[first_later..] {
-                let Ok(start) = u64::try_from(location.offset) else {
-                    break;
-                };
-                if start <= page_start
-                    || start >= chunk_end
-                    || start - page_start > RANDOM_ACCESS_PAGE_COALESCE_BYTES
-                {
-                    break;
-                }
-                let candidate = start.saturating_add(header_window);
-                if candidate - position > RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES {
-                    break;
-                }
-                end = candidate;
-                page_start = start;
+        Self::from_parts(
+            chunk_start,
+            chunk_end,
+            locations,
+            dictionary_bytes,
+            max_page_header_bytes,
+        )
+    }
+
+    fn from_parts(
+        chunk_start: u64,
+        chunk_end: u64,
+        locations: Option<&'a [PageLocation]>,
+        dictionary_bytes: Option<u64>,
+        max_page_header_bytes: u64,
+    ) -> Self {
+        let starts = locations.filter(|locations| {
+            let mut previous = None;
+            !locations.is_empty()
+                && locations.iter().all(|location| {
+                    let Ok(start) = u64::try_from(location.offset) else {
+                        return false;
+                    };
+                    let increasing = previous.is_none_or(|previous| start > previous);
+                    previous = Some(start);
+                    increasing && start >= chunk_start && start < chunk_end
+                })
+        });
+        let mut plan = Self {
+            chunk_start,
+            chunk_end,
+            header_window: RANDOM_ACCESS_PAGE_HEADER_WINDOW_BYTES.min(max_page_header_bytes.max(1)),
+            starts,
+            dictionary_bytes,
+            whole_chunk: false,
+        };
+        plan.whole_chunk = chunk_end.saturating_sub(chunk_start)
+            <= RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES
+            && !plan
+                .known_window(chunk_start)
+                .is_some_and(|(_, reaches_every_start)| reaches_every_start);
+        plan
+    }
+
+    /// Bytes to read at an uncached Page header at `position`, which follows
+    /// a Page of `previous_page_bytes` in this Column Chunk.
+    fn window(&self, position: u64, previous_page_bytes: Option<u64>) -> u64 {
+        let available = self.chunk_end.saturating_sub(position);
+        let window = if self.whole_chunk && position == self.chunk_start {
+            available
+        } else if let Some((window, _)) = self.known_window(position) {
+            window
+        } else if position == self.chunk_start
+            && let Some(dictionary) = self.dictionary_bytes
+        {
+            // Read a small dictionary Page whole with the next Page header.
+            if dictionary <= RANDOM_ACCESS_PAGE_COALESCE_BYTES {
+                dictionary.saturating_add(self.header_window)
+            } else {
+                self.header_window
             }
-            end - position
+        } else {
+            match previous_page_bytes {
+                Some(bytes) if bytes <= RANDOM_ACCESS_PAGE_COALESCE_BYTES => {
+                    RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES
+                }
+                _ => self.header_window,
+            }
+        };
+        window.min(available).max(1)
+    }
+
+    /// The window from a known Page start, extended across the small Pages
+    /// that follow it, and whether it reaches every later known Page start.
+    /// `None` when `position` is not a known Page start.
+    fn known_window(&self, position: u64) -> Option<(u64, bool)> {
+        let locations = self.starts?;
+        let first_later = locations.partition_point(|location| {
+            u64::try_from(location.offset).is_ok_and(|offset| offset <= position)
+        });
+        let known = position == self.chunk_start
+            || first_later
+                .checked_sub(1)
+                .and_then(|index| locations.get(index))
+                .and_then(|location| u64::try_from(location.offset).ok())
+                == Some(position);
+        if !known {
+            return None;
         }
-        None => match previous_page_bytes {
-            Some(bytes) if bytes <= RANDOM_ACCESS_PAGE_COALESCE_BYTES => {
-                RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES
+        let mut end = position.saturating_add(self.header_window);
+        let mut page_start = position;
+        for location in &locations[first_later..] {
+            let start = u64::try_from(location.offset).ok()?;
+            let candidate = start.saturating_add(self.header_window);
+            if start.saturating_sub(page_start) > RANDOM_ACCESS_PAGE_COALESCE_BYTES
+                || candidate.saturating_sub(position) > RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES
+            {
+                return Some((end - position, false));
             }
-            _ => header_window,
-        },
-    };
-    window.min(available).max(1)
+            end = candidate;
+            page_start = start;
+        }
+        Some((end - position, true))
+    }
 }
 
 fn cached_page_inventory(
@@ -2983,6 +3076,13 @@ where
     let flat_column = chunk.column_descr().max_rep_level() == 0;
     let row_group_rows = nonnegative_i64(group.num_rows());
     let mut page_headers = RandomAccessPageHeaderBlocks::new(reader, chunk_end);
+    let plan = HeaderReadPlan::new(
+        chunk,
+        chunk_start,
+        chunk_end,
+        loaded_locations,
+        max_page_header_bytes,
+    );
     let mut previous_page_bytes = None;
 
     while position < chunk_end {
@@ -2993,13 +3093,7 @@ where
         }
         let (header_bytes, header) = page_headers
             .read_header(position, max_page_header_bytes, || {
-                random_access_header_window(
-                    position,
-                    chunk_end,
-                    loaded_locations,
-                    previous_page_bytes,
-                    max_page_header_bytes,
-                )
+                plan.window(position, previous_page_bytes)
             })
             .await?;
         let compressed_bytes = u64::try_from(header.compressed_page_size).map_err(|_| {
@@ -3614,6 +3708,154 @@ pub(crate) fn preview_json(preview: &ParquetDataPreview) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const KIB: u64 = 1_024;
+    const MIB: u64 = 1_024 * 1_024;
+
+    fn page_starts(offsets: &[i64]) -> Vec<PageLocation> {
+        offsets
+            .iter()
+            .map(|offset| PageLocation {
+                offset: *offset,
+                compressed_page_size: 1,
+                first_row_index: 0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn header_read_plan_keeps_one_request_for_every_small_column_chunk() {
+        // Without an Offset Index, a 70 KiB chunk of a 40 KiB dictionary Page
+        // and a 30 KiB data Page is read whole: one request, as before.
+        let plan =
+            HeaderReadPlan::from_parts(1_000, 1_000 + 70 * KIB, None, Some(40 * KIB), 65_536);
+        assert_eq!(plan.window(1_000, None), 70 * KIB);
+
+        // A consistent Offset Index that puts every header in one window
+        // reads only that window.
+        let single = page_starts(&[1_000]);
+        let plan =
+            HeaderReadPlan::from_parts(1_000, 1_000 + 900 * KIB, Some(&single), None, 65_536);
+        assert_eq!(plan.window(1_000, None), 16 * KIB);
+        let dictionary = page_starts(&[1_000 + 40 * KIB as i64]);
+        let plan = HeaderReadPlan::from_parts(
+            1_000,
+            1_000 + 70 * KIB,
+            Some(&dictionary),
+            Some(40 * KIB),
+            65_536,
+        );
+        assert_eq!(plan.window(1_000, None), 56 * KIB);
+
+        // When one window cannot reach every header, the chunk is read whole.
+        let large = page_starts(&[0, 100 * KIB as i64, 200 * KIB as i64]);
+        let plan = HeaderReadPlan::from_parts(0, 300 * KIB, Some(&large), None, 65_536);
+        assert_eq!(plan.window(0, None), 300 * KIB);
+    }
+
+    #[test]
+    fn header_read_plan_reads_header_windows_in_large_column_chunks() {
+        let chunk_end = 8 * MIB;
+        // Known large Pages: one header window each.
+        let large = page_starts(&[0, 512 * KIB as i64, MIB as i64, 1_536 * KIB as i64]);
+        let plan = HeaderReadPlan::from_parts(0, chunk_end, Some(&large), None, 65_536);
+        assert_eq!(plan.window(0, None), 16 * KIB);
+        assert_eq!(plan.window(MIB, Some(512 * KIB)), 16 * KIB);
+        // Known small Pages: one window across the run, at most one block.
+        let small = (0..200)
+            .map(|page| page * 10 * KIB as i64)
+            .collect::<Vec<_>>();
+        let small = page_starts(&small);
+        let plan = HeaderReadPlan::from_parts(0, chunk_end, Some(&small), None, 65_536);
+        assert_eq!(plan.window(0, None), 1_000 * KIB + 16 * KIB);
+
+        // Without an Offset Index: the dictionary Page's exact size, then the
+        // previous Page's size, predicts the next read.
+        let plan = HeaderReadPlan::from_parts(0, chunk_end, None, Some(40 * KIB), 65_536);
+        assert_eq!(plan.window(0, None), 56 * KIB);
+        let plan = HeaderReadPlan::from_parts(0, chunk_end, None, Some(200 * KIB), 65_536);
+        assert_eq!(plan.window(0, None), 16 * KIB);
+        assert_eq!(plan.window(200 * KIB, Some(200 * KIB)), 16 * KIB);
+        assert_eq!(plan.window(400 * KIB, Some(30 * KIB)), MIB);
+        let plan = HeaderReadPlan::from_parts(0, chunk_end, None, None, 65_536);
+        assert_eq!(plan.window(0, None), 16 * KIB);
+        // No read passes the Column Chunk's end or a smaller header budget.
+        assert_eq!(plan.window(chunk_end - 100, Some(1)), 100);
+        let narrow = HeaderReadPlan::from_parts(0, chunk_end, None, None, 4_096);
+        assert_eq!(narrow.window(0, None), 4_096);
+    }
+
+    #[test]
+    fn header_read_plan_ignores_inconsistent_offset_indexes() {
+        let chunk_start = 64 * KIB;
+        let chunk_end = 4 * MIB;
+        for offsets in [
+            vec![-1, 128 * KIB as i64],
+            vec![256 * KIB as i64, 128 * KIB as i64],
+            vec![128 * KIB as i64, 128 * KIB as i64],
+            vec![0, 128 * KIB as i64],
+            vec![128 * KIB as i64, chunk_end as i64],
+            vec![],
+        ] {
+            let locations = page_starts(&offsets);
+            let plan =
+                HeaderReadPlan::from_parts(chunk_start, chunk_end, Some(&locations), None, 65_536);
+            assert!(plan.starts.is_none(), "{offsets:?}");
+            assert_eq!(plan.window(chunk_start, None), 16 * KIB);
+            assert_eq!(plan.window(chunk_start + 100 * KIB, Some(10 * KIB)), MIB);
+        }
+        // A consistent index whose offsets miss the scanned Page falls back
+        // to the previous Page's size.
+        let locations = page_starts(&[chunk_start as i64, (chunk_start + 300 * KIB) as i64]);
+        let plan =
+            HeaderReadPlan::from_parts(chunk_start, chunk_end, Some(&locations), None, 65_536);
+        assert!(plan.known_window(chunk_start + 7).is_none());
+        assert_eq!(plan.window(chunk_start + 7, Some(7)), MIB);
+        assert_eq!(plan.window(chunk_start + 7, Some(300 * KIB)), 16 * KIB);
+    }
+
+    #[tokio::test]
+    async fn random_access_header_continues_past_a_short_window_for_a_long_header() {
+        use std::ops::Range;
+        use std::sync::Mutex;
+
+        struct RecordingMemory {
+            bytes: Vec<u8>,
+            calls: Mutex<Vec<Range<u64>>>,
+        }
+
+        impl ParquetRandomAccess for RecordingMemory {
+            fn len(&self) -> u64 {
+                self.bytes.len() as u64
+            }
+
+            fn read_range(&self, range: Range<u64>) -> crate::ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    self.calls.lock().unwrap().push(range.clone());
+                    Ok(bytes::Bytes::copy_from_slice(
+                        &self.bytes[range.start as usize..range.end as usize],
+                    ))
+                })
+            }
+        }
+
+        let header = encoded_test_header(40_000);
+        let mut bytes = header.clone();
+        bytes.extend([0xab; 128]);
+        let reader = RecordingMemory {
+            bytes,
+            calls: Mutex::default(),
+        };
+        let total = reader.len();
+        let mut blocks = RandomAccessPageHeaderBlocks::new(&reader, total);
+        let (header_bytes, decoded) = blocks.read_header(0, 65_536, || 16 * KIB).await.unwrap();
+        assert_eq!(header_bytes, header.len() as u64);
+        assert_eq!(decoded.compressed_page_size, 128);
+        assert_eq!(
+            reader.calls.into_inner().unwrap(),
+            [0..16 * KIB, 16 * KIB..total]
+        );
+    }
 
     #[tokio::test]
     async fn adjacent_reads_share_one_bounded_read_and_preserve_each_requested_slice() {
