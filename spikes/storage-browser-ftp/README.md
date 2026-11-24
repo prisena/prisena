@@ -50,6 +50,35 @@ native acceptance tracks that keyboard case.
 [PR #1253](https://github.com/prisena/prisena/pull/1253) ·
 [Combined acceptance](https://github.com/prisena/prisena/issues/1248)
 
+### Explorer verification on 2026-11-24
+
+All six stock modes passed the Host, saved Path Check and Explorer checks at
+`3e2108546d660990d6b3c4eb90da241f9338c214`. The Path Check test held
+both slots for one Binding and verified the capacity result before opening
+the directory. Loopback TLS tests checked early window delivery, trailing
+omissions on interruption, the window byte quote, canceled transfer cleanup
+and hard revocation during an admitted ABOR.
+
+The macOS 27.0.1 pair used `build-configs/loopback-development.json` and
+Worker Build ID `2f8f2c329e303e15`. Host and Worker SHA-256 digests were
+`29d318a7d17d1c53b285a29c98115ec0b3615084327b7e014a8866824927ae38` and
+`174a158198fa6fbccfe605d2f832d4f8f33d2a11585e6036ead4b10fb65e073b`.
+
+Computer Use opened a saved explicit Pure-FTPd Mount with the Vault locked.
+Explorer observed the fixture certificate and paused for review. Its
+fingerprint matched the fixture. Opening the trusted Mount prompted for
+Vault unlock. Cancel preserved the locked state and the current Window.
+After unlocking and connecting, Explorer showed 14 server-reported names
+and expanded `subdir` to `inner.txt`. Editing the Mount from `/small`
+to `/skips` retained the 14 names with a configuration-changed status.
+Reconnect showed five names from `/skips`.
+
+On implicit ProFTPD, the native password and certificate sheets named the
+implicit TLS mode and the certificate fingerprint matched the fixture.
+After confirmation and reconnect, Explorer showed 13 names and two client
+omissions with a normal 226 transfer end.
+[PR #1254](https://github.com/prisena/prisena/pull/1254)
+
 ## Driving the formal Driver (WP11a)
 
 `./run.sh` now drives the formal prisena-core Driver by default
