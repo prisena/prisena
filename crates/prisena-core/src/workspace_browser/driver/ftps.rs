@@ -61,6 +61,24 @@ impl FtpsRootSpec {
         Ok(())
     }
 
+    fn check_entry(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<(), BrowserFailure> {
+        self.check_directory(parent)?;
+        if entry
+            .key
+            .name
+            .bytes()
+            .iter()
+            .any(|byte| matches!(byte, b'\r' | b'\n'))
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        Ok(())
+    }
+
     fn locators(&self) -> LocatorLimits {
         let mount = self.mount.root.absolute_path();
         LocatorLimits {
@@ -158,17 +176,38 @@ impl NamespaceDriver for FtpsDriver {
         entry: &NativeEntry,
     ) -> Result<BoundedLocator, BrowserFailure> {
         let root = self.root();
-        root.check_directory(parent)?;
-        if entry
-            .key
-            .name
-            .bytes()
-            .iter()
-            .any(|byte| matches!(byte, b'\r' | b'\n'))
+        root.check_entry(parent, entry)?;
+        path_child_locator(parent, entry, root.locators())
+    }
+
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if entry.kind != BrowserEntryKind::File {
+            return self.child_locator(parent, entry);
+        }
+        let root = self.root();
+        root.check_entry(parent, entry)?;
+        let name = entry.key.name.bytes();
+        if entry.key.facet != BrowserFacet::Name
+            || matches!(name, b"." | b"..")
+            || name.contains(&0)
+            || name.contains(&b'/')
         {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
-        path_child_locator(parent, entry, root.locators())
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.is_empty() || parent.locator.ends_with(b"/") {
+                b""
+            } else {
+                b"/"
+            },
+            name,
+            root.locators(),
+        )
     }
 
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
