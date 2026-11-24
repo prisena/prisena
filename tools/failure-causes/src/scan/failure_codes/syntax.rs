@@ -654,7 +654,11 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
                     this.scopes
                         .iter()
                         .any(|scope| scope.bindings.contains_key(&name.to_string()))
-                }) && let Some(target) = this.helpers.resolve(this.body, path)
+                }) && let Some(target) =
+                    this.helpers.resolve(this.body, path).or_else(|| {
+                        this.definitions
+                            .imported_helper(this.helpers, this.body, path)
+                    })
                 {
                     this.forward(target, &call.args, call);
                 }

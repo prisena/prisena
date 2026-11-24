@@ -447,27 +447,38 @@ fn captured_copy_producers_follow_the_remote_build_selection() {
         &["captured_copy", "intent"],
         r#"
         #![cfg(any(feature = "sftp", feature = "ftps"))]
-        fn report() {
-            OperationFailureV1 { code: "captureQuota".into(), subject: "capturedCopy".into() };
+        pub fn copy_failure(code: &str) {
+            OperationFailureV1 { code: code.into(), subject: "capturedCopy".into() };
         }
+        fn report() { copy_failure("captureQuota"); }
         "#,
+    );
+    let capture = source(
+        "crates/prisena-core",
+        &["captured_copy"],
+        "pub use intent::copy_failure;",
+    );
+    let core_exports = source(
+        "crates/prisena-core",
+        &[],
+        "pub use captured_copy::copy_failure as captured_copy_refusal;",
     );
     let native = source(
         "src-tauri",
         &["host", "open_copy"],
         r#"
         #![cfg(prisena_remote_sources)]
-        fn report() {
-            OperationFailureV1 { code: "vaultCanceled".into(), subject: "capturedCopy".into() };
-        }
+        use prisena_core::{captured_copy_refusal as copy_error};
+        fn report() { copy_error("vaultCanceled"); }
         "#,
     );
-    let sources = [core, native];
+    let sources = [core, capture, core_exports, native];
     let mut selection = product();
     let local = Inventory::discover(&sources, &selection);
     selection.remote_sources = true;
     let remote = Inventory::discover(&sources, &selection);
     for code in ["captureQuota", "vaultCanceled"] {
+        assert_eq!(entry(&local, code).subjects, ["capturedCopy".into()].into());
         assert!(!entry(&local, code).default_product);
         assert!(entry(&remote, code).default_product);
     }

@@ -1035,9 +1035,11 @@ the fixed protection and cipher values from its original Storage operation.
 [HDFS protection boundary](ARCHITECTURE.md#storage-access-layer)
 
 The failure-code inventory records codes, statically readable subjects,
-producer crates and constructor categories. Its separate unresolved list
-identifies expressions that need source review. The default product subset
-follows the selected plugins and known Cargo conditions for macOS. It includes
+producer crates and constructor categories. The scan follows named cross-crate
+imports that resolve to a first-party failure helper. Its separate unresolved
+list identifies expressions that need source review. The default product subset
+follows the selected plugins, known Cargo conditions and the Tauri remote-source
+selection on macOS. It includes
 possible labels from value expressions whose branches cannot be distinguished
 in the scan. Regenerate with `bun run failure-codes:write` after changing a producer. The check
 reports a code appearing once when another code is one edit away.

@@ -80,7 +80,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "canceled",
-      "occurrences": 7,
+      "occurrences": 11,
       "subjects": [
         "capturedCopy",
         "job",
@@ -89,6 +89,7 @@ export const FAILURE_CODE_INVENTORY = {
         "source"
       ],
       "crates": [
+        "prisena",
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
@@ -135,11 +136,12 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "captureBusy",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
         "capturedCopy"
       ],
       "crates": [
+        "prisena",
         "prisena-core"
       ],
       "categories": [
@@ -425,12 +427,13 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "credentialUnavailable",
-      "occurrences": 3,
+      "occurrences": 4,
       "subjects": [
         "capturedCopy",
         "credential"
       ],
       "crates": [
+        "prisena",
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime"
@@ -4727,7 +4730,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 32,
+      "occurrences": 36,
       "subjects": [
         "avro",
         "capturedCopy",
@@ -4749,6 +4752,7 @@ export const FAILURE_CODE_INVENTORY = {
         "throttled"
       ],
       "crates": [
+        "prisena",
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
@@ -5460,6 +5464,20 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "vaultCanceled",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena"
+      ],
+      "categories": [
+        "operation"
       ],
       "defaultProduct": false
     },

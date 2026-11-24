@@ -78,7 +78,7 @@
     },
     {
       "code": "canceled",
-      "occurrences": 7,
+      "occurrences": 11,
       "subjects": [
         "capturedCopy",
         "job",
@@ -87,6 +87,7 @@
         "source"
       ],
       "crates": [
+        "prisena",
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
@@ -133,11 +134,12 @@
     },
     {
       "code": "captureBusy",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
         "capturedCopy"
       ],
       "crates": [
+        "prisena",
         "prisena-core"
       ],
       "categories": [
@@ -423,12 +425,13 @@
     },
     {
       "code": "credentialUnavailable",
-      "occurrences": 3,
+      "occurrences": 4,
       "subjects": [
         "capturedCopy",
         "credential"
       ],
       "crates": [
+        "prisena",
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime"
@@ -4725,7 +4728,7 @@
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 32,
+      "occurrences": 36,
       "subjects": [
         "avro",
         "capturedCopy",
@@ -4747,6 +4750,7 @@
         "throttled"
       ],
       "crates": [
+        "prisena",
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
@@ -5458,6 +5462,20 @@
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "vaultCanceled",
+      "occurrences": 1,
+      "subjects": [
+        "capturedCopy"
+      ],
+      "crates": [
+        "prisena"
+      ],
+      "categories": [
+        "operation"
       ],
       "defaultProduct": false
     },

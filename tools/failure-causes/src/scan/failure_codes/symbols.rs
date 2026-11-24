@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use syn::{Expr, Item, Lit, Pat, Stmt};
+use syn::{Expr, Item, Lit, Pat, Stmt, UseTree};
 
-use super::super::{Source, expr_path, production, relative_key};
+use super::super::{Body, Helpers, Source, expr_path, production, relative_key};
+use super::profile::package_name;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Value {
@@ -48,16 +49,103 @@ struct Constant<'ast> {
 #[derive(Default)]
 pub(super) struct Definitions<'ast> {
     constants: BTreeMap<Vec<String>, Option<Constant<'ast>>>,
+    imports: BTreeMap<Vec<String>, Option<Vec<String>>>,
+    crate_roots: BTreeMap<String, Option<String>>,
     wire_codes: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl<'ast> Definitions<'ast> {
     pub(super) fn new(sources: &'ast [Source]) -> Self {
         let mut result = Self::default();
+        for package in sources
+            .iter()
+            .map(|source| &source.module[0])
+            .filter(|package| package.as_str() != "src-tauri")
+            .collect::<BTreeSet<_>>()
+        {
+            result
+                .crate_roots
+                .entry(package_name(package).replace('-', "_"))
+                .and_modify(|root| *root = None)
+                .or_insert_with(|| Some(package.clone()));
+        }
         for source in sources {
             result.collect(&source.module, &source.items);
         }
         result
+    }
+
+    /// Follow a named import from another scanned crate and its re-exports.
+    /// A glob or ambiguous binding contributes no inferred call.
+    pub(super) fn imported_helper(
+        &self,
+        helpers: &Helpers,
+        body: &Body<'_>,
+        path: &syn::Path,
+    ) -> Option<usize> {
+        let local = relative_key(&body.module, body.owner.as_deref(), path)?;
+        let mut key = self.imports.get(&local)?.as_ref()?;
+        if key.first() == body.module.first() {
+            return None;
+        }
+        for _ in 0..16 {
+            if let Some(target) = helpers.by_name.get(key) {
+                return *target;
+            }
+            key = self.imports.get(key)?.as_ref()?;
+        }
+        None
+    }
+
+    fn collect_import(&mut self, module: &[String], prefix: &mut Vec<syn::Ident>, tree: &UseTree) {
+        let (name, local) = match tree {
+            UseTree::Path(path) => {
+                prefix.push(path.ident.clone());
+                self.collect_import(module, prefix, &path.tree);
+                prefix.pop();
+                return;
+            }
+            UseTree::Group(group) => {
+                for child in &group.items {
+                    self.collect_import(module, prefix, child);
+                }
+                return;
+            }
+            UseTree::Name(name) if name.ident != "self" => (&name.ident, &name.ident),
+            UseTree::Rename(rename) if rename.ident != "self" => (&rename.ident, &rename.rename),
+            _ => return,
+        };
+        let target = if let Some(root) = prefix
+            .first()
+            .and_then(|part| self.crate_roots.get(&part.to_string()))
+        {
+            let Some(root) = root else { return };
+            std::iter::once(root.clone())
+                .chain(prefix[1..].iter().chain([name]).map(ToString::to_string))
+                .collect()
+        } else {
+            let path = syn::Path {
+                leading_colon: None,
+                segments: prefix
+                    .iter()
+                    .chain([name])
+                    .map(|ident| syn::PathSegment {
+                        ident: ident.clone(),
+                        arguments: syn::PathArguments::None,
+                    })
+                    .collect(),
+            };
+            let Some(target) = relative_key(module, None, &path) else {
+                return;
+            };
+            target
+        };
+        let mut key = module.to_vec();
+        key.push(local.to_string());
+        self.imports
+            .entry(key)
+            .and_modify(|path| *path = None)
+            .or_insert(Some(target));
     }
 
     fn add_constant(
@@ -85,6 +173,9 @@ impl<'ast> Definitions<'ast> {
     fn collect(&mut self, module: &[String], items: &'ast [Item]) {
         for item in items {
             match item {
+                Item::Use(item) if item.leading_colon.is_none() && production(&item.attrs) => {
+                    self.collect_import(module, &mut Vec::new(), &item.tree);
+                }
                 Item::Const(item) if production(&item.attrs) => {
                     self.add_constant(module, None, &item.ident, &item.expr);
                 }
