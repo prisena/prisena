@@ -9,7 +9,8 @@ mod store;
 pub use intent::{CopyBindingCheck, CopyBindingStatus, copy_failure};
 pub(crate) use intent::{CopyIntent, SealedCapture, copy_storage_failure};
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use prisena_format_plugin_host::WorkerConnection;
 use prisena_storage_access::StorageSessionKey;
@@ -25,10 +26,16 @@ use store::{CaptureFile, CaptureStore, write_all_at};
 pub(crate) struct CaptureService {
     store: CaptureStore,
     quota: CaptureQuota,
-    epoch_copies: Mutex<Vec<EpochCopy>>,
+    epoch_copies: Mutex<EpochCopies>,
 }
 
 const MAX_EPOCH_COPIES: usize = 256;
+
+#[derive(Default)]
+struct EpochCopies {
+    entries: Vec<EpochCopy>,
+    watched: Vec<Weak<WorkerConnection>>,
+}
 
 struct EpochCopy {
     worker: Arc<WorkerConnection>,
@@ -68,7 +75,7 @@ impl CaptureService {
     /// Keep the quota through submission and the original Worker's release,
     /// even when the Window or an unclaimed result loses its last alias.
     pub(crate) fn retain_for_worker(
-        &self,
+        self: &Arc<Self>,
         worker: Arc<WorkerConnection>,
         copy: Arc<CopyAuthority>,
     ) -> Result<(), CopyRefusal> {
@@ -77,10 +84,36 @@ impl CaptureService {
             .epoch_copies
             .lock()
             .map_err(|_| CopyRefusal::StorageUnavailable)?;
-        if held.len() >= MAX_EPOCH_COPIES {
+        if held.entries.len() >= MAX_EPOCH_COPIES {
             return Err(CopyRefusal::Busy);
         }
-        held.push(EpochCopy { worker, copy });
+        let epoch = Arc::downgrade(&worker);
+        let watch = !held.watched.iter().any(|known| known.ptr_eq(&epoch));
+        held.entries.push(EpochCopy {
+            worker: Arc::clone(&worker),
+            copy,
+        });
+        if watch {
+            held.watched.push(epoch.clone());
+        }
+        drop(held);
+        if watch {
+            let service = Arc::downgrade(self);
+            worker.on_retirement(move || {
+                std::thread::spawn(move || {
+                    let mut delay = Duration::from_millis(150);
+                    while let (Some(service), Some(worker)) = (service.upgrade(), epoch.upgrade()) {
+                        if service.finish_epoch(&worker) {
+                            break;
+                        }
+                        drop(service);
+                        drop(worker);
+                        std::thread::sleep(delay);
+                        delay = (delay * 2).min(Duration::from_secs(2));
+                    }
+                });
+            });
+        }
         Ok(())
     }
 
@@ -89,14 +122,33 @@ impl CaptureService {
             .epoch_copies
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        held.retain(|entry| {
+        held.entries.retain(|entry| {
             if !entry.worker.is_live()
                 && let Ok(_delivery) = entry.copy.delivery.try_lock()
             {
+                entry.copy.withdraw_descriptor();
                 entry.copy.release_quota_if_drained();
             }
             entry.copy.quota_live()
         });
+    }
+
+    fn finish_epoch(&self, worker: &Arc<WorkerConnection>) -> bool {
+        self.sweep_epoch_copies();
+        let mut held = self
+            .epoch_copies
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if held
+            .entries
+            .iter()
+            .any(|entry| Arc::ptr_eq(&entry.worker, worker))
+        {
+            return false;
+        }
+        let retired = Arc::downgrade(worker);
+        held.watched.retain(|epoch| !epoch.ptr_eq(&retired));
+        true
     }
 }
 

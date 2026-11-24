@@ -3190,6 +3190,7 @@ impl Workbench {
             snapshot.state = JobState::Canceled as i32;
             snapshot.result = None;
             snapshot.failure = None;
+            snapshot.result_disposition = ResultDisposition::Unspecified as i32;
         }
         let failure = if let Some(snapshot) = &snapshot
             && let Some(job) = state.jobs.get_mut(job_id)
@@ -3386,10 +3387,24 @@ impl Workbench {
     ) -> Result<usize, SelectedHostError> {
         let mut state = lock(&self.state)?;
         let before = state.jobs.len();
+        #[cfg(feature = "sftp")]
+        let copies = state
+            .jobs
+            .iter()
+            .filter(|(_, job)| job.route.worker == *worker && job.settled_at(now))
+            .filter_map(|(id, job)| open_copy::copy_job_for(&state, id, job))
+            .cloned()
+            .collect::<Vec<_>>();
         state
             .jobs
             .retain(|_, job| job.route.worker != *worker || !job.settled_at(now));
-        Ok(before - state.jobs.len())
+        let forgotten = before - state.jobs.len();
+        drop(state);
+        #[cfg(feature = "sftp")]
+        for copy in copies {
+            self.abandon_open_copy(&copy);
+        }
+        Ok(forgotten)
     }
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
@@ -3402,7 +3417,8 @@ impl Workbench {
             if let Some(job) = state.jobs.get(job_id)
                 && let Some(result) = &job.fetched_result
             {
-                if job.open_request_id.is_some() {
+                #[cfg(feature = "sftp")]
+                if open_copy::copy_job_for(&state, job_id, job).is_some() {
                     ensure_live_opening(&state, job, job_id)?;
                 }
                 ensure_range_result(&state, job, job_id)?;
@@ -3912,7 +3928,20 @@ impl Workbench {
         };
         let mut state = lock(&self.state)?;
         if let Some(job) = state.jobs.get_mut(job_id) {
-            job.settlement_in_flight = false
+            job.settlement_in_flight = false;
+        }
+        #[cfg(feature = "sftp")]
+        if outcome.is_err()
+            && state
+                .jobs
+                .get(job_id)
+                .is_some_and(|job| open_copy::copy_job_for(&state, job_id, job).is_some())
+        {
+            // An expiry sweep may have found this attempt still in flight.
+            // Recheck after releasing its settlement flag.
+            drop(state);
+            self.forget_settled_job(job_id)?;
+            return outcome;
         }
         let receipt = outcome?;
         self.ensure_open()?;
@@ -4614,31 +4643,36 @@ impl Workbench {
 
     /// Native chooser cancellation must not replace the Job cancel/drain path.
     pub fn close_pending_opening(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
-        self.close_opening_impl(open_request_id, true)
+        self.close_opening_impl(open_request_id, true, |_| true)
     }
 
     pub fn close_opening(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
-        self.close_opening_impl(open_request_id, false)
+        self.close_opening_impl(open_request_id, false, |_| true)
     }
 
     fn close_opening_impl(
         &self,
         open_request_id: &str,
         pending_only: bool,
+        matches: impl FnOnce(&OpeningRecord) -> bool,
     ) -> Result<bool, SelectedHostError> {
         let (opening, jobs) = {
             let mut state = lock(&self.state)?;
-            if pending_only
-                && state
-                    .openings
-                    .get(open_request_id)
-                    .is_some_and(OpeningRecord::dispatch_started)
-            {
+            if !state.openings.get(open_request_id).is_some_and(|opening| {
+                (!pending_only || !opening.dispatch_started()) && matches(opening)
+            }) {
                 return Ok(false);
             }
             let Some(opening) = state.openings.remove(open_request_id) else {
                 return Ok(false);
             };
+            #[cfg(feature = "sftp")]
+            if let Some(copy) = opening.copy_job() {
+                state.pending_publications.retain(|_, publications| {
+                    publications.retain(|publication| publication.job_id != copy.job_id());
+                    !publications.is_empty()
+                });
+            }
             let prepared_sequences = state
                 .prepared
                 .iter()
@@ -4853,12 +4887,27 @@ impl Workbench {
     /// Forget a Job the Window has nothing left to settle.
     fn forget_settled_job(&self, job_id: &str) -> Result<(), SelectedHostError> {
         let mut state = lock(&self.state)?;
+        #[cfg(feature = "sftp")]
+        let mut copy = None;
         if state
             .jobs
             .get(job_id)
             .is_some_and(|job| job.settled_at(Instant::now()))
         {
+            #[cfg(feature = "sftp")]
+            {
+                copy = state
+                    .jobs
+                    .get(job_id)
+                    .and_then(|job| open_copy::copy_job_for(&state, job_id, job))
+                    .cloned();
+            }
             state.jobs.remove(job_id);
+        }
+        drop(state);
+        #[cfg(feature = "sftp")]
+        if let Some(copy) = copy {
+            self.abandon_open_copy(&copy);
         }
         Ok(())
     }

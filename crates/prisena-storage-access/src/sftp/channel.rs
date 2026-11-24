@@ -286,10 +286,9 @@ impl SftpChannel {
         self.connection.finish(io).await
     }
 
-    /// Discard already buffered replies. Russh acknowledges enqueueing
-    /// writes, so unresolved requests may still contain ordinary READs
-    /// waiting to reach the socket. Only a synchronized channel reopens
-    /// its socket for the exact CLOSE and EOF steps.
+    /// Only a synchronized channel reopens its socket for the exact CLOSE
+    /// and EOF steps. Russh acknowledges enqueueing writes. An unresolved
+    /// request or reply leaves physical send state uncertain.
     pub(super) async fn retire_copy(
         mut self,
         handle: Option<Vec<u8>>,
@@ -298,7 +297,11 @@ impl SftpChannel {
     ) {
         let deadline = (Instant::now() + Duration::from_secs(5))
             .min(Instant::from(io.deadline()) + Duration::from_secs(5));
-        if synchronized && let Some(handle) = handle {
+        if synchronized
+            && self.pending.is_empty()
+            && self.received.is_empty()
+            && let Some(handle) = handle
+        {
             let control = Arc::clone(&self.connection.control);
             control.pause_for_cleanup();
             let mut budget = CopyCleanup {
@@ -306,13 +309,6 @@ impl SftpChannel {
                 deadline,
             };
             let result = async {
-                io.transfer_cleanup_checkpoint()?;
-                while let Some(reply) = self.buffered_frame()? {
-                    self.tagged_reply(reply, true)?;
-                }
-                if !self.pending.is_empty() || !self.received.is_empty() {
-                    return Err(StorageFailure::Protocol);
-                }
                 budget
                     .step(io, &control, async {
                         let (expected, frame) =

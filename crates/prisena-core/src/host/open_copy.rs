@@ -331,18 +331,46 @@ impl Workbench {
 
     pub fn abandon_open_copy(&self, job: &OpenCopyJob) {
         job.cancel();
-        if let Ok(state) = lock(&self.state) {
-            let matches = state
-                .openings
-                .get(&job.open_request_id)
-                .and_then(OpeningRecord::copy_job)
-                .is_some_and(|current| current.matches(job));
-            drop(state);
-            if matches {
-                let _ = self.close_opening(&job.open_request_id);
-            }
+        let _ = self.close_opening_impl(&job.open_request_id, false, |opening| {
+            opening
+                .copy_job()
+                .is_some_and(|current| current.matches(job))
+        });
+    }
+
+    /// A Worker failure without a terminal snapshot still owns its copy
+    /// Opening, so the watch explicitly retires that exact source.
+    pub fn retire_lost_copy_job(&self, job_id: &str) {
+        let copy = self.state.lock().ok().and_then(|state| {
+            let job = state.jobs.get(job_id)?;
+            copy_job_for(&state, job_id, job).cloned()
+        });
+        if let Some(copy) = copy {
+            self.abandon_open_copy(&copy);
         }
     }
+
+    /// The same frozen expiration used to retire unclaimed Worker results.
+    pub fn copy_result_grace(&self, job_id: &str) -> Option<Duration> {
+        let state = self.state.lock().ok()?;
+        let record = state.jobs.get(job_id)?;
+        copy_job_for(&state, job_id, record)?;
+        Some(Duration::from_secs(
+            record.job_policy.unclaimed_result_seconds,
+        ))
+    }
+}
+
+pub(super) fn copy_job_for<'a>(
+    state: &'a WorkbenchState,
+    id: &str,
+    job: &JobRecord,
+) -> Option<&'a OpenCopyJob> {
+    state
+        .openings
+        .get(job.open_request_id.as_deref()?)?
+        .copy_job()
+        .filter(|copy| copy.job_id() == id)
 }
 
 impl OpeningRecord {

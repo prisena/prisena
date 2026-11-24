@@ -373,6 +373,26 @@ fn read(batch: WatchBatch, worker: &WorkerPresentationBinding) -> Vec<(u64, Read
         for ((id, job_id), reading) in jobs.into_iter().zip(polled) {
             if let Ok(Some(snapshot)) = &reading {
                 observe_worker_diagnostics(&workbench, &job_id, snapshot);
+                #[cfg(prisena_remote_sources)]
+                if snapshot.state == JobState::Succeeded as i32
+                    && let Some(grace) = workbench.copy_result_grace(&job_id)
+                {
+                    let pending = Arc::downgrade(&workbench);
+                    let worker = worker.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(grace).await;
+                        if let Some(workbench) = pending.upgrade() {
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                workbench.forget_settled_jobs(&worker)
+                            })
+                            .await;
+                        }
+                    });
+                }
+            }
+            #[cfg(prisena_remote_sources)]
+            if !matches!(&reading, Ok(Some(_))) {
+                workbench.retire_lost_copy_job(&job_id);
             }
             readings.push((id, Reading { job_id, reading }));
         }

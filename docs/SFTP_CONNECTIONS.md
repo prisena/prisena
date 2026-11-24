@@ -283,8 +283,10 @@ uses declaration extension hints only; browsing reads no file byte.
 
 **Open Copy** uses Host Storage Access in the remote development build.
 A stopped copy retires its original SSH connection. A synchronized channel
-closes its known handle under bounded cleanup. A channel with unresolved
-outbound requests closes locally.
+closes its known handle under bounded cleanup. Russh acknowledges enqueuing
+writes, so reopening the socket after a stop could send a queued READ. A
+channel with unresolved requests retires locally and joins the original
+transport task.
 [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 Prisena never reads an SFTP file live. The Host copies the file once into a
 temporary, unnamed file on this Mac, and Open, Preview, Page detail, Page
@@ -332,8 +334,8 @@ even after a crash; startup removes any empty name a crash left. The Worker
 receives only a read-only descriptor, and no copy location reaches the
 WebView, logs or diagnostics. The copy is not persisted, cached, shared
 between Sessions or encrypted beyond the volume's own encryption (FileVault).
-It is released when its Session closes and the Worker confirms the release,
-or when that Worker stops.
+After the Session closes, an Open is abandoned, or its Worker retires, the
+Host releases the copy's disk reservation once the last descriptor closes.
 
 A copy Session needs no network, credential or connection attempt: Preview,
 Page detail, Page bytes and SQL keep working after the vault is locked, the
