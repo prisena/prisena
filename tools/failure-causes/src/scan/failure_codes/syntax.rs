@@ -145,7 +145,7 @@ pub(super) fn collect(
 ) -> (Vec<Site>, Vec<DeclaredCode>) {
     let bodies = function_bodies(sources);
     let helpers = Helpers::index(&bodies);
-    let definitions = Definitions::new(sources);
+    let definitions = Definitions::new(sources, product);
     let analyses = bodies
         .iter()
         .map(|body| {
@@ -264,6 +264,7 @@ struct Collector<'a, 'ast> {
     definitions: &'a Definitions<'ast>,
     product: &'a ProductSelection,
     default_product: bool,
+    module_imports_visible: bool,
     scopes: Vec<Scope>,
     output: Analysis<'ast>,
 }
@@ -306,6 +307,7 @@ impl<'a, 'ast> Collector<'a, 'ast> {
             definitions,
             product,
             default_product,
+            module_imports_visible: true,
             scopes: vec![scope(parameters)],
             output: Analysis::default(),
         }
@@ -334,6 +336,7 @@ impl<'a, 'ast> Collector<'a, 'ast> {
     fn forward(
         &mut self,
         target: usize,
+        in_default_product: bool,
         arguments: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
         expression: &'ast impl ToTokens,
     ) {
@@ -344,7 +347,7 @@ impl<'a, 'ast> Collector<'a, 'ast> {
                 .iter()
                 .map(|expr| resolver.resolve(expr))
                 .collect(),
-            default_product: self.default_product,
+            default_product: self.default_product && in_default_product,
             expression,
             local_symbol: None,
         });
@@ -488,6 +491,7 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
         };
         let mut local = Collector::new(&body, self.helpers, self.definitions, self.product);
         local.default_product &= self.default_product;
+        local.module_imports_visible = self.module_imports_visible;
         local.visit_block(&function.block);
         for mut site in local.output.sites {
             // Block items have a different parameter namespace. Keep dynamic
@@ -506,6 +510,12 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
+        // A local import or glob can shadow a module import for the entire
+        // block. Infer only the alias chains we can resolve at module scope.
+        let previous = self.module_imports_visible;
+        self.module_imports_visible &= !block.stmts.iter().any(|statement| {
+            matches!(statement, syn::Stmt::Item(Item::Use(item)) if production(&item.attrs))
+        });
         let locals = block
             .stmts
             .iter()
@@ -521,6 +531,7 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
         self.scopes.push(scope(locals));
         visit::visit_block(self, block);
         self.scopes.pop();
+        self.module_imports_visible = previous;
     }
 
     fn visit_local(&mut self, local: &'ast syn::Local) {
@@ -654,13 +665,20 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
                     this.scopes
                         .iter()
                         .any(|scope| scope.bindings.contains_key(&name.to_string()))
-                }) && let Some(target) =
-                    this.helpers.resolve(this.body, path).or_else(|| {
-                        this.definitions
-                            .imported_helper(this.helpers, this.body, path)
+                }) && let Some((target, in_default_product)) = this
+                    .helpers
+                    .resolve(this.body, path)
+                    .map(|target| (target, true))
+                    .or_else(|| {
+                        if this.module_imports_visible {
+                            this.definitions
+                                .imported_helper(this.helpers, this.body, path)
+                        } else {
+                            None
+                        }
                     })
                 {
-                    this.forward(target, &call.args, call);
+                    this.forward(target, in_default_product, &call.args, call);
                 }
             }
             visit::visit_expr_call(this, call);
@@ -679,7 +697,7 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
             } else if expr_path(&call.receiver).is_some_and(|path| path.is_ident("self"))
                 && let Some(target) = this.helpers.method(this.body, &call.method)
             {
-                this.forward(target, &call.args, call);
+                this.forward(target, true, &call.args, call);
             }
             visit::visit_expr_method_call(this, call);
         });
