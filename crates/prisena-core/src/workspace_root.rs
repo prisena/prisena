@@ -209,6 +209,7 @@ pub enum FtpsPathCheckStatus {
     Deadline,
     EndpointUnavailable,
     Throttled,
+    Capacity,
     ProtocolLimit,
     ConnectionChanged,
     Unavailable,

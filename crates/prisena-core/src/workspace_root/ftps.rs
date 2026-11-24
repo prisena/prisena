@@ -233,7 +233,7 @@ impl FtpsWorkspaceMount {
             Err(StorageFailure::Throttled | StorageFailure::Limit(LimitAxis::SignInAttempts)) => {
                 FtpsPathCheckStatus::Throttled
             }
-            Err(StorageFailure::Limit(LimitAxis::ProcessQueue)) => FtpsPathCheckStatus::Unavailable,
+            Err(StorageFailure::Limit(LimitAxis::ProcessQueue)) => FtpsPathCheckStatus::Capacity,
             Err(StorageFailure::Limit(_)) => FtpsPathCheckStatus::ProtocolLimit,
             Err(StorageFailure::Revoked) => FtpsPathCheckStatus::ConnectionChanged,
             Err(StorageFailure::PathIndeterminate | StorageFailure::NotFound) => {
@@ -549,6 +549,20 @@ mod tests {
             FtpsPathCheckStatus::VaultLocked
         );
         storage.set_vault_locked(false);
+        let selected = fixture.select();
+        let session = selected.session(&storage).unwrap();
+        let first = storage
+            .begin_operation(session, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap();
+        let second = storage
+            .begin_operation(session, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap();
+        assert_eq!(
+            selected.check_path(&storage).await.status,
+            FtpsPathCheckStatus::Capacity
+        );
+        storage.finish_operation(first);
+        storage.finish_operation(second);
         let checked = fixture.select().check_path(&storage).await;
         assert_eq!(checked.trust_epoch, 1);
         assert_eq!(checked.path, "/small");

@@ -178,6 +178,7 @@ const pathStatus: Record<FtpsPathCheckStatus, MessageKey> = {
   certificateUnusable: "connections.ftp.check.refused.certificateUnusable",
   certificateAwaitingReview: "connections.ftp.check.refused.certificateAwaitingReview",
   certificateObservationCapacity: "connections.ftp.check.refused.observationCapacity",
+  capacity: "connections.ftp.check.refused.capacity",
   trustChanged: "connections.ftp.check.refused.certificateObserved",
   credentialUnavailable: "connections.ftp.check.refused.passwordUnavailable",
   vaultLocked: "connections.ftp.check.refused.vaultLocked",

@@ -15,7 +15,8 @@ import {
   pluginPerformanceNow,
 } from "../api/pluginPerformance";
 import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
-import { useI18n } from "../i18n";
+import { useI18n, type MessageKey } from "../i18n";
+import { credentialVaultFailure } from "../shared/credentialVaultFailure";
 import { errorMessage } from "../shared/errors";
 import { operationFailureFromError } from "../api/operationFailure";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
@@ -64,6 +65,13 @@ import { FormatJobFailure, hostRefusalCode } from "../api/formatOperation";
 import { openCopyFailureCode } from "../api/openCopyFailure";
 import { capturedCopyServer, isHostRangeTransport, isRemoteLiveSource } from "./sourceAccessPresentation";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
+
+const MOUNT_OPEN_FAILURES: ReadonlyMap<string, MessageKey> = new Map([
+  ["staleSettingsDocumentRevision", "connections.staleSettingsDocument"],
+  ["connectionCommitIndeterminate", "connections.connectionCommitIndeterminate"],
+  ["connectionOwnerUnavailable", "connections.connectionOwnerUnavailable"],
+  ["unsupportedConnectionProtocol", "connections.unsupportedProtocol"],
+]);
 
 export function useWorkspaceSources({
   workspaceRef,
@@ -308,9 +316,12 @@ export function useWorkspaceSources({
       return true;
     } catch (error) {
       const message = errorMessage(error);
-      const explanation = message === "staleSettingsDocumentRevision" ? t("connections.staleSettingsDocument")
-        : message === "connectionCommitIndeterminate" ? t("connections.connectionCommitIndeterminate")
-          : message === "vaultCanceled" ? t("connections.vaultCanceled") : message;
+      if (message === "vaultCanceled") {
+        dispatch({ type: "workspace-root/selection-cancelled" });
+        return false;
+      }
+      const key = MOUNT_OPEN_FAILURES.get(message) ?? credentialVaultFailure(message);
+      const explanation = key ? t(key) : message;
       dispatch({ type: "workspace-root/selection-failed", error: explanation });
       return false;
     }

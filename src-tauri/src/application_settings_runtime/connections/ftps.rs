@@ -66,45 +66,53 @@ pub(crate) async fn open_ftps_mounted_root<R: Runtime>(
     request: FtpsMountedRootRequest,
 ) -> Result<WorkspaceRootSummary, String> {
     let owner = ConnectionWindow::new(window, host.inner())?;
-    let (original, can_unlock) = {
-        let mut startup = state.startup.lock().await;
-        let settings = ready_settings(&mut startup)?;
-        let mount = selected_mount(settings, &host, &authority, &request)?;
-        let can_unlock = mount.connection.pin.is_some()
-            && authority
-                .observations
-                .authorize(settings.snapshot(), &mount.connection.key)
-                .is_ok_and(|binding| binding.pin == mount.connection.pin);
-        (mount, can_unlock)
-    };
-    if !owner.is_live() {
-        return Err("connectionOwnerUnavailable".to_owned());
-    }
-    let newly_unlocked = if can_unlock {
-        let _presentation = vault.reserve_presentation()?;
-        match vault.unlock_for_credential(owner.window()).await? {
-            CredentialVaultReadiness::Canceled => return Err("vaultCanceled".to_owned()),
-            CredentialVaultReadiness::AlreadyUnlocked => false,
-            CredentialVaultReadiness::NewlyUnlocked => true,
+    let settings_owner = state.startup.clone();
+    let host = host.inner().clone();
+    let authority = authority.inner().clone();
+    let vault = vault.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let (original, can_unlock) = {
+            let mut startup = settings_owner.lock().await;
+            let settings = ready_settings(&mut startup)?;
+            let mount = selected_mount(settings, &host, &authority, &request)?;
+            let can_unlock = mount.connection.pin.is_some()
+                && authority
+                    .observations
+                    .authorize(settings.snapshot(), &mount.connection.key)
+                    .is_ok_and(|binding| binding.pin == mount.connection.pin);
+            (mount, can_unlock)
+        };
+        if !owner.is_live() {
+            return Err("connectionOwnerUnavailable".to_owned());
         }
-    } else {
-        false
-    };
-    let result = {
-        let mut startup = state.startup.lock().await;
-        (|| {
-            let current =
-                selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
-            if !owner.is_live() || !current.same_source(&original) {
-                return Err("connectionOwnerUnavailable".to_owned());
+        let newly_unlocked = if can_unlock {
+            let _presentation = vault.reserve_presentation()?;
+            match vault.unlock_for_credential(owner.window()).await? {
+                CredentialVaultReadiness::Canceled => return Err("vaultCanceled".to_owned()),
+                CredentialVaultReadiness::AlreadyUnlocked => false,
+                CredentialVaultReadiness::NewlyUnlocked => true,
             }
-            host.bind_ftps_workspace(owner.window(), current)
-        })()
-    };
-    if newly_unlocked {
-        retry_after_unlock(owner.window(), vault.inner().clone());
-    }
-    result
+        } else {
+            false
+        };
+        let result = {
+            let mut startup = settings_owner.lock().await;
+            (|| {
+                let current =
+                    selected_mount(ready_settings(&mut startup)?, &host, &authority, &request)?;
+                if !owner.is_live() || !current.same_source(&original) {
+                    return Err("connectionOwnerUnavailable".to_owned());
+                }
+                host.bind_ftps_workspace(owner.window(), current)
+            })()
+        };
+        if newly_unlocked {
+            retry_after_unlock(owner.window(), vault);
+        }
+        result
+    })
+    .await
+    .map_err(|_| "connectionOwnerUnavailable".to_owned())?
 }
 
 #[tauri::command]

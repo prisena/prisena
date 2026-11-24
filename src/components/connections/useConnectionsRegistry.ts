@@ -5,7 +5,7 @@ import type { ConnectionMutation, PortableSettingsTransferResponse } from "../..
 import type { MessageKey } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
 import { connectionsReducer, initialConnectionsState, type ConnectionsRoute } from "./connectionsState";
-import { credentialVaultFailure } from "./useCredentialVault";
+import { credentialVaultFailure } from "../../shared/credentialVaultFailure";
 
 export function useConnectionsRegistry(visible: boolean) {
   const [state, dispatch] = useReducer(connectionsReducer, initialConnectionsState);
