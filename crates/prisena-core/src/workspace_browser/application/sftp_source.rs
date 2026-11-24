@@ -5,7 +5,7 @@ use prisena_storage_access::StorageAccess;
 use super::*;
 use crate::{
     workspace_browser::driver::sftp::{SftpDriver, SftpRootSpec},
-    workspace_root::SftpWorkspaceMount,
+    workspace_root::{RemoteRecognition, SftpWorkspaceMount},
 };
 
 impl ApplicationBrowser {
@@ -29,6 +29,7 @@ impl ApplicationBrowser {
         root_id: String,
         permit: &BrowserPreparationPermit,
         storage: Arc<StorageAccess>,
+        recognition: Option<RemoteRecognition>,
     ) -> Result<(), BrowserCommandRefusal> {
         let _initializing = self.initializing.lock().await;
         permit.check()?;
@@ -42,7 +43,7 @@ impl ApplicationBrowser {
             return Ok(());
         }
         let version = self.preparation_version();
-        self.install_sftp(&document, &root_id, &source, storage, version)?;
+        self.install_sftp(&document, &root_id, &source, storage, version, recognition)?;
         if workbench
             .workspace()
             .sftp_source(&root_id)
@@ -72,6 +73,7 @@ impl ApplicationBrowser {
         source: &SftpWorkspaceMount,
         storage: Arc<StorageAccess>,
         version: u64,
+        recognition: Option<RemoteRecognition>,
     ) -> Result<(), BrowserCommandRefusal> {
         self.source_current(document, root)?;
         let root_id = BrowserRootId(root.to_owned());
@@ -108,7 +110,7 @@ impl ApplicationBrowser {
         }
         state.mount = mount;
         state.local_handle = None;
-        state.recognizer = None;
+        state.recognizer = recognition.map(super::recognition::Recognizer::CapturedCopy);
         state.engine = Some(Engine::Sftp(browser));
         state.engine_version = Some(version);
         state.binding = Some(binding);
@@ -347,8 +349,9 @@ mod tests {
                 rows.iter()
                     .find(|entry| {
                         entry.kind == BrowserEntryKind::File
-                            && std::str::from_utf8(&hex::decode(&entry.name.raw_hex).unwrap())
-                                .is_err()
+                            && hex::decode(&entry.name.raw_hex).unwrap() == b"caf\xe9.parquet"
+                            && matches!(&entry.recognition, BrowserRecognition::Candidates { candidates }
+                                if candidates.len() == 1 && candidates[0].format_id == "parquet")
                     })
                     .map(|entry| entry.display_id.clone())
             },
@@ -504,6 +507,9 @@ mod tests {
                 root.root_id.clone(),
                 &permit,
                 storage,
+                Some(RemoteRecognition::new(std::collections::BTreeMap::from([
+                    ("parquet".into(), [".parquet".into(), ".pq".into()].into()),
+                ]))),
             )
             .await
             .unwrap();

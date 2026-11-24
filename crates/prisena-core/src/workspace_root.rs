@@ -1,3 +1,5 @@
+#[cfg(feature = "sftp")]
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -116,6 +118,60 @@ pub trait WorkspaceFormatRecognizer: Send + Sync {
         &self,
         root: &Path,
     ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String>;
+}
+
+/// Extension-only recognition of an observed remote file. The Host supplies
+/// the extension rules of admitted Opens for that source mode.
+#[cfg(feature = "sftp")]
+#[derive(Clone)]
+pub struct RemoteRecognition {
+    extensions: Arc<BTreeMap<String, BTreeSet<String>>>,
+    rule_version: [u8; 32],
+}
+
+#[cfg(feature = "sftp")]
+impl RemoteRecognition {
+    pub fn new(extensions: BTreeMap<String, BTreeSet<String>>) -> Self {
+        use sha2::{Digest, Sha256};
+
+        let mut hash = Sha256::new();
+        for (format, suffixes) in &extensions {
+            hash.update((format.len() as u64).to_le_bytes());
+            hash.update(format);
+            for suffix in suffixes {
+                hash.update((suffix.len() as u64).to_le_bytes());
+                hash.update(suffix);
+            }
+            hash.update([0]);
+        }
+        Self {
+            extensions: Arc::new(extensions),
+            rule_version: hash.finalize().into(),
+        }
+    }
+
+    pub(crate) fn rule_version(&self) -> [u8; 32] {
+        self.rule_version
+    }
+
+    pub(crate) fn recognize_file(&self, name: &[u8]) -> WorkspaceFormatRecognition {
+        let mut formats = self.extensions.iter().filter(|(_, suffixes)| {
+            suffixes.iter().any(|suffix| {
+                name.len() >= suffix.len()
+                    && name[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+            })
+        });
+        match (formats.next(), formats.next()) {
+            (Some((format_id, _)), None) => WorkspaceFormatRecognition::Candidate {
+                format_id: format_id.clone(),
+            },
+            (Some(_), Some(_)) => WorkspaceFormatRecognition::Unavailable {
+                code: "ambiguousFormatRecognition".into(),
+                retryable: false,
+            },
+            (None, _) => WorkspaceFormatRecognition::NotTarget,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]

@@ -1742,6 +1742,8 @@ async fn observe_browser<R: Runtime>(
                 let source_document = document.clone();
                 #[cfg(prisena_remote_sources)]
                 let process = Arc::clone(&state.inner.process);
+                #[cfg(prisena_remote_sources)]
+                let app = window.app_handle().clone();
                 let prepare = tauri::async_runtime::spawn(async move {
                     #[cfg(prisena_remote_sources)]
                     if workbench
@@ -1769,8 +1771,18 @@ async fn observe_browser<R: Runtime>(
                         let storage = process
                             .storage_access()
                             .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
+                        let recognition = app
+                            .try_state::<format_plugin_runtime::FormatPluginRuntime>()
+                            .and_then(|plugins| plugins.captured_copy_recognition());
                         return source_browser
-                            .prepare_sftp_source(workbench, source_document, root, &permit, storage)
+                            .prepare_sftp_source(
+                                workbench,
+                                source_document,
+                                root,
+                                &permit,
+                                storage,
+                                recognition,
+                            )
                             .await;
                     }
                     #[cfg(prisena_remote_sources)]

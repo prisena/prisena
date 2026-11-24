@@ -28,7 +28,7 @@ impl ApplicationBrowser {
         self.state
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .recognizer = Some(recognizer);
+            .recognizer = Some(super::recognition::Recognizer::Local(recognizer));
         if workbench
             .workspace()
             .current()
