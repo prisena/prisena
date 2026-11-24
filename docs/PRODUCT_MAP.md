@@ -341,7 +341,10 @@ The following are not current product capabilities or accepted guarantees:
   only passive, zero-request layout hints on S3, SFTP and FTPS listings, with
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
-  future Catalog needs its own record satisfying C1–C6.
+  future Catalog needs its own record satisfying C1–C6. A
+  [design proposal](research/remote-table-formats-design-20261125.md) for
+  table Open on HDFS and S3 awaits the owner's decisions
+  ([#1097](https://github.com/prisena/prisena/issues/1097)).
 - The remote development selection uses Kerberos Storage Sessions for Check,
   browsing and protected range reads, with keytabs in the native Vault.
   HDFS tries explicitly ordered NameNodes within the operation envelope.
