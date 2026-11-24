@@ -11,6 +11,8 @@ import { HdfsRootCheckResult } from "./HdfsRootCheckResult";
 import { S3ConnectionForm, S3MountedRootForm } from "./S3ConnectionForm";
 import { SftpConnectionForm, SftpMountedRootForm } from "./SftpConnectionForm";
 import { SftpConnectionCheckControl, SftpPathCheckControl, SftpTrustPanel } from "./SftpTrustPanel";
+import { FtpsConnectionForm, FtpsMountedRootForm } from "./FtpsConnectionForm";
+import { FtpsConnectionCheckControl, FtpsPathCheckControl, FtpsTrustPanel } from "./FtpsTrustPanel";
 import type { ConnectionsRoute } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
 import { useCredentialVault } from "./useCredentialVault";
@@ -82,9 +84,11 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
         content = <>
           <RouteHeader title={t(connection.access.protocol === "s3" ? "connections.editS3"
             : connection.access.protocol === "sftp" ? "connections.sftp.configuration"
+            : connection.access.protocol === "ftps" ? "connections.ftp.configuration"
             : connection.availability === "updateRequired" ? "connections.hdfsUpgrade" : "connections.editHdfs")} back={backToConnection} busy={busy} />
           {connection.access.protocol === "s3" ? <S3ConnectionForm key={routeKey} connection={connection} {...form} />
             : connection.access.protocol === "sftp" ? <SftpConnectionForm key={routeKey} connection={connection} {...form} />
+            : connection.access.protocol === "ftps" ? <FtpsConnectionForm key={routeKey} connection={connection} {...form} />
             : <HdfsConnectionForm key={routeKey} connection={connection} {...form} />}
         </>;
         break;
@@ -93,6 +97,7 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
           <RouteHeader title={t(mount ? "connections.editMount" : "connections.addMount")} back={backToConnection} busy={busy} />
           {connection.access.protocol === "s3" ? <S3MountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />
             : connection.access.protocol === "sftp" ? <SftpMountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />
+            : connection.access.protocol === "ftps" ? <FtpsMountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />
             : <HdfsMountedRootForm key={routeKey} connectionId={connection.connectionId} mount={mount} {...form} />}
         </>;
         break;
@@ -143,17 +148,24 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
 
 function NewConnectionForm(props: ComponentProps<typeof HdfsConnectionForm>) {
   const { t } = useI18n();
-  const [protocol, setProtocol] = useState<BrowseProtocol>("hdfs");
+  const [protocol, setProtocol] = useState<BrowseProtocol | "ftps">("hdfs");
   return <>
     <div className="connections-sidebar__route connections-sidebar__form">
       <label>{t("connections.protocol")}<select value={protocol} disabled={props.disabled}
-        onChange={(event) => setProtocol(event.target.value === "s3" ? "s3" : event.target.value === "sftp" ? "sftp" : "hdfs")}>
+        onChange={(event) => {
+          const next = event.target.value;
+          setProtocol(next === "s3" || next === "sftp" || next === "ftps" ? next : "hdfs");
+        }}>
         <option value="hdfs">{t("connections.protocolHdfs")}</option>
         <option value="s3">{t("connections.protocolS3")}</option>
         {BUILD_REMOTE_SOURCES && <option value="sftp">{t("connections.protocolSftp")}</option>}
+        {BUILD_REMOTE_SOURCES && <option value="ftps">{t(PROTOCOL_LABELS.ftps)}</option>}
       </select></label>
     </div>
-    {protocol === "s3" ? <S3ConnectionForm {...props} /> : protocol === "sftp" ? <SftpConnectionForm {...props} /> : <HdfsConnectionForm {...props} />}
+    {protocol === "s3" ? <S3ConnectionForm {...props} />
+      : protocol === "sftp" ? <SftpConnectionForm {...props} />
+      : protocol === "ftps" ? <FtpsConnectionForm {...props} />
+      : <HdfsConnectionForm {...props} />}
   </>;
 }
 
@@ -277,6 +289,7 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
   const config = access.protocol === "hdfs" ? access.config : undefined;
   const s3 = access.protocol === "s3" ? access.config : undefined;
   const sftp = access.protocol === "sftp" ? access.config : undefined;
+  const ftps = access.protocol === "ftps" ? access.config : undefined;
   const nodes = config ? ("nameNodes" in config ? config.nameNodes : [config.nameNode]) : [];
   const user = config && "authentication" in config && config.authentication.kind === "simple" ? config.authentication.userName : undefined;
   const client = config && "authentication" in config && config.authentication.kind === "kerberos"
@@ -306,6 +319,14 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
           <div><dt>{t("connections.sftp.authentication")}</dt><dd>{t(sftp.authentication === "password"
             ? "connections.sftp.methodPassword" : "connections.sftp.methodPrivateKey")}</dd></div>
         </>}
+        {ftps && <>
+          <div><dt>{t("connections.endpoint")}</dt><dd className="connections-sidebar__long-value">
+            {ftps.host.includes(":") ? `[${ftps.host}]:${ftps.port}` : `${ftps.host}:${ftps.port}`}
+          </dd></div>
+          <div><dt>{t("connections.ftp.mode")}</dt><dd>{t(ftps.mode === "explicit"
+            ? "connections.ftp.modeExplicit" : "connections.ftp.modeImplicit")}</dd></div>
+          <div><dt>{t("connections.ftp.username")}</dt><dd className="connections-sidebar__long-value">{ftps.username}</dd></div>
+        </>}
         {user && <div><dt>{t("connections.hdfsUserName")}</dt><dd className="connections-sidebar__long-value">{user}</dd></div>}
         {client && <div><dt>{t("connections.hdfsClientPrincipal")}</dt><dd className="connections-sidebar__long-value">{client}</dd></div>}
         {nodes.map(({ endpoint, servicePrincipal }, index) => <Fragment key={`${endpoint.host}:${endpoint.port}`}>
@@ -324,14 +345,20 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
           onClick={() => void checks.run({ kind: "connection", connectionId, connectionRevision })}>{t("connections.check")}</button>}
         {(supported || upgrade || client) && <button type="button" className={upgrade ? "is-primary" : undefined} disabled={busy}
           onClick={() => go({ kind: "access", connectionId })}>{t(s3 ? "connections.editS3"
-            : sftp ? "connections.sftp.configuration" : upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
-        {(!sftp || supported) && <button type="button" disabled={busy} onClick={() => go({ kind: "delete", connectionId })}>{t("connections.delete")}</button>}
+            : sftp ? "connections.sftp.configuration" : ftps ? "connections.ftp.configuration"
+            : upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
+        {((!sftp && !ftps) || supported) && <button type="button" disabled={busy} onClick={() => go({ kind: "delete", connectionId })}>{t("connections.delete")}</button>}
       </div>
       {sftp && supported && openMount && <SftpConnectionCheckControl
         key={`check/${connectionId}/${connectionRevision}/${documentRevision}`}
         connectionId={connectionId} connectionRevision={connectionRevision} revision={documentRevision} disabled={busy} />}
       {sftp && supported && openMount && <SftpTrustPanel key={`${connectionId}/${connectionRevision}/${documentRevision}`}
         connectionId={connectionId} host={sftp.host} port={sftp.port} revision={documentRevision} disabled={busy} />}
+      {ftps && supported && openMount && <FtpsConnectionCheckControl
+        key={`check/${connectionId}/${connectionRevision}/${documentRevision}`}
+        connectionId={connectionId} connectionRevision={connectionRevision} revision={documentRevision} disabled={busy} />}
+      {ftps && supported && openMount && <FtpsTrustPanel key={`${connectionId}/${connectionRevision}/${documentRevision}`}
+        connectionId={connectionId} host={ftps.host} port={ftps.port} mode={ftps.mode} revision={documentRevision} disabled={busy} />}
       {pending?.kind === "connection" ? <CheckProgress checks={checks} /> : supported && checked && <HdfsCheckResult response={checked} />}
       {checks.failed?.connectionId === connectionId && checks.failed.connectionRevision === connectionRevision
         && (checks.failed.kind === "connection" || checks.failed.expectedDocumentRevision === latestDocumentRevision)
@@ -368,10 +395,13 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
               onClick={() => void openMount?.(mount.mountId, "sftp")}>{t("connections.openHere")}</button>}
             {supported && <button type="button" disabled={busy} aria-label={t("connections.editMountNamed", { name: mount.displayName })}
               onClick={() => go({ kind: "mount", connectionId, mountId: mount.mountId })}>{t("connections.edit")}</button>}
-            {(mount.root.protocol !== "sftp" || supported) && <button type="button" disabled={busy} aria-label={t("connections.forgetMountNamed", { name: mount.displayName })}
+            {((mount.root.protocol !== "sftp" && mount.root.protocol !== "ftps") || supported) && <button type="button" disabled={busy} aria-label={t("connections.forgetMountNamed", { name: mount.displayName })}
               onClick={() => go({ kind: "forget", connectionId, mountId: mount.mountId })}>{t("connections.forget")}</button>}
           </div>
           {supported && openMount && mount.root.protocol === "sftp" && <SftpPathCheckControl
+            key={`${connectionRevision}/${documentRevision}/${mount.mountId}`} mountId={mount.mountId}
+            path={path} connectionRevision={connectionRevision} revision={documentRevision} disabled={busy} />}
+          {supported && openMount && mount.root.protocol === "ftps" && <FtpsPathCheckControl
             key={`${connectionRevision}/${documentRevision}/${mount.mountId}`} mountId={mount.mountId}
             path={path} connectionRevision={connectionRevision} revision={documentRevision} disabled={busy} />}
           {pending?.kind === "root" && pending.mountId === mount.mountId ? <CheckProgress checks={checks} />

@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FtpsPathCheckListing": {
+      "additionalProperties": false,
+      "properties": {
+        "observedEntries": {
+          "format": "uint32",
+          "maximum": 500,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omittedEntries": {
+          "format": "uint32",
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reportedTruncation": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "observedEntries",
+        "omittedEntries",
+        "reportedTruncation"
+      ],
+      "type": "object"
+    },
+    "FtpsPathCheckStatus": {
+      "enum": [
+        "directory",
+        "knownTruncated",
+        "firstBatchOnly",
+        "file",
+        "symlink",
+        "notDirectory",
+        "indeterminate",
+        "interrupted",
+        "machineListingUnavailable",
+        "tlsRefused",
+        "dataProtectionRefused",
+        "dataCertificateMismatch",
+        "certificateKeyNotProven",
+        "certificateUnusable",
+        "certificateAwaitingReview",
+        "certificateObservationCapacity",
+        "trustChanged",
+        "credentialUnavailable",
+        "vaultLocked",
+        "unlockCanceled",
+        "permissionDenied",
+        "unauthorized",
+        "deadline",
+        "endpointUnavailable",
+        "throttled",
+        "protocolLimit",
+        "connectionChanged",
+        "unavailable"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "connectionRevision": {
+      "type": "string"
+    },
+    "listing": {
+      "$ref": "#/definitions/FtpsPathCheckListing"
+    },
+    "mountId": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/definitions/FtpsPathCheckStatus"
+    },
+    "trustEpoch": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "connectionRevision",
+    "mountId",
+    "path",
+    "status",
+    "trustEpoch"
+  ],
+  "title": "FtpsPathCheck",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

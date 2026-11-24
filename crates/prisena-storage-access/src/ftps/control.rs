@@ -184,25 +184,7 @@ impl ControlSession {
             io,
         )
         .await?;
-        if reply.code != 250 {
-            return Err(path_failure(reply.code));
-        }
-        let facts_line = mlst_fact_line(&reply.text).ok_or(StorageFailure::Protocol)?;
-        let mut line = Vec::with_capacity(facts_line.len() + 8);
-        line.extend_from_slice(facts_line);
-        line.extend_from_slice(b" entry\r\n");
-        let mut counters = ParseCounters::default();
-        let (kind, attributes) = match mlsd::parse_line(&line, &self.limits, &mut counters) {
-            Parsed::Entry(entry) => (entry_kind(entry.kind), Some(attributes(&entry))),
-            Parsed::CdirPdir => (EntryKind::Directory, None),
-            Parsed::Skipped => return Err(StorageFailure::Protocol),
-        };
-        Ok(EntryStat {
-            kind,
-            witness: None,
-            hdfs: None,
-            attributes,
-        })
+        decode_mlst(&reply, &self.limits)
     }
 
     pub(super) async fn list(
@@ -630,6 +612,32 @@ fn interrupted_listing(error: StorageFailure) -> StorageFailure {
     }
 }
 
+fn decode_mlst(reply: &Reply, limits: &Limits) -> Result<EntryStat, StorageFailure> {
+    if reply.code != 250 {
+        return Err(match reply.code {
+            501 => StorageFailure::Ftps(FtpsFailure::MachineListingUnavailable),
+            code => path_failure(code),
+        });
+    }
+    let unusable = StorageFailure::Ftps(FtpsFailure::MachineListingUnavailable);
+    let facts_line = mlst_fact_line(&reply.text).ok_or_else(|| unusable.clone())?;
+    let mut line = Vec::with_capacity(facts_line.len() + 8);
+    line.extend_from_slice(facts_line);
+    line.extend_from_slice(b" entry\r\n");
+    let mut counters = ParseCounters::default();
+    let (kind, attributes) = match mlsd::parse_line(&line, limits, &mut counters) {
+        Parsed::Entry(entry) => (entry_kind(entry.kind), Some(attributes(&entry))),
+        Parsed::CdirPdir => (EntryKind::Directory, None),
+        Parsed::Skipped => return Err(unusable),
+    };
+    Ok(EntryStat {
+        kind,
+        witness: None,
+        hdfs: None,
+        attributes,
+    })
+}
+
 fn mlst_fact_line(reply: &[u8]) -> Option<&[u8]> {
     let mut records = reply
         .split(|byte| *byte == b'\n')
@@ -706,6 +714,33 @@ mod tests {
             mlst_fact_line(b"250-Listing\n type=dir; /name with spaces\n250 End"),
             Some(b"type=dir;".as_slice())
         );
+    }
+
+    #[test]
+    fn unusable_mlst_can_fall_back_while_path_refusals_stay_indeterminate() {
+        let limits = Limits::default();
+        for code in [500, 501, 502, 504, 250] {
+            let reply = Reply {
+                code,
+                text: b"250-Listing\n type=dir; \n250 End".to_vec(),
+                lines: 3,
+            };
+            assert_eq!(
+                decode_mlst(&reply, &limits).unwrap_err(),
+                StorageFailure::Ftps(FtpsFailure::MachineListingUnavailable)
+            );
+        }
+        for code in [530, 550] {
+            let reply = Reply {
+                code,
+                text: Vec::new(),
+                lines: 1,
+            };
+            assert_eq!(
+                decode_mlst(&reply, &limits).unwrap_err(),
+                StorageFailure::PathIndeterminate
+            );
+        }
     }
 
     #[tokio::test]

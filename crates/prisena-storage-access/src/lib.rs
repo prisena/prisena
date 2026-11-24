@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use tokio::runtime::{Builder, Handle, Runtime};
 
 use budget::{RangeScheduler, SignInLimiter};
-use session::{Operation, Sessions};
+use session::{Operation, Sessions, VaultAdmission};
 
 pub use admission::CallAdmission;
 pub use budget::{
@@ -95,9 +95,13 @@ impl StorageAccess {
         key: StorageSessionKey,
         make_backend: impl FnOnce() -> B,
     ) -> Result<StorageSessionHandle, StorageError> {
-        Ok(self
-            .sessions
-            .get_or_create(&self.handle, key, make_backend, self.idle_timeout, true)?)
+        Ok(self.sessions.get_or_create(
+            &self.handle,
+            key,
+            make_backend,
+            self.idle_timeout,
+            VaultAdmission::Required,
+        )?)
     }
 
     pub fn session_key(

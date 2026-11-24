@@ -492,13 +492,26 @@ def storage_access_matrix():
                  "--", "--ignored", "--exact", "--nocapture"],
                 cwd=REPOSITORY, env=env, capture=True, check=False, timeout=600,
             )
-            passed = result.returncode == 0 and "test result: ok. 1 passed;" in result.stdout
-            cases.append({"server": server["name"], "mode": mode, "port": server[mode], "passed": passed})
+            check = run(
+                ["cargo", "test", "-p", "prisena-core", "--locked", "--features", "ftps",
+                 "workspace_root::ftps::tests::saved_ftps_path_checks_the_original_binding_and_confirmed_certificate",
+                 "--", "--ignored", "--exact", "--nocapture"],
+                cwd=REPOSITORY, env=env, capture=True, check=False, timeout=600,
+            )
+            storage_ok = result.returncode == 0 and "test result: ok. 1 passed;" in result.stdout
+            core_ok = check.returncode == 0 and "test result: ok. 1 passed;" in check.stdout
+            passed = storage_ok and core_ok
+            cases.append({"server": server["name"], "mode": mode, "port": server[mode],
+                          "storage_passed": storage_ok, "path_check_passed": core_ok, "passed": passed})
             log(f"  {server['name']} {mode}: {'passed' if passed else 'failed'}")
-            if not passed:
+            if not storage_ok:
                 print(result.stdout[-2000:], result.stderr[-2000:], file=sys.stderr)
+            if not core_ok:
+                print(check.stdout[-2000:], check.stderr[-2000:], file=sys.stderr)
     source = REPOSITORY / "crates" / "prisena-storage-access"
-    paths = sorted((source / "src").rglob("*.rs")) + [source / "Cargo.toml", REPOSITORY / "Cargo.lock"]
+    core = REPOSITORY / "crates" / "prisena-core"
+    paths = sorted((source / "src").rglob("*.rs")) + sorted((core / "src").rglob("*.rs"))
+    paths += [source / "Cargo.toml", core / "Cargo.toml", REPOSITORY / "Cargo.lock"]
     return {
         "cases": cases,
         "commit": run(["git", "rev-parse", "HEAD"], cwd=REPOSITORY, capture=True).stdout.strip(),

@@ -1,7 +1,7 @@
 # Security Policy
 
 > The default product admits native filesystem sources. The remote
-> development selection keeps HDFS, S3 and SFTP network authority and the
+> development selection keeps HDFS, S3, SFTP and FTPS network authority and the
 > Credential Vault in the Host. Format Workers use the local confinement
 > profile. The earlier protocol records below document the paused branch.
 
@@ -659,6 +659,26 @@ The compatibility claim is limited to operations Prisena uses and tests; it is
 not complete S3 support. Deterministic HTTP adversaries remain authoritative.
 Final artifacts must pass a clean-job exclusion audit before any release claim.
 Browser Mock evidence never proves this trust boundary.
+
+## FTPS on the remote development selection
+
+A native sheet collects the FTPS password under its owning Window and
+stores the admitted PFTP envelope. The WebView can present settings and
+request a local credential Check or a mounted Path Check. First contact
+observes an end-entity certificate after the control handshake signature is
+verified. A native sheet confirms the specific observation and the current
+endpoint, Binding, Revision and trust epoch. The configured leaf's
+fingerprint is checked on each pinned control connection before
+authentication. Credentials travel over the verified control connection
+after data protection is accepted.
+
+A pinned operation needs the original Vault Binding. Vault Lock refuses
+new borrows, and replacing credentials or trust fences old sessions. For
+first contact, native Settings supply the endpoint and an unpinned
+certificate observation can proceed while the Vault is locked. TLS data
+connections use the control peer and the same leaf policy. This scope
+admits mounted path metadata and a bounded directory view.
+[FTPS Connections and Path Checks](docs/STORAGE_BROWSER.md#ftps-connections-and-path-checks)
 
 ## FTPS browsing boundary (ADR-0236)
 

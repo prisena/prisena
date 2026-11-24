@@ -11,9 +11,11 @@
 use prisena_core::application_preferences::ApplicationSettingsView;
 use prisena_core::connection_registry::{
     ConnectionMutationRequest, ConnectionMutationResponse, ConnectionRegistryChanged,
-    ConnectionRegistryRuntime, HdfsKeytabSaveResponse, PortableSettingsTransferResponse,
-    S3CredentialSaveResponse, SftpConnectionCheck, SftpCredentialSaveResponse,
-    SftpHostKeyActionResponse, SftpHostKeyRequest, SftpTrustChanged, SftpTrustView,
+    ConnectionRegistryRuntime, FtpsCertificateActionResponse, FtpsCertificateRequest,
+    FtpsConnectionCheck, FtpsCredentialSaveResponse, FtpsTrustChanged, FtpsTrustView,
+    HdfsKeytabSaveResponse, PortableSettingsTransferResponse, S3CredentialSaveResponse,
+    SftpConnectionCheck, SftpCredentialSaveResponse, SftpHostKeyActionResponse, SftpHostKeyRequest,
+    SftpTrustChanged, SftpTrustView,
 };
 use prisena_core::hdfs_checks::{
     HdfsCheckCancelRequest, HdfsCheckCancelResponse, HdfsConnectionCheckRequest,
@@ -47,7 +49,8 @@ use prisena_core::workspace_browser::wire::{
 };
 use prisena_core::workspace_root::WorkspaceRootSummary;
 use prisena_core::workspace_root::{
-    OpenS3MountedRootRequest, SftpMountedRootRequest, SftpPathCheck,
+    FtpsMountedRootRequest, FtpsPathCheck, OpenS3MountedRootRequest, SftpMountedRootRequest,
+    SftpPathCheck,
 };
 use prisena_format_plugin_contract::{
     CapabilityDirectoryInvalidationV1, FormatCapabilityDirectoryV1,
@@ -162,6 +165,12 @@ pub fn roots() -> Vec<Root> {
         Root::output::<SftpTrustView>(),
         Root::output::<SftpConnectionCheck>(),
         Root::output::<SftpTrustChanged>(),
+        Root::output::<FtpsCredentialSaveResponse>(),
+        Root::input::<FtpsCertificateRequest>(),
+        Root::output::<FtpsCertificateActionResponse>(),
+        Root::output::<FtpsTrustChanged>(),
+        Root::output::<FtpsTrustView>(),
+        Root::output::<FtpsConnectionCheck>(),
         Root::output::<HdfsConfigurationImport>(),
         Root::output::<ConnectionRegistryChanged>(),
         Root::input::<CredentialVaultAction>(),
@@ -177,6 +186,8 @@ pub fn roots() -> Vec<Root> {
         Root::input::<OpenS3MountedRootRequest>(),
         Root::input::<SftpMountedRootRequest>(),
         Root::output::<SftpPathCheck>(),
+        Root::input::<FtpsMountedRootRequest>(),
+        Root::output::<FtpsPathCheck>(),
         Root::output::<PortableSettingsTransferResponse>(),
         // The Workbench State Document: the remembered layout and presentation choices.
         Root::output::<WorkbenchStateView>(),

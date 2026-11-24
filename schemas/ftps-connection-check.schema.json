@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FtpsConnectionCheckScope": {
+      "enum": [
+        "localConstructionOnly"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "connectionId": {
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "type": "string"
+    },
+    "connectionRevision": {
+      "type": "string"
+    },
+    "credentialReadable": {
+      "type": "boolean"
+    },
+    "scope": {
+      "$ref": "#/definitions/FtpsConnectionCheckScope"
+    }
+  },
+  "required": [
+    "connectionId",
+    "connectionRevision",
+    "credentialReadable",
+    "scope"
+  ],
+  "title": "FtpsConnectionCheck",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

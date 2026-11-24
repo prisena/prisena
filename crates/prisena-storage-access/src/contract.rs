@@ -19,7 +19,10 @@ pub struct StorageSessionKey {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct StorageSessionHandle(pub(crate) u64);
+pub struct StorageSessionHandle {
+    pub(crate) serial: u64,
+    pub(crate) vault_admission: crate::session::VaultAdmission,
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct OperationId {
@@ -379,6 +382,9 @@ pub enum FtpsFailure {
     DataProtectionRefused,
     CertificateKeyNotProven,
     CertificateUnusable,
+    CertificateAwaitingReview,
+    CertificateObservationCapacity,
+    VaultLocked,
     DataCertificateMismatch,
     MachineListingUnavailable,
     ListingInterrupted,
@@ -467,6 +473,15 @@ pub trait Backend: Send + Sync + 'static {
 
     #[cfg(feature = "ftps")]
     fn prepare_ftps_credentials(&self, _io: IoContext) -> BackendFuture<'_, ()> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
+    #[cfg(feature = "ftps")]
+    fn check_ftps_path(
+        &self,
+        _path: RemoteLocator,
+        _io: IoContext,
+    ) -> BackendFuture<'_, crate::ftps::CheckedPath> {
         Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
     }
 

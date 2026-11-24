@@ -22,10 +22,13 @@ use rustls::pki_types::ServerName;
 use zeroize::Zeroizing;
 
 use crate::{
-    Backend, BackendFuture, DirectoryBatch, EntryStat, IoContext, LimitAxis, ListRequest,
-    ReadRangeRequest, RemoteLocator, RequestScope, StatKind, StatRequest, StorageAccess,
-    StorageError, StorageFailure, StorageSessionHandle, StorageSessionKey,
+    Backend, BackendFuture, DirectoryBatch, EntryKind, EntryStat, FtpsFailure, IoContext,
+    LimitAxis, ListRequest, ReadRangeRequest, RemoteLocator, Reply, RequestScope, StatKind,
+    StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
+    StorageSessionKey,
 };
+
+use crate::session::VaultAdmission;
 
 pub use certificate::{CertificateFacts, ObservedCertificate, is_safe_certificate_text};
 pub use tls::CertificateDecision;
@@ -36,6 +39,13 @@ pub struct DirectoryFacts {
     pub reported_truncation: bool,
     /// The PASV reply's endpoint. The client dials the control peer's address.
     pub advertised_pasv_endpoint: Option<SocketAddrV4>,
+}
+
+pub const PATH_CHECK_VISIBLE_ENTRIES: u32 = 500;
+
+pub enum CheckedPath {
+    Directory(DirectoryBatch),
+    Other(EntryKind),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,7 +154,11 @@ impl StorageAccess {
                 source,
             },
             self.idle_timeout,
-            pin.is_some(),
+            if pin.is_some() {
+                VaultAdmission::FtpsPassword
+            } else {
+                VaultAdmission::FtpsFirstContact
+            },
         )?)
     }
 
@@ -162,6 +176,22 @@ impl StorageAccess {
         })
         .await
         .map(|_| ())
+    }
+
+    pub async fn check_ftps_path(
+        &self,
+        scope: RequestScope,
+        path: RemoteLocator,
+    ) -> Result<Reply<CheckedPath>, StorageError> {
+        let operation = self.sessions.operation(scope)?;
+        self.dispatch(operation, None, move |operation, io| async move {
+            crate::execute_call(
+                &io,
+                operation.session.backend.check_ftps_path(path, io.clone()),
+            )
+            .await
+        })
+        .await
     }
 }
 
@@ -225,6 +255,32 @@ impl Backend for FtpsBackend {
                 OperationCredentials::Prepared(_) => Ok(()),
                 OperationCredentials::Consumed => Err(StorageFailure::PermissionDenied),
             }
+        })
+    }
+
+    fn check_ftps_path(
+        &self,
+        path: RemoteLocator,
+        io: IoContext,
+    ) -> BackendFuture<'_, CheckedPath> {
+        Box::pin(async move {
+            let path = absolute(&path)?;
+            let mut connection = self.open(&io).await?;
+            match connection.stat(&path, &io).await {
+                Ok(entry) if entry.kind == EntryKind::Directory => {}
+                Ok(entry) => {
+                    connection.finish(&io).await?;
+                    return Ok(CheckedPath::Other(entry.kind));
+                }
+                // A server can advertise MLST but implement MLSD alone.
+                Err(StorageFailure::Ftps(FtpsFailure::MachineListingUnavailable)) => {}
+                Err(error) => return Err(error),
+            }
+            let listing = connection
+                .list(&path, PATH_CHECK_VISIBLE_ENTRIES + 1, &io)
+                .await?;
+            connection.finish(&io).await?;
+            Ok(CheckedPath::Directory(listing))
         })
     }
 

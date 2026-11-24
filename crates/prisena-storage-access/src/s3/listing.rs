@@ -345,7 +345,10 @@ mod tests {
     fn request() -> ListRequest {
         ListRequest {
             scope: RequestScope {
-                session: StorageSessionHandle(1),
+                session: StorageSessionHandle {
+                    serial: 1,
+                    vault_admission: crate::session::VaultAdmission::Required,
+                },
                 operation: OperationId {
                     serial: 2,
                     deadline: Instant::now(),

@@ -141,6 +141,59 @@ async fn explicit_tls_refusal_never_sends_an_unprotected_sign_in() {
 }
 
 #[tokio::test]
+async fn a_retired_idle_ftps_handle_keeps_its_admission_policy() {
+    let access = StorageAccess::new().unwrap();
+    let endpoint =
+        FtpsEndpoint::new("127.0.0.1".into(), 21, "fixture".into(), FtpsMode::Explicit).unwrap();
+    let pinned = source("ftps-idle-lock", 1, Some([1; 32]), "fixture-only");
+    let session = access
+        .ftps_session(pinned.key.clone(), endpoint, pinned.pin, pinned)
+        .unwrap();
+    access.set_vault_locked(true);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while access.session_key(session).is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let locked = access
+        .begin_operation(session, LIST_DIRECTORY_ENVELOPE, None)
+        .unwrap_err();
+    assert_eq!(
+        locked.reason,
+        StorageFailure::Ftps(FtpsFailure::VaultLocked)
+    );
+    access.set_vault_locked(false);
+    let stale = access
+        .begin_operation(session, LIST_DIRECTORY_ENVELOPE, None)
+        .unwrap_err();
+    assert_eq!(stale.reason, StorageFailure::Revoked);
+}
+
+#[tokio::test]
+async fn a_pinned_operation_keeps_its_actual_vault_lock_drain_cause() {
+    let access = StorageAccess::new().unwrap();
+    let endpoint =
+        FtpsEndpoint::new("127.0.0.1".into(), 21, "fixture".into(), FtpsMode::Explicit).unwrap();
+    let pinned = source("ftps-actual-lock", 1, Some([1; 32]), "fixture-only");
+    let operation = scope(&access, &endpoint, Arc::clone(&pinned));
+    access.set_vault_locked(true);
+    access.set_vault_locked(false);
+    let error = access.prepare_ftps_operation(operation).await.unwrap_err();
+    assert_eq!(error.reason, StorageFailure::Ftps(FtpsFailure::VaultLocked));
+    assert_eq!(pinned.borrowed.load(Ordering::Acquire), 0);
+    access.finish_operation(operation.operation);
+
+    let operation = scope(&access, &endpoint, Arc::clone(&pinned));
+    access.drain_session(operation.session);
+    let error = access.prepare_ftps_operation(operation).await.unwrap_err();
+    assert_eq!(error.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(pinned.borrowed.load(Ordering::Acquire), 0);
+    access.finish_operation(operation.operation);
+}
+
+#[tokio::test]
 async fn stopping_a_held_tls_handshake_closes_the_original_connection() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let endpoint = FtpsEndpoint::new(
@@ -234,7 +287,10 @@ async fn stock_ftps_checks_its_certificate_before_borrowing_and_lists_only_mlsd(
             pinned.clone(),
         )
         .unwrap_err();
-    assert_eq!(locked.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(
+        locked.reason,
+        StorageFailure::Ftps(FtpsFailure::VaultLocked)
+    );
     access.set_vault_locked(false);
     let operation = scope(&access, &endpoint, Arc::clone(&pinned));
     access.prepare_ftps_operation(operation).await.unwrap();

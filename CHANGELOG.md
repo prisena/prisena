@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore native FTPS Connections, password entry, certificate confirmation,
+  and literal mounted path checks in the remote development build.
+
 - Restore the FTPS Storage Access backend for explicit and implicit TLS,
   certificate observation, MLST and bounded MLSD. The native FTPS Connection
   and Explorer integration is tracked in [#1245](https://github.com/prisena/prisena/issues/1245).

@@ -18,6 +18,7 @@ remote-sources = [
     "prisena-core/hdfs-kerberos",
     "prisena-core/s3",
     "prisena-core/sftp",
+    "prisena-core/ftps",
     "dep:prisena-credential-vault",
     "dep:prisena-hdfs-auth",
     "objc2-foundation/NSArray",

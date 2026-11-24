@@ -439,9 +439,9 @@ impl IoContext {
         let permit = tokio::select! {
             biased;
             reason = self.stopped() => return Err(reason),
-            _ = session.wait_until_draining() => {
+            reason = session.wait_until_draining() => {
                 self.checkpoint()?;
-                return Err(StorageFailure::CredentialUnavailable);
+                return Err(reason);
             }
             permit = session.sign_in.clone().acquire_owned() => {
                 permit.map_err(|_| StorageFailure::Internal)?
