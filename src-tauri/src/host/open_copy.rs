@@ -146,6 +146,7 @@ async fn run<R: Runtime>(work: Dispatch<R>) {
             let cancel = Arc::clone(&workbench);
             let id = response.job_id.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || cancel.cancel_job(&id)).await;
+            return Err(copy_error("canceled"));
         }
         Ok(response)
     }
@@ -207,15 +208,19 @@ fn terminal_failure(job: &OpenCopyJob, error: &SelectedHostError) -> FormatJobEv
 pub(super) fn binding_check<R: Runtime>(window: &WebviewWindow<R>) -> CopyBindingCheck {
     let settings = window.state::<application_settings_runtime::ApplicationSettingsState>();
     let authority = window.state::<crate::credential_vault::sftp::SftpAuthority>();
+    let host = window.state::<SelectedHostState>();
     let startup = Arc::downgrade(&settings.startup);
     let observations = Arc::downgrade(&authority.observations);
+    let process = Arc::downgrade(&host.inner.process);
     Arc::new(move |retained: &SftpWorkspaceMount| {
         let startup = startup.upgrade().ok_or(CopyBindingStatus::Revoked)?;
         let observations = observations.upgrade().ok_or(CopyBindingStatus::Revoked)?;
+        let process = process.upgrade().ok_or(CopyBindingStatus::Revoked)?;
         let mut startup = startup.blocking_lock_owned();
         let settings = application_settings_runtime::ready_settings(&mut startup)
             .map_err(|_| CopyBindingStatus::Changed)?;
         if settings.is_commit_indeterminate()
+            || process.remote_settings_authority_revoked()
             || !settings
                 .snapshot()
                 .connections()

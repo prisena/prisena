@@ -35,6 +35,9 @@ pub trait CopyWriter: Send + 'static {
 
 pub struct CapturedFile {
     pub descriptor: File,
+    /// A separately opened descriptor for confirming that the delivered
+    /// open-file description and every alias have closed.
+    pub release_witness: File,
     pub size: u64,
     pub sha256: [u8; 32],
     pub quota: Arc<dyn Send + Sync>,

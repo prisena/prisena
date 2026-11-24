@@ -43,9 +43,26 @@ pub(crate) struct DelegatedSource {
 pub(crate) struct CopyAuthority {
     pub intent: Arc<CopyIntent>,
     pub provenance: prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance,
-    pub(crate) delivery: std::sync::Mutex<()>,
-    quota: std::sync::Mutex<Option<Arc<dyn Send + Sync>>>,
+    pub(crate) delivery: std::sync::Mutex<CopyWorkerOwner>,
+    quota: std::sync::Mutex<Option<CopyLease>>,
     descriptor: std::sync::Mutex<Option<File>>,
+}
+
+#[cfg(feature = "sftp")]
+pub(crate) enum CopyWorkerOwner {
+    Opening,
+    Publishing {
+        open_request: String,
+        session: String,
+    },
+    Session(String),
+}
+
+#[cfg(feature = "sftp")]
+struct CopyLease {
+    // Drop the witness descriptor before returning its disk reservation.
+    witness: File,
+    _quota: Arc<dyn Send + Sync>,
 }
 
 #[cfg(feature = "sftp")]
@@ -57,8 +74,27 @@ impl CopyAuthority {
             .is_some()
     }
 
-    pub(crate) fn release_quota(&self) {
-        self.quota
+    pub(crate) fn release_quota_if_drained(&self) -> bool {
+        let mut quota = self
+            .quota
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(lease) = quota.as_ref() {
+            if rustix::fs::flock(
+                &lease.witness,
+                rustix::fs::FlockOperation::NonBlockingLockExclusive,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            quota.take();
+        }
+        true
+    }
+
+    pub(crate) fn withdraw_descriptor(&self) {
+        self.descriptor
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
@@ -115,11 +151,28 @@ impl DelegatedSource {
         intent: Arc<CopyIntent>,
     ) -> Result<Self, SelectedHostError> {
         require_reference(&reference)?;
+        let same_inode = capture
+            .file
+            .descriptor
+            .metadata()
+            .ok()
+            .zip(capture.file.release_witness.metadata().ok())
+            .is_some_and(|(read, witness)| {
+                read.dev() == witness.dev() && read.ino() == witness.ino()
+            });
         if capture.file.size != capture.provenance.size
             || capture.file.sha256 != capture.provenance.content_sha256
+            || !same_inode
             || !prisena_format_plugin_host::captured_copy_descriptor_is_delivery_ready(
                 &capture.file.descriptor,
                 capture.file.size,
+            )
+            || !matches!(
+                rustix::fs::flock(
+                    &capture.file.release_witness,
+                    rustix::fs::FlockOperation::NonBlockingLockExclusive
+                ),
+                Err(rustix::io::Errno::WOULDBLOCK)
             )
         {
             return Err(copy_failure("protocol"));
@@ -139,8 +192,11 @@ impl DelegatedSource {
             copy: Some(Arc::new(CopyAuthority {
                 intent,
                 provenance: capture.provenance,
-                delivery: std::sync::Mutex::new(()),
-                quota: std::sync::Mutex::new(Some(capture.file.quota)),
+                delivery: std::sync::Mutex::new(CopyWorkerOwner::Opening),
+                quota: std::sync::Mutex::new(Some(CopyLease {
+                    witness: capture.file.release_witness,
+                    _quota: capture.file.quota,
+                })),
                 descriptor: std::sync::Mutex::new(Some(capture.file.descriptor)),
             })),
         })

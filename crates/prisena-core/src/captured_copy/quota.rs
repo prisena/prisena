@@ -143,18 +143,26 @@ impl CaptureQuota {
     /// volume's free bytes now) would not keep the floor beside every
     /// unsealed reservation and one byte. The copy's size is not known yet;
     /// `reserve` checks it after the pre-observation.
-    pub(crate) fn precheck(&self, available: u64) -> Result<(), CopyRefusal> {
-        self.admits(1, available, &lock(&self.0.state)).map(|_| ())
+    pub(crate) fn precheck(
+        &self,
+        available: impl FnOnce() -> Result<u64, CopyRefusal>,
+    ) -> Result<(), CopyRefusal> {
+        let state = lock(&self.0.state);
+        self.admits(1, available()?, &state).map(|_| ())
     }
 
     /// Reserves `bytes` of live copy, before any data byte is read. Refused
     /// as `captureQuota` past the process quota, then as `captureDiskSpace`
-    /// when `available` (the volume's free bytes measured before the capture
-    /// connected) would not keep the floor beside this and every unsealed
-    /// reservation.
-    pub(crate) fn reserve(&self, bytes: u64, available: u64) -> Result<QuotaLease, CopyRefusal> {
+    /// when the volume's free bytes would not keep the floor beside this and
+    /// every unsealed reservation. Sample while the reservations are locked,
+    /// so sealing a peer copy cannot remove it from both observations.
+    pub(crate) fn reserve(
+        &self,
+        bytes: u64,
+        available: impl FnOnce() -> Result<u64, CopyRefusal>,
+    ) -> Result<QuotaLease, CopyRefusal> {
         let mut state = lock(&self.0.state);
-        let live_bytes = self.admits(bytes, available, &state)?;
+        let live_bytes = self.admits(bytes, available()?, &state)?;
         state.live_bytes = live_bytes;
         state.unsealed_bytes = state.unsealed_bytes.saturating_add(bytes);
         Ok(QuotaLease {
@@ -246,5 +254,29 @@ impl Drop for QuotaLease {
         if !self.sealed {
             state.unsealed_bytes = state.unsealed_bytes.saturating_sub(self.bytes);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_sample_and_sealing_share_the_admission_lock() {
+        let quota = CaptureQuota::new(QuotaLimits {
+            process_bytes: 200,
+            process_captures: 2,
+            binding_captures: 1,
+            free_space_floor: 100,
+        });
+        let _unsealed = quota.reserve(30, || Ok(200)).unwrap();
+        assert!(matches!(
+            quota.reserve(20, || {
+                assert!(quota.0.state.try_lock().is_err());
+                Ok(125)
+            }),
+            Err(CopyRefusal::DiskSpace)
+        ));
+        assert_eq!(quota.usage().live_bytes, 30);
     }
 }

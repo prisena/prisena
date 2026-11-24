@@ -55,7 +55,7 @@ impl CaptureService {
     ) -> Result<Arc<dyn CopyDestination>, CopyRefusal> {
         self.sweep_epoch_copies();
         let slot = self.quota.begin(key)?;
-        self.quota.precheck(self.store.available_bytes()?)?;
+        self.quota.precheck(|| self.store.available_bytes())?;
         Ok(Arc::new(Destination {
             store: self.store.clone(),
             quota: self.quota.clone(),
@@ -93,7 +93,7 @@ impl CaptureService {
             if !entry.worker.is_live()
                 && let Ok(_delivery) = entry.copy.delivery.try_lock()
             {
-                entry.copy.release_quota();
+                entry.copy.release_quota_if_drained();
             }
             entry.copy.quota_live()
         });
@@ -113,7 +113,7 @@ impl CopyDestination for Destination {
         if bytes > policy::MAX_COPY_BYTES {
             return Err(CopyRefusal::SizeLimit);
         }
-        let quota = self.quota.reserve(bytes, self.store.available_bytes()?)?;
+        let quota = self.quota.reserve(bytes, || self.store.available_bytes())?;
         Ok(Box::new(Writer {
             file: self.store.create_file()?,
             quota,
@@ -162,10 +162,11 @@ impl CopyWriter for Writer {
         if self.written != bytes || bytes > self.expected {
             return Err(CopyRefusal::EarlyEnd);
         }
-        let descriptor = self.file.seal(bytes)?.into_file();
+        let (descriptor, release_witness) = self.file.seal(bytes)?.into_parts();
         self.quota.seal(bytes);
         Ok(CapturedFile {
             descriptor,
+            release_witness,
             size: bytes,
             sha256: self.digest.finalize().into(),
             quota: Arc::new(self.quota),
@@ -235,7 +236,24 @@ mod tests {
         drop(destination);
         assert_eq!(service.quota.usage().captures, 0);
         assert_eq!(service.quota.usage().live_bytes, 6);
-        drop(copy);
+        let retained_reader = copy.descriptor.try_clone().unwrap();
+        let CapturedFile {
+            descriptor,
+            release_witness,
+            quota,
+            ..
+        } = copy;
+        drop(descriptor);
+        let exclusive = rustix::fs::FlockOperation::NonBlockingLockExclusive;
+        assert_eq!(
+            rustix::fs::flock(&release_witness, exclusive),
+            Err(rustix::io::Errno::WOULDBLOCK)
+        );
+        assert_eq!(service.quota.usage().live_bytes, 6);
+        drop(retained_reader);
+        rustix::fs::flock(&release_witness, exclusive).unwrap();
+        drop(release_witness);
+        drop(quota);
         assert_eq!(service.quota.usage().live_bytes, 0);
     }
 }

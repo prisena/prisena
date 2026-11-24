@@ -1785,9 +1785,10 @@ The active development selection uses this profile for SFTP. Its pre-Worker
 Open stage owns the Vault acquisition, source checks and disk reservation.
 The private directory opens with a combined 2 GiB copy quota, a 2 GiB
 free-space floor, two simultaneous copies per process and one per Binding.
-Each copy also holds a normal SFTP operation slot. The completed descriptor's
-quota follows its original Worker epoch and is released on the owning
-source's acknowledgement or epoch retirement.
+Each copy also holds a normal SFTP operation slot. A shared file lock
+follows the delivered descriptor and its reader aliases. The Host uses a
+separate witness descriptor to verify the last close before returning quota
+after source release or Worker epoch retirement.
 [Captured-copy contract](STORAGE_BROWSER.md#captured-copies-wp12)
 
 ## Workspace, Session and Run lifetime

@@ -20,7 +20,7 @@ use crate::workspace_browser::{
     policy::captured_copy as policy,
     scheduler::{Account, Scheduler},
 };
-use crate::workspace_root::SftpWorkspaceMount;
+use crate::workspace_root::{SelectedWorkspaceRegistry, SftpRootFence, SftpWorkspaceMount};
 use crate::{SelectedHostError, SelectedHostErrorCode};
 
 use super::{CaptureService, CopyProgress};
@@ -98,6 +98,19 @@ impl CopyIntent {
             CopyBindingStatus::Revoked => copy_failure("revoked"),
             CopyBindingStatus::TrustChanged => copy_failure("trustChanged"),
         })
+    }
+
+    pub(crate) fn root_id(&self) -> &str {
+        &self.account.root.0
+    }
+
+    pub(crate) fn root_fence<'a>(
+        &self,
+        workspace: &'a SelectedWorkspaceRegistry,
+    ) -> Result<SftpRootFence<'a>, SelectedHostError> {
+        workspace
+            .hold_sftp_root(self.root_id(), &self.mount)
+            .map_err(|_| copy_failure("connectionChanged"))
     }
 
     pub(crate) async fn capture(

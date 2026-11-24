@@ -7,6 +7,7 @@ use crate::captured_copy::{
     CaptureService, CopyIntent, CopyProgress, copy_failure, copy_storage_failure,
 };
 use crate::host_api::{BrowserSourceCopy, BrowserSourceRequest};
+use crate::source_authority::CopyWorkerOwner;
 use crate::workspace_browser::application::BrowserOpenSource;
 use crate::workspace_browser::policy::captured_copy as policy;
 use crate::workspace_root::RemoteRootFileOpen;
@@ -72,35 +73,94 @@ impl ProcessWorkbenchRuntime {
 pub(super) fn release_copy(
     worker: Arc<WorkerConnection>,
     owner: OwnerReference,
-    session: Option<String>,
+    requested_session: Option<String>,
     copy: Arc<crate::source_authority::CopyAuthority>,
 ) {
     std::thread::spawn(move || {
-        let _delivery = copy
+        // Wait for any descriptor supply or private Worker Session claim to
+        // finish. Closing an Open owner after its Session was claimed does
+        // not release that Session.
+        let delivery = copy
             .delivery
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let window = owner.window_id.clone();
+        let (mut opening, mut session) = release_targets(&delivery, owner, requested_session);
+        copy.withdraw_descriptor();
         let mut delay = Duration::from_millis(150);
-        while worker.is_live() && copy.quota_live() {
-            let released = match &session {
-                Some(id) => worker.release_session(owner.clone(), id.clone()),
-                None => worker.release_owner(owner.clone()),
-            };
-            if matches!(
-                released,
-                Ok(AckDisposition::Released | AckDisposition::NotFound)
-                    | Err(WorkerConnectionError::WorkerLost)
-            ) {
-                break;
+        while worker.is_live() && copy.quota_live() && (opening.is_some() || session.is_some()) {
+            if let Some(owner) = &opening
+                && release_fenced(worker.release_owner(owner.clone()))
+            {
+                opening = None;
             }
+            if let Some(id) = &session {
+                let owner = OwnerReference {
+                    kind: OwnerKind::Session as i32,
+                    window_id: window.clone(),
+                    owner_id: Some(id.clone()),
+                };
+                if release_fenced(worker.release_session(owner, id.clone())) {
+                    session = None;
+                }
+            }
+            if opening.is_some() || session.is_some() {
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_secs(2));
+            }
+        }
+        drop(delivery);
+        // The protocol ACK fences any further issuance. An independent
+        // inode lock proves that already-issued Worker readers have closed.
+        while !copy.release_quota_if_drained() {
             std::thread::sleep(delay);
             delay = (delay * 2).min(Duration::from_secs(2));
         }
-        copy.release_quota();
     });
 }
 
+fn release_targets(
+    delivery: &CopyWorkerOwner,
+    owner: OwnerReference,
+    requested_session: Option<String>,
+) -> (Option<OwnerReference>, Option<String>) {
+    match delivery {
+        CopyWorkerOwner::Opening if requested_session.is_none() => (Some(owner), None),
+        CopyWorkerOwner::Opening => (None, requested_session),
+        CopyWorkerOwner::Publishing {
+            open_request,
+            session,
+        } => (
+            Some(OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: owner.window_id.clone(),
+                owner_id: Some(open_request.clone()),
+            }),
+            Some(session.clone()),
+        ),
+        CopyWorkerOwner::Session(session) => (None, Some(session.clone())),
+    }
+}
+
+fn release_fenced(result: Result<AckDisposition, WorkerConnectionError>) -> bool {
+    matches!(
+        result,
+        Ok(AckDisposition::Released | AckDisposition::NotFound)
+            | Err(WorkerConnectionError::WorkerLost)
+    )
+}
+
 impl Workbench {
+    pub(super) fn cancel_copy_root(&self, root: &str) {
+        if let Ok(state) = self.state.lock() {
+            for job in state.openings.values().filter_map(OpeningRecord::copy_job) {
+                if job.intent.root_id() == root {
+                    job.cancel();
+                }
+            }
+        }
+    }
+
     pub(super) fn release_window_copies(&self, state: &WorkbenchState) {
         for opening in state.openings.values() {
             if let Some(copy) = opening
@@ -158,8 +218,10 @@ impl Workbench {
             .workers
             .opening_route_provider(ProviderOperation::verified(selection))?;
         let reference = mint_private_identity("source")?;
+        let mut state = lock(&self.state)?;
+        let _root = intent.root_fence(self.workspace())?;
         self.install_opening_locked(
-            &mut *lock(&self.state)?,
+            &mut state,
             OpeningRecord {
                 route,
                 open_request_id: open_request_id.into(),
@@ -220,6 +282,7 @@ impl Workbench {
         if job.is_canceled() || job.started.swap(true, Ordering::AcqRel) {
             return Err(copy_failure("canceled"));
         }
+        job.intent.root_fence(self.workspace())?;
         let process = Arc::clone(&self.process);
         let service = tokio::task::spawn_blocking(move || process.capture_service())
             .await
@@ -262,7 +325,8 @@ impl Workbench {
         if !current || job.is_canceled() {
             return Err(copy_failure("canceled"));
         }
-        job.intent.current().map(|_| ())
+        let _binding = job.intent.current()?;
+        job.intent.root_fence(self.workspace()).map(|_| ())
     }
 
     pub fn abandon_open_copy(&self, job: &OpenCopyJob) {
@@ -284,5 +348,43 @@ impl Workbench {
 impl OpeningRecord {
     pub(super) fn copy_job(&self) -> Option<&OpenCopyJob> {
         self.copy.as_ref()?.job.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_during_private_claim_releases_the_exact_worker_session() {
+        let delivery = Arc::new(Mutex::new(CopyWorkerOwner::Opening));
+        let mut claiming = delivery.lock().unwrap();
+        let owner = OwnerReference {
+            kind: OwnerKind::Open as i32,
+            window_id: Some("copy-window".into()),
+            owner_id: Some("copy-opening".into()),
+        };
+        *claiming = CopyWorkerOwner::Publishing {
+            open_request: "copy-opening".into(),
+            session: "claimed-session".into(),
+        };
+        // A lost reply can leave either owner live. A conclusive claim
+        // transfers release authority to the actual Session.
+        let uncertain = release_targets(&claiming, owner.clone(), None);
+        assert_eq!(uncertain.0.as_ref(), Some(&owner));
+        assert_eq!(uncertain.1.as_deref(), Some("claimed-session"));
+
+        let (started, waiting) = std::sync::mpsc::sync_channel(0);
+        let registrar = Arc::clone(&delivery);
+        let closing = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            release_targets(&registrar.lock().unwrap(), owner, None)
+        });
+        waiting.recv().unwrap();
+        *claiming = CopyWorkerOwner::Session("claimed-session".into());
+        drop(claiming);
+        let (opening, session) = closing.join().unwrap();
+        assert!(opening.is_none());
+        assert_eq!(session.as_deref(), Some("claimed-session"));
     }
 }

@@ -608,10 +608,8 @@ impl SelectedHostState {
                 .retain(|_, owner| owner != window.label());
             (summary, previous)
         };
-        if let Some(previous) = previous
-            && let Some(browser) = workbench.existing_storage_browser()
-        {
-            browser.remove_root(&previous.root_id);
+        if let Some(previous) = previous {
+            workbench.remove_browser_root(&previous.root_id);
         }
         Ok(summary)
     }
@@ -838,15 +836,13 @@ impl SelectedHostState {
                         if summary.root_id == root.root_id {
                             browser.rebind_sftp_root(&root.root_id, &next);
                         } else {
-                            browser.remove_root(&root.root_id);
+                            workbench.remove_browser_root(&root.root_id);
                         }
                     }
                 }
                 Err(_) => {
-                    if workspace.remove(&root.root_id).unwrap_or(false)
-                        && let Some(browser) = workbench.existing_storage_browser()
-                    {
-                        browser.remove_root(&root.root_id);
+                    if workspace.remove(&root.root_id).unwrap_or(false) {
+                        workbench.remove_browser_root(&root.root_id);
                     }
                 }
             }

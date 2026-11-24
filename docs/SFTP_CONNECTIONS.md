@@ -282,6 +282,9 @@ uses declaration extension hints only; browsing reads no file byte.
 ## Opening files
 
 **Open Copy** uses Host Storage Access in the remote development build.
+A stopped copy retires its original SSH connection. A synchronized channel
+closes its known handle under bounded cleanup. A channel with unresolved
+outbound requests closes locally.
 [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 Prisena never reads an SFTP file live. The Host copies the file once into a
 temporary, unnamed file on this Mac, and Open, Preview, Page detail, Page

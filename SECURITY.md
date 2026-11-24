@@ -973,11 +973,10 @@ stage. The earlier WP12 implementation has a separate source-bound record.
 The guides are [SFTP Connections](docs/SFTP_CONNECTIONS.md#opening-files) and
 [FTPS Connections](docs/FTPS_CONNECTIONS.md#opening-files).
 
-**The scoped exception.** Workers still perform every format read, but for
-this profile the Host performs the body transfer. ADR-0242 partially refines
-[ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
-for this profile only; S3 keeps its conditional live reads in the Worker and
-HDFS its separate Reader design.
+**Host source transfer.** The Host delivers the captured descriptor for
+format reads in the Worker. Live S3 and HDFS file reads use the Host Range
+Channel under ADR-0298.
+[Host Storage Access](docs/ARCHITECTURE.md#storage-access-layer)
 
 - The Host copies one regular file, once and sequentially, with the protocol
   clients, pins and per-operation credential acquisition it already uses for

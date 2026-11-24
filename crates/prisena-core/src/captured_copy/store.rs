@@ -203,17 +203,21 @@ impl CaptureStore {
             checkpoint(FileStage::Created).map_err(storage_error)?;
             // Non-blocking: a name swapped for a FIFO cannot hold a capture
             // runtime thread; the identity check below then refuses it.
-            let read = File::from(
+            let open_twin = || {
                 rustix::fs::openat(
                     directory,
                     name.as_c_str(),
                     OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                     Mode::empty(),
                 )
-                .map_err(storage_error)?,
-            );
+                .map(File::from)
+                .map_err(storage_error)
+            };
+            let read = open_twin()?;
+            let release_witness = open_twin()?;
             let twin = read.metadata().map_err(storage_error)?;
             if Identity::of(&twin) != identity
+                || Identity::of(&release_witness.metadata().map_err(storage_error)?) != identity
                 || !created.is_file()
                 || created.len() != 0
                 || created.mode() & 0o077 != 0
@@ -233,9 +237,16 @@ impl CaptureStore {
             if links != 0 {
                 return Err(CopyRefusal::StorageUnavailable);
             }
+            // SCM_RIGHTS preserves the open-file description and this
+            // shared flock. A separately opened witness can acquire an
+            // exclusive flock after the final alias of the delivered twin
+            // closes. The writer is closed before either part leaves seal.
+            rustix::fs::flock(&read, FlockOperation::NonBlockingLockShared)
+                .map_err(storage_error)?;
             return Ok(CaptureFile {
                 write: Arc::new(write),
                 read,
+                release_witness,
                 identity,
             });
         }
@@ -417,6 +428,7 @@ fn remove_leftovers(directory: &File) -> Cleanup {
 pub(crate) struct CaptureFile {
     write: Arc<File>,
     read: File,
+    release_witness: File,
     identity: Identity,
 }
 
@@ -439,6 +451,7 @@ impl CaptureFile {
         let Self {
             write,
             read,
+            release_witness,
             identity,
         } = self;
         let write = Arc::try_unwrap(write).map_err(|_| CopyRefusal::StorageUnavailable)?;
@@ -448,7 +461,11 @@ impl CaptureFile {
         {
             return Err(CopyRefusal::StorageUnavailable);
         }
-        Ok(SealedCopy { read, length })
+        Ok(SealedCopy {
+            read,
+            release_witness,
+            length,
+        })
     }
 }
 
@@ -470,14 +487,15 @@ pub(super) fn write_all_at(
 /// the descriptor; the blocks are freed at the last close anywhere.
 pub(crate) struct SealedCopy {
     read: File,
+    release_witness: File,
     length: u64,
 }
 
 impl SealedCopy {
     /// The read-only descriptor, for delivery to the Worker as a Submit-owned
     /// right (ADR-0216).
-    pub(super) fn into_file(self) -> File {
-        self.read
+    pub(super) fn into_parts(self) -> (File, File) {
+        (self.read, self.release_witness)
     }
 }
 

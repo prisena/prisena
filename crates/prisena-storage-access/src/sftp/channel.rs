@@ -215,17 +215,43 @@ impl SftpChannel {
         io: &IoContext,
         cleanup: bool,
     ) -> Result<(u32, Frame), StorageFailure> {
-        let mut reply = self.frame(io, cleanup).await?;
+        let reply = self.frame(io, cleanup).await?;
+        self.tagged_reply(reply, io.sftp_copy)
+    }
+
+    fn tagged_reply(
+        &mut self,
+        mut reply: Frame,
+        track_copy: bool,
+    ) -> Result<(u32, Frame), StorageFailure> {
         let id = reply
             .payload
             .first_chunk::<4>()
             .ok_or(StorageFailure::Protocol)?;
         let id = u32::from_be_bytes(*id);
-        if io.sftp_copy && !self.pending.remove(&id) {
+        if track_copy && !self.pending.remove(&id) {
             return Err(StorageFailure::Protocol);
         }
         reply.payload.drain(..4);
         Ok((id, reply))
+    }
+
+    fn buffered_frame(&mut self) -> Result<Option<Frame>, StorageFailure> {
+        let Some(header) = self.received.first_chunk::<4>() else {
+            return Ok(None);
+        };
+        let length = u32::from_be_bytes(*header);
+        if length == 0 || length > self.limits.max_packet {
+            return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
+        }
+        let end = 4 + length as usize;
+        if self.received.len() < end {
+            return Ok(None);
+        }
+        let kind = self.received[4];
+        let payload = self.received[5..end].to_vec();
+        self.received.drain(..end);
+        Ok(Some(Frame { kind, payload }))
     }
 
     async fn frame(&mut self, io: &IoContext, cleanup: bool) -> Result<Frame, StorageFailure> {
@@ -235,18 +261,8 @@ impl SftpChannel {
             } else {
                 io.checkpoint()?;
             }
-            if let Some(header) = self.received.first_chunk::<4>() {
-                let length = u32::from_be_bytes(*header);
-                if length == 0 || length > self.limits.max_packet {
-                    return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
-                }
-                let end = 4 + length as usize;
-                if self.received.len() >= end {
-                    let kind = self.received[4];
-                    let payload = self.received[5..end].to_vec();
-                    self.received.drain(..end);
-                    return Ok(Frame { kind, payload });
-                }
+            if let Some(frame) = self.buffered_frame()? {
+                return Ok(frame);
             }
             match self.connection.channel.wait().await {
                 Some(ChannelMsg::Data { data }) => {
@@ -270,8 +286,10 @@ impl SftpChannel {
         self.connection.finish(io).await
     }
 
-    /// Drain only the replies issued by this copy, close its known handle
-    /// and retire the channel. Ambiguous protocol state retires locally.
+    /// Discard already buffered replies. Russh acknowledges enqueueing
+    /// writes, so unresolved requests may still contain ordinary READs
+    /// waiting to reach the socket. Only a synchronized channel reopens
+    /// its socket for the exact CLOSE and EOF steps.
     pub(super) async fn retire_copy(
         mut self,
         handle: Option<Vec<u8>>,
@@ -288,19 +306,13 @@ impl SftpChannel {
                 deadline,
             };
             let result = async {
-                budget
-                    .step(io, &control, async {
-                        self.expect_replies(COPY_CLEANUP_BYTES as u32);
-                        while !self.pending.is_empty() {
-                            self.read_reply(io, true).await?;
-                        }
-                        if self.received.is_empty() {
-                            Ok(())
-                        } else {
-                            Err(StorageFailure::Protocol)
-                        }
-                    })
-                    .await?;
+                io.transfer_cleanup_checkpoint()?;
+                while let Some(reply) = self.buffered_frame()? {
+                    self.tagged_reply(reply, true)?;
+                }
+                if !self.pending.is_empty() || !self.received.is_empty() {
+                    return Err(StorageFailure::Protocol);
+                }
                 budget
                     .step(io, &control, async {
                         let (expected, frame) =

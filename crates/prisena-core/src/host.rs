@@ -1549,6 +1549,13 @@ impl OpeningRecord {
         }
         self.prepared_sequence.is_some() || self.job_id.is_some()
     }
+
+    fn copy_canceled(&self) -> bool {
+        #[cfg(feature = "sftp")]
+        return self.copy_job().is_some_and(OpenCopyJob::is_canceled);
+        #[cfg(not(feature = "sftp"))]
+        false
+    }
 }
 
 #[derive(Clone)]
@@ -1781,6 +1788,8 @@ impl Workbench {
     }
 
     pub fn remove_browser_root(&self, root: &str) {
+        #[cfg(feature = "sftp")]
+        self.cancel_copy_root(root);
         if let Some(browser) = self.storage_browser.get() {
             browser.remove_root(root);
         }
@@ -2927,20 +2936,19 @@ impl Workbench {
             .map(|(_, _, copy)| copy.intent.current())
             .transpose()?;
         #[cfg(feature = "sftp")]
-        let _copy_delivery = if let Some((open_request, source, copy)) = copy_open {
+        let (_copy_delivery, copy_root) = if let Some((open_request, source, copy)) = copy_open {
             let delivery = lock(&copy.delivery)?;
+            let state = lock(&self.state)?;
             if !copy.quota_live()
                 || self.closed.load(Ordering::Acquire)
-                || !lock(&self.state)?
-                    .openings
-                    .get(open_request)
-                    .is_some_and(|opening| {
-                        opening.copy_job().is_some_and(|job| !job.is_canceled())
-                            && opening.source_reference == source.source_reference()
-                    })
+                || !state.openings.get(open_request).is_some_and(|opening| {
+                    opening.copy_job().is_some_and(|job| !job.is_canceled())
+                        && opening.source_reference == source.source_reference()
+                })
             {
                 return Err(crate::captured_copy::copy_failure("canceled"));
             }
+            let root = copy.intent.root_fence(self.workspace())?;
             self.process
                 .capture_service()?
                 .retain_for_worker(Arc::clone(&record.route.connection), Arc::clone(copy))
@@ -2949,13 +2957,16 @@ impl Workbench {
                         prisena_storage_access::StorageFailure::Copy(reason),
                     )
                 })?;
-            Some(delivery)
+            (Some(delivery), Some(root))
         } else {
-            None
+            (None, None)
         };
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
-        let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
+        let submission = record.route.connection.submit_on_channel(&record.prepared);
+        #[cfg(feature = "sftp")]
+        drop(copy_root);
+        let channel_job = match submission {
             Ok(channel_job) => Arc::new(channel_job),
             Err(error) => {
                 Self::end_unfinished_generation(&mut *lock(&self.state)?, &record);
@@ -3168,6 +3179,18 @@ impl Workbench {
         if let Some(snapshot) = &snapshot {
             validate_worker_snapshot(record, snapshot)?;
         }
+        if record
+            .open_request_id
+            .as_deref()
+            .and_then(|id| state.openings.get(id))
+            .is_some_and(OpeningRecord::copy_canceled)
+            && let Some(snapshot) = &mut snapshot
+            && snapshot_is_terminal(snapshot)
+        {
+            snapshot.state = JobState::Canceled as i32;
+            snapshot.result = None;
+            snapshot.failure = None;
+        }
         let failure = if let Some(snapshot) = &snapshot
             && let Some(job) = state.jobs.get_mut(job_id)
         {
@@ -3310,15 +3333,16 @@ impl Workbench {
         let record = {
             let state = lock(&self.state)?;
             #[cfg(feature = "sftp")]
-            if !state.jobs.contains_key(job_id)
-                && let Some(copy) = state
-                    .openings
-                    .values()
-                    .filter_map(OpeningRecord::copy_job)
-                    .find(|job| job.job_id() == job_id)
+            if let Some(copy) = state
+                .openings
+                .values()
+                .filter_map(OpeningRecord::copy_job)
+                .find(|job| job.job_id() == job_id)
             {
                 copy.cancel();
-                return Ok(AckDisposition::Fenced);
+                if !state.jobs.contains_key(job_id) {
+                    return Ok(AckDisposition::Fenced);
+                }
             }
             state.jobs.get(job_id).cloned().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
@@ -3378,6 +3402,9 @@ impl Workbench {
             if let Some(job) = state.jobs.get(job_id)
                 && let Some(result) = &job.fetched_result
             {
+                if job.open_request_id.is_some() {
+                    ensure_live_opening(&state, job, job_id)?;
+                }
                 ensure_range_result(&state, job, job_id)?;
                 return Ok(Some(result.clone()));
             }
@@ -4093,11 +4120,49 @@ impl Workbench {
             (record, worker_session_id, session_handle)
         };
 
+        #[cfg(feature = "sftp")]
+        let copy = record
+            .source
+            .as_ref()
+            .and_then(DelegatedSource::copy_authority);
+        #[cfg(feature = "sftp")]
+        let copy_binding = copy.map(|copy| copy.intent.current()).transpose();
+        #[cfg(feature = "sftp")]
+        let mut copy_delivery = copy.map(|copy| lock(&copy.delivery)).transpose()?;
+        #[cfg(feature = "sftp")]
+        if let (Some(delivery), Some(copy)) = (&mut copy_delivery, copy) {
+            let mut state = lock(&self.state)?;
+            if let Err(error) = copy_binding
+                .as_ref()
+                .map(|_| ())
+                .map_err(Clone::clone)
+                .and_then(|()| ensure_live_opening(&state, &record, job_id))
+                .and_then(|()| copy.intent.root_fence(self.workspace()).map(|_| ()))
+            {
+                remove_pending_publication(&mut state, &record.route, &worker_session_id, job_id);
+                if let Some(job) = state.jobs.get_mut(job_id) {
+                    job.pending_session_handle = None;
+                }
+                return Err(error);
+            }
+            let open_request = record
+                .open_request_id
+                .clone()
+                .ok_or_else(|| crate::captured_copy::copy_failure("protocol"))?;
+            **delivery = crate::source_authority::CopyWorkerOwner::Publishing {
+                open_request,
+                session: worker_session_id.clone(),
+            };
+        }
         let disposition = record.channel_job.acknowledge_result(reference.clone())?;
         if !matches!(
             disposition,
             AckDisposition::Claimed | AckDisposition::AlreadyApplied
         ) {
+            #[cfg(feature = "sftp")]
+            if let Some(delivery) = &mut copy_delivery {
+                **delivery = crate::source_authority::CopyWorkerOwner::Opening;
+            }
             let mut state = lock(&self.state)?;
             remove_pending_publication(&mut state, &record.route, &worker_session_id, job_id);
             if let Some(job) = state.jobs.get_mut(job_id) {
@@ -4111,12 +4176,10 @@ impl Workbench {
         }
 
         #[cfg(feature = "sftp")]
-        let copy_binding = record
-            .source
-            .as_ref()
-            .and_then(DelegatedSource::copy_authority)
-            .map(|copy| copy.intent.current())
-            .transpose();
+        if let Some(delivery) = &mut copy_delivery {
+            **delivery =
+                crate::source_authority::CopyWorkerOwner::Session(worker_session_id.clone());
+        }
         let mut release_new_session = None;
         let attachment = {
             let mut state = lock(&self.state)?;
@@ -4136,12 +4199,17 @@ impl Workbench {
                 .cloned();
             let range_authority = ensure_range_result(&state, &record, job_id);
             #[cfg(feature = "sftp")]
+            let copy_root = copy
+                .map(|copy| copy.intent.root_fence(self.workspace()))
+                .transpose();
+            #[cfg(feature = "sftp")]
             let range_authority =
-                range_authority.and(copy_binding.as_ref().map(|_| ()).map_err(Clone::clone));
+                range_authority.and(copy_root.as_ref().map(|_| ()).map_err(Clone::clone));
             let valid_destination = !self.closed.load(Ordering::Acquire)
                 && range_authority.is_ok()
                 && opening.as_ref().is_some_and(|opening| {
                     opening.job_id.as_deref() == Some(job_id)
+                        && !opening.copy_canceled()
                         && opening.route.is_bound_to(&record.route)
                         && record.source.as_ref().is_some_and(|source| {
                             source.source_reference() == opening.source_reference
@@ -5036,6 +5104,10 @@ fn ensure_live_opening(
     let opening = state.openings.get(open_request_id).ok_or_else(|| {
         SelectedHostError::new(SelectedHostErrorCode::InvalidState, "opening-closed")
     })?;
+    #[cfg(feature = "sftp")]
+    if opening.copy_canceled() {
+        return Err(crate::captured_copy::copy_failure("canceled"));
+    }
     if opening.open_request_id != open_request_id
         || opening.job_id.as_deref() != Some(job_id)
         || !opening.route.is_bound_to(&job.route)

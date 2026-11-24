@@ -58,6 +58,8 @@ pub use prisena_storage_access::{StorageFailure, StorageSessionKey};
 #[cfg(feature = "s3")]
 pub use s3::{S3ConnectionBinding, S3WorkspaceMount};
 #[cfg(feature = "sftp")]
+pub(crate) use sftp::SftpRootFence;
+#[cfg(feature = "sftp")]
 pub use sftp::{SftpConnectionBinding, SftpWorkspaceMount};
 
 macro_rules! count_browser_io {
