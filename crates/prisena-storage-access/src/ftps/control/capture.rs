@@ -14,7 +14,7 @@ use super::super::mlsd::{parse_modified_time, parse_u64};
 use super::super::{FtpsBackend, absolute, socket, tls};
 use super::{ControlSession, Reply, parse_epsv, receive, send, start_listing, step, upgrade};
 use crate::capture::{CapturedFile, CopyDestination, CopyRefusal, CopyWriter, MAX_CAPTURE_BYTES};
-use crate::{FtpsFailure, IoContext, RemoteLocator, RequestScope, StorageFailure};
+use crate::{ByteAllowance, FtpsFailure, IoContext, RemoteLocator, RequestScope, StorageFailure};
 
 const HANDSHAKE_BYTES: u64 = 1024 * 1024;
 const CLEANUP_STEP_BYTES: u64 = 256 * 1024;
@@ -108,6 +108,7 @@ impl ControlSession {
         if before.mlst_size > MAX_CAPTURE_BYTES || limit > MAX_CAPTURE_BYTES {
             return Err(StorageFailure::Copy(CopyRefusal::SizeLimit));
         }
+        let source_bytes = io.source_io(limit)?;
         let owned_destination = Arc::clone(destination);
         let writer = io
             .run_blocking(move |work| {
@@ -120,7 +121,14 @@ impl ControlSession {
         destination.progress(0, before.exact_size);
         let data = self.open_retr(path, limit, io).await?;
         let (writer, written) = self
-            .read_copy(data, writer, destination, limit, before.exact_size, io)
+            .read_copy(
+                data,
+                writer,
+                destination,
+                source_bytes,
+                before.exact_size,
+                io,
+            )
             .await?;
         let completion = receive(
             &mut self.control,
@@ -174,10 +182,10 @@ impl ControlSession {
     }
 
     fn check_copy_sync(&mut self) -> Result<(), StorageFailure> {
-        if self.replies.buffered() != 0 {
+        self.synchronized = self.replies.buffered() == 0;
+        if !self.synchronized {
             return Err(StorageFailure::Protocol);
         }
-        self.synchronized = true;
         Ok(())
     }
 
@@ -289,7 +297,7 @@ impl ControlSession {
         mut data: TlsStream<socket::MeteredTcp>,
         mut writer: Box<dyn CopyWriter>,
         destination: &Arc<dyn CopyDestination>,
-        limit: u64,
+        mut source_bytes: ByteAllowance,
         exact: Option<u64>,
         io: &IoContext,
     ) -> Result<(Box<dyn CopyWriter>, u64), StorageFailure> {
@@ -297,8 +305,10 @@ impl ControlSession {
         let mut written = 0;
         let mut reported_at = Instant::now();
         loop {
-            let room = limit - written;
-            let take = buffer.len().min((room + 1) as usize);
+            let room = source_bytes.remaining();
+            // After the body allowance is spent, one byte can prove excess.
+            // It is covered by the ciphertext meter and never joins the copy.
+            let take = buffer.len().min(room.max(1) as usize);
             let read = step(io, IDLE_TIMEOUT, async {
                 data.read(&mut buffer[..take]).await.map_err(|_| {
                     self.wire
@@ -328,7 +338,7 @@ impl ControlSession {
                     StorageFailure::Copy(CopyRefusal::SizeLimit)
                 });
             }
-            io.source_io(read as u64)?.consumed(read as u64)?;
+            source_bytes.consumed(read as u64)?;
             (writer, buffer) = io
                 .run_blocking(move |work| {
                     work.checkpoint()?;

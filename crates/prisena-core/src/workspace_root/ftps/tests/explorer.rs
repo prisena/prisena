@@ -195,8 +195,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
     let pinned = fixture.select();
     assert_eq!(pinned.connection.key.trust_epoch, 1);
     let rebound = workbench
-        .workspace()
-        .rebind_ftps(&explorer.root, &initial_mount, pinned.clone())
+        .rebind_ftps_workspace(&explorer.root, &initial_mount, pinned.clone())
         .unwrap();
     assert_eq!(rebound.root_id, explorer.root);
     explorer.browser.rebind_ftps_root(&explorer.root, &pinned);
@@ -248,8 +247,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
     let mut edited = pinned.clone();
     edited.root = FtpsMountedRootSettingsV1::new("/skips").unwrap();
     let rebound = workbench
-        .workspace()
-        .rebind_ftps(&explorer.root, &pinned, edited.clone())
+        .rebind_ftps_workspace(&explorer.root, &pinned, edited.clone())
         .unwrap();
     assert_eq!(rebound.root_id, explorer.root);
     assert!(rebound.display_path.ends_with("/skips"));

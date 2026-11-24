@@ -20,6 +20,8 @@ enum Outcome {
     BareFin,
     BadEnd,
     Changed,
+    TooLong,
+    SourceBudget,
     FullHandshake,
     EpsvRefused,
     Canceled,
@@ -70,7 +72,11 @@ async fn settled_control(
 ) {
     if matches!(
         outcome,
-        Outcome::BareFin | Outcome::BadEnd | Outcome::Canceled | Outcome::FullHandshake
+        Outcome::BareFin
+            | Outcome::BadEnd
+            | Outcome::Canceled
+            | Outcome::FullHandshake
+            | Outcome::TooLong
     ) {
         expect_command(&mut control, "ABOR\r\n").await;
         reply(&mut control, b"426 Aborted\r\n226 Released\r\n").await;
@@ -151,6 +157,10 @@ async fn run(outcome: Outcome, size_offered: bool) -> Result<Reply<FtpsCopy>, St
             expect_command(&mut control, "SIZE /file.pq\r\n").await;
             reply(&mut control, b"213 20\r\n").await;
         }
+        if outcome == Outcome::SourceBudget {
+            settled_control(control, outcome).await;
+            return;
+        }
         expect_command(&mut control, "EPSV\r\n").await;
         if outcome == Outcome::EpsvRefused {
             reply(&mut control, b"502 No EPSV\r\n").await;
@@ -175,6 +185,10 @@ async fn run(outcome: Outcome, size_offered: bool) -> Result<Reply<FtpsCopy>, St
                 assert!(data.read(&mut [0]).await.is_err());
             }
             Outcome::FullHandshake => {}
+            Outcome::TooLong => {
+                data.write_all(&[BODY, b"!"].concat()).await.unwrap();
+                data.flush().await.unwrap();
+            }
             _ => {
                 data.write_all(BODY).await.unwrap();
                 data.flush().await.unwrap();
@@ -217,7 +231,15 @@ async fn run(outcome: Outcome, size_offered: bool) -> Result<Reply<FtpsCopy>, St
     let scope = RequestScope {
         session,
         operation: access
-            .begin_operation(session, FTPS_CAPTURE_ENVELOPE, None)
+            .begin_operation(
+                session,
+                if outcome == Outcome::SourceBudget {
+                    LIST_DIRECTORY_ENVELOPE
+                } else {
+                    FTPS_CAPTURE_ENVELOPE
+                },
+                None,
+            )
             .unwrap(),
     };
     let destination = Arc::new(Destination::default());
@@ -251,13 +273,29 @@ async fn run(outcome: Outcome, size_offered: bool) -> Result<Reply<FtpsCopy>, St
     access.finish_operation(scope.operation);
     assert_eq!(
         destination.reservation.load(Ordering::Acquire),
-        if size_offered {
+        if outcome == Outcome::SourceBudget {
+            0
+        } else if size_offered {
             BODY.len() as u64
         } else {
             MAX_CAPTURE_BYTES
         }
     );
     result
+}
+
+#[tokio::test]
+async fn capture_reserves_the_original_source_bytes_before_retr_and_accounts_a_failed_body() {
+    let no_budget = run(Outcome::SourceBudget, true).await.unwrap_err();
+    assert_eq!(
+        no_budget.reason,
+        StorageFailure::Limit(LimitAxis::SourceBytes)
+    );
+    assert_eq!(no_budget.usage.source_bytes, 0);
+
+    let overlong = run(Outcome::TooLong, true).await.unwrap_err();
+    assert_eq!(overlong.reason, StorageFailure::SourceChanged);
+    assert_eq!(overlong.usage.source_bytes, BODY.len() as u64);
 }
 
 #[tokio::test]

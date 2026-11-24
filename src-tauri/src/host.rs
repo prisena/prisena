@@ -935,8 +935,8 @@ impl SelectedHostState {
                     if (source_changed
                         || next.display_name != old.display_name
                         || next.connection.display_name != old.connection.display_name)
-                        && workspace
-                            .rebind_ftps(&root.root_id, &old, next.clone())
+                        && workbench
+                            .rebind_ftps_workspace(&root.root_id, &old, next.clone())
                             .is_ok()
                         && source_changed
                         && let Some(browser) = workbench.existing_storage_browser()
@@ -945,10 +945,8 @@ impl SelectedHostState {
                     }
                 }
                 Err(_) => {
-                    if workspace.remove(&root.root_id).unwrap_or(false)
-                        && let Some(browser) = workbench.existing_storage_browser()
-                    {
-                        browser.remove_root(&root.root_id);
+                    if workspace.remove(&root.root_id).unwrap_or(false) {
+                        workbench.remove_browser_root(&root.root_id);
                     }
                 }
             }

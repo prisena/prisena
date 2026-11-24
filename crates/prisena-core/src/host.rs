@@ -1567,7 +1567,7 @@ impl OpeningRecord {
     fn copy_canceled(&self) -> bool {
         #[cfg(any(feature = "sftp", feature = "ftps"))]
         return self.copy_job().is_some_and(OpenCopyJob::is_canceled);
-        #[cfg(not(feature = "sftp"))]
+        #[cfg(not(any(feature = "sftp", feature = "ftps")))]
         false
     }
 }
@@ -2875,7 +2875,7 @@ impl Workbench {
             Some(job) => job.job_id().to_owned(),
             None => mint_private_identity("job-handle")?,
         };
-        #[cfg(not(feature = "sftp"))]
+        #[cfg(not(any(feature = "sftp", feature = "ftps")))]
         let host_job_id = mint_private_identity("job-handle")?;
         if state
             .prepared
@@ -5136,7 +5136,7 @@ fn spawn_bound_session_release(
         open_copy::release_copy(worker, owner, Some(worker_session_id), Arc::clone(copy));
         return;
     }
-    #[cfg(not(feature = "sftp"))]
+    #[cfg(not(any(feature = "sftp", feature = "ftps")))]
     let _ = source;
     spawn_session_release(worker, window_id, worker_session_id);
 }

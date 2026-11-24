@@ -153,12 +153,24 @@ fn release_fenced(result: Result<AckDisposition, WorkerConnectionError>) -> bool
 impl Workbench {
     pub(super) fn cancel_copy_root(&self, root: &str) {
         if let Ok(state) = self.state.lock() {
-            for job in state.openings.values().filter_map(OpeningRecord::copy_job) {
-                if job.intent.root_id() == root {
-                    job.cancel();
-                }
-            }
+            cancel_copy_openings(&state, root);
         }
+    }
+
+    #[cfg(feature = "ftps")]
+    pub fn rebind_ftps_workspace(
+        &self,
+        root_id: &str,
+        previous: &crate::workspace_root::FtpsWorkspaceMount,
+        next: crate::workspace_root::FtpsWorkspaceMount,
+    ) -> Result<crate::workspace_root::WorkspaceRootSummary, SelectedHostError> {
+        let state = lock(&self.state)?;
+        let path_changed = previous.root != next.root;
+        let summary = self.workspace.rebind_ftps(root_id, previous, next)?;
+        if path_changed {
+            cancel_copy_openings(&state, root_id);
+        }
+        Ok(summary)
     }
 
     pub(super) fn release_window_copies(&self, state: &WorkbenchState) {
@@ -359,6 +371,14 @@ impl Workbench {
         Some(Duration::from_secs(
             record.job_policy.unclaimed_result_seconds,
         ))
+    }
+}
+
+fn cancel_copy_openings(state: &WorkbenchState, root: &str) {
+    for job in state.openings.values().filter_map(OpeningRecord::copy_job) {
+        if job.intent.root_id() == root {
+            job.cancel();
+        }
     }
 }
 
