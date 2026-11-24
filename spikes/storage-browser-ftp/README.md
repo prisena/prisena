@@ -83,15 +83,18 @@ omissions with a normal 226 transfer end.
 
 ### Captured copy fixture verification on 2026-11-24
 
-At `a928178024fd986a956aa222210ae6aa2f9f7723`, all six stock profiles
-passed their Host, Path Check and Explorer cases on macOS 27.0.1. The copy
-matrix passed seven cases. Both vsftpd 3.0.5 modes refused the missing MLST
+At `d69bdb61f8e48ded0f48f4d47576a0de8cf2a1a7`, all six stock profiles
+passed their Host, Path Check and Explorer cases on macOS 27.0.1. On servers
+supporting MLSD, Explorer published a Parquet candidate and accepted the
+selected regular file for Open Copy. The copy matrix passed seven cases.
+Both vsftpd 3.0.5 modes refused the missing MLST
 capability before reading the body. The two stock Pure-FTPd 1.0.54 profiles
 and both ProFTPD 1.3.9c modes matched binary `SIZE` and the fixed Parquet
 bytes. The separate no-SIZE Pure-FTPd fixture matched the same bytes using
 the authenticated stream end. Their content digest was
 `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
-The run verified cleanup of every test container and its fixture volume.
+The earlier full run at `a928178024fd986a956aa222210ae6aa2f9f7723` verified
+cleanup of every test container and its fixture volume.
 
 The scripted loopback peers verified a resumed control leaf, a refused
 full handshake, EPSV refusal, a bare TCP end, a 451 completion, a changed
