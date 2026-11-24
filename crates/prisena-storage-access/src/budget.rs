@@ -75,6 +75,11 @@ pub const LIST_DIRECTORY_ENVELOPE: OperationEnvelope = envelope(15, 64, 192, 0, 
 #[cfg(feature = "sftp")]
 pub const CAPTURE_COPY_ENVELOPE: OperationEnvelope = envelope(600, 32_768, 32_800, 512, 768);
 
+/// One FTPS control connection and one data connection. Reserve both TLS
+/// handshakes, bounded control traffic and cleanup beside the body allowance.
+#[cfg(feature = "ftps")]
+pub const FTPS_CAPTURE_ENVELOPE: OperationEnvelope = envelope(600, 64, 80, 512, 1_028);
+
 /// One continuous MLSD traversal. Its output windows issue no extra commands.
 #[cfg(feature = "ftps")]
 pub fn ftps_directory_envelope(wire_bytes: u64, inspected_entries: u32) -> OperationEnvelope {

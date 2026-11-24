@@ -1746,6 +1746,11 @@ async fn observe_browser<R: Runtime>(
                 let app = window.app_handle().clone();
                 let prepare = tauri::async_runtime::spawn(async move {
                     #[cfg(prisena_remote_sources)]
+                    let copy_recognition = || {
+                        app.try_state::<format_plugin_runtime::FormatPluginRuntime>()
+                            .and_then(|plugins| plugins.captured_copy_recognition())
+                    };
+                    #[cfg(prisena_remote_sources)]
                     if workbench
                         .workspace()
                         .s3_source(&root)
@@ -1771,9 +1776,6 @@ async fn observe_browser<R: Runtime>(
                         let storage = process
                             .storage_access()
                             .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
-                        let recognition = app
-                            .try_state::<format_plugin_runtime::FormatPluginRuntime>()
-                            .and_then(|plugins| plugins.captured_copy_recognition());
                         return source_browser
                             .prepare_sftp_source(
                                 workbench,
@@ -1781,7 +1783,7 @@ async fn observe_browser<R: Runtime>(
                                 root,
                                 &permit,
                                 storage,
-                                recognition,
+                                copy_recognition(),
                             )
                             .await;
                     }
@@ -1797,7 +1799,14 @@ async fn observe_browser<R: Runtime>(
                             .storage_access()
                             .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
                         return source_browser
-                            .prepare_ftps_source(workbench, source_document, root, &permit, storage)
+                            .prepare_ftps_source(
+                                workbench,
+                                source_document,
+                                root,
+                                &permit,
+                                storage,
+                                copy_recognition(),
+                            )
                             .await;
                     }
                     #[cfg(prisena_remote_sources)]

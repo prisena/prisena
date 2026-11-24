@@ -217,6 +217,7 @@ impl Workbench {
             .process
             .workers
             .opening_route_provider(ProviderOperation::verified(selection))?;
+        let protocol = HostCopyProtocol::from(intent.protocol());
         let reference = mint_private_identity("source")?;
         let mut state = lock(&self.state)?;
         let _root = intent.root_fence(self.workspace())?;
@@ -236,7 +237,7 @@ impl Workbench {
             source_reference: reference,
             open_request_id: open_request_id.into(),
             source_access: HostOpeningSourceAccess::CapturedCopy {
-                protocol: HostCopyProtocol::Sftp,
+                protocol,
                 limit_bytes: policy::MAX_COPY_BYTES,
             },
         })

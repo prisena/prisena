@@ -487,6 +487,15 @@ pub trait Backend: Send + Sync + 'static {
     }
 
     #[cfg(feature = "ftps")]
+    fn copy_ftps(
+        &self,
+        _request: crate::ftps::FtpsCopyRequest,
+        _io: IoContext,
+    ) -> BackendFuture<'_, crate::ftps::FtpsCopy> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
+
+    #[cfg(feature = "ftps")]
     fn check_ftps_path(
         &self,
         _path: RemoteLocator,

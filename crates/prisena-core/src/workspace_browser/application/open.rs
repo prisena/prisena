@@ -22,6 +22,8 @@ enum OpenBacking {
     S3,
     #[cfg(feature = "sftp")]
     Sftp,
+    #[cfg(feature = "ftps")]
+    Ftps,
 }
 
 #[cfg(any(feature = "hdfs", feature = "s3"))]
@@ -52,6 +54,8 @@ impl BrowserOpenSource {
             OpenBacking::S3 => true,
             #[cfg(feature = "sftp")]
             OpenBacking::Sftp => false,
+            #[cfg(feature = "ftps")]
+            OpenBacking::Ftps => false,
         }
     }
 
@@ -60,9 +64,15 @@ impl BrowserOpenSource {
         matches!(self.backing, OpenBacking::S3)
     }
 
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub fn is_captured_copy(&self) -> bool {
-        matches!(self.backing, OpenBacking::Sftp)
+        match self.backing {
+            #[cfg(feature = "sftp")]
+            OpenBacking::Sftp => true,
+            #[cfg(feature = "ftps")]
+            OpenBacking::Ftps => true,
+            _ => false,
+        }
     }
 
     #[cfg(any(feature = "hdfs", feature = "s3"))]
@@ -82,6 +92,8 @@ impl BrowserOpenSource {
             OpenBacking::Local(_) => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),
             #[cfg(feature = "sftp")]
             OpenBacking::Sftp => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),
+            #[cfg(feature = "ftps")]
+            OpenBacking::Ftps => Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding)),
         }
     }
 
@@ -94,9 +106,9 @@ impl BrowserOpenSource {
         &self,
         reference: String,
     ) -> Result<DelegatedSource, SelectedHostError> {
-        #[cfg(not(any(feature = "hdfs", feature = "s3", feature = "sftp")))]
+        #[cfg(not(any(feature = "hdfs", feature = "s3", feature = "sftp", feature = "ftps")))]
         let OpenBacking::Local(local) = &self.backing;
-        #[cfg(any(feature = "hdfs", feature = "s3", feature = "sftp"))]
+        #[cfg(any(feature = "hdfs", feature = "s3", feature = "sftp", feature = "ftps"))]
         let local = match &self.backing {
             OpenBacking::Local(root) => root,
             _ => {
@@ -111,7 +123,7 @@ impl BrowserOpenSource {
 }
 
 impl ApplicationBrowser {
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn capture_intent(
         &self,
         workspace: &crate::workspace_root::SelectedWorkspaceRegistry,
@@ -122,21 +134,24 @@ impl ApplicationBrowser {
         use std::os::unix::ffi::OsStrExt;
         use std::path::Path;
 
-        use crate::captured_copy::{CopyIntent, copy_failure, copy_storage_failure};
+        use crate::captured_copy::{CopyIntent, CopyMount, copy_failure, copy_storage_failure};
 
         let (mount, locator, account) = self.accept_open(&source, || {
-            if !source.is_captured_copy() {
-                return Err(copy_failure("unsupportedPath"));
+            let root = &source.entry.directory.root.0;
+            let mount = match source.backing {
+                #[cfg(feature = "sftp")]
+                OpenBacking::Sftp => workspace.sftp_source(root)?.map(CopyMount::Sftp),
+                #[cfg(feature = "ftps")]
+                OpenBacking::Ftps => workspace.ftps_source(root)?.map(CopyMount::Ftps),
+                _ => return Err(copy_failure("unsupportedPath")),
             }
-            let mount = workspace
-                .sftp_source(&source.entry.directory.root.0)?
-                .ok_or_else(|| copy_failure("connectionChanged"))?;
+            .ok_or_else(|| copy_failure("connectionChanged"))?;
             let binding = source
                 .entry
                 .binding
                 .as_ref()
                 .ok_or_else(|| copy_failure("connectionChanged"))?;
-            let key = &mount.connection.key;
+            let key = mount.key();
             if binding.connection != key.connection_id
                 || binding.revision != key.connection_revision
                 || binding.binding != key.credential_binding
@@ -145,7 +160,7 @@ impl ApplicationBrowser {
                 return Err(copy_failure("connectionChanged"));
             }
             let relative = Path::new(OsStr::from_bytes(source.entry.locator.bytes()));
-            let locator = mount.directory(relative).map_err(copy_storage_failure)?;
+            let locator = mount.locator(relative).map_err(copy_storage_failure)?;
             let account = Account::observation(&source.entry.directory, Some(binding));
             Ok((mount, locator, account))
         })?;
@@ -173,6 +188,11 @@ impl ApplicationBrowser {
             | BrowserOpenSelection::SameObservedObject {
                 view, display_id, ..
             } => (view, display_id),
+        };
+        #[cfg(any(feature = "sftp", feature = "ftps"))]
+        let current_name_file = |entry: &EntryWitness| {
+            entry.native.kind == BrowserEntryKind::File
+                && matches!(selection, BrowserOpenSelection::CurrentNameBinding { .. })
         };
         let engine = state
             .engine
@@ -225,14 +245,11 @@ impl ApplicationBrowser {
             #[cfg(feature = "s3")]
             Engine::S3(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
             #[cfg(feature = "sftp")]
-            Engine::Sftp(_)
-                if entry.native.kind == BrowserEntryKind::File
-                    && matches!(selection, BrowserOpenSelection::CurrentNameBinding { .. }) =>
-            {
-                (OpenBacking::Sftp, 0)
-            }
+            Engine::Sftp(_) if current_name_file(&entry) => (OpenBacking::Sftp, 0),
             #[cfg(feature = "sftp")]
             Engine::Sftp(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
+            #[cfg(feature = "ftps")]
+            Engine::Ftps(_) if current_name_file(&entry) => (OpenBacking::Ftps, 0),
             #[cfg(feature = "ftps")]
             Engine::Ftps(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
         };

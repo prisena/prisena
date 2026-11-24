@@ -158,7 +158,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
         .unwrap();
     let remote = root.remote.unwrap();
     assert_eq!(remote.transport, RemoteRootTransport::FtpsPinnedCertificate);
-    assert_eq!(remote.file_open, RemoteRootFileOpen::None);
+    assert_eq!(remote.file_open, RemoteRootFileOpen::captured_copy());
     let browser = ApplicationBrowser::new().unwrap();
     let doc = browser.document();
     let permit = browser.reserve_preparation(&doc).unwrap();
@@ -169,6 +169,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
             root.root_id.clone(),
             &permit,
             Arc::clone(&storage),
+            None,
         )
         .await
         .unwrap();

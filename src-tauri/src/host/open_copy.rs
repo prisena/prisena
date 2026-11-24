@@ -1,9 +1,12 @@
 //! Native confirmation and dispatch for the Host stage of Open Copy.
 
 use prisena_core::host_api::{FormatJobEvent, FormatJobProgressState};
-use prisena_core::workspace_root::{SftpWorkspaceMount, StorageFailure};
+use prisena_core::workspace_root::{
+    FtpsFailure, FtpsWorkspaceMount, SftpWorkspaceMount, StorageFailure,
+};
 use prisena_core::{
-    CopyBindingCheck, CopyBindingStatus, OpenCopyJob, captured_copy_refusal as copy_error,
+    CopyBindingCheck, CopyBindingStatus, CopyMount, OpenCopyJob,
+    captured_copy_refusal as copy_error,
 };
 use prisena_format_plugin_host::{FrozenHostJobPolicy, ValidatedOperationSelection};
 
@@ -96,7 +99,7 @@ async fn run<R: Runtime>(work: Dispatch<R>) {
                             state: FormatJobProgressState::CopyingSource,
                             phase: None,
                             completed: Some(written.to_string()),
-                            total: Some(expected.to_string()),
+                            total: expected.map(|bytes| bytes.to_string()),
                             current_table: None,
                             current_format: None,
                             acknowledged_rows: None,
@@ -207,14 +210,15 @@ fn terminal_failure(job: &OpenCopyJob, error: &SelectedHostError) -> FormatJobEv
 
 pub(super) fn binding_check<R: Runtime>(window: &WebviewWindow<R>) -> CopyBindingCheck {
     let settings = window.state::<application_settings_runtime::ApplicationSettingsState>();
-    let authority = window.state::<crate::credential_vault::sftp::SftpAuthority>();
+    let sftp = window.state::<crate::credential_vault::sftp::SftpAuthority>();
+    let ftps = window.state::<crate::credential_vault::ftps::FtpsAuthority>();
     let host = window.state::<SelectedHostState>();
     let startup = Arc::downgrade(&settings.startup);
-    let observations = Arc::downgrade(&authority.observations);
+    let sftp_observations = Arc::downgrade(&sftp.observations);
+    let ftps_observations = Arc::downgrade(&ftps.observations);
     let process = Arc::downgrade(&host.inner.process);
-    Arc::new(move |retained: &SftpWorkspaceMount| {
+    Arc::new(move |retained: &CopyMount| {
         let startup = startup.upgrade().ok_or(CopyBindingStatus::Revoked)?;
-        let observations = observations.upgrade().ok_or(CopyBindingStatus::Revoked)?;
         let process = process.upgrade().ok_or(CopyBindingStatus::Revoked)?;
         let mut startup = startup.blocking_lock_owned();
         let settings = application_settings_runtime::ready_settings(&mut startup)
@@ -225,31 +229,65 @@ pub(super) fn binding_check<R: Runtime>(window: &WebviewWindow<R>) -> CopyBindin
                 .snapshot()
                 .connections()
                 .iter()
-                .any(|row| row.connection_id == retained.connection.key.connection_id)
+                .any(|row| row.connection_id == retained.key().connection_id)
         {
             return Err(CopyBindingStatus::Revoked);
         }
-        let current = SftpWorkspaceMount::select(
-            settings.snapshot(),
-            &retained.mount_id,
-            Arc::clone(&retained.binding_source),
-        )
-        .map_err(|_| CopyBindingStatus::Changed)?;
-        if current.connection.key.trust_epoch != retained.connection.key.trust_epoch
-            || current.connection.pin != retained.connection.pin
-        {
-            return Err(CopyBindingStatus::TrustChanged);
+        match retained {
+            CopyMount::Sftp(retained) => {
+                let current = SftpWorkspaceMount::select(
+                    settings.snapshot(),
+                    &retained.mount_id,
+                    Arc::clone(&retained.binding_source),
+                )
+                .map_err(|_| CopyBindingStatus::Changed)?;
+                if current.connection.key.trust_epoch != retained.connection.key.trust_epoch
+                    || current.connection.pin != retained.connection.pin
+                {
+                    return Err(CopyBindingStatus::TrustChanged);
+                }
+                if !current.same_source(retained) {
+                    return Err(CopyBindingStatus::Changed);
+                }
+                sftp_observations
+                    .upgrade()
+                    .ok_or(CopyBindingStatus::Revoked)?
+                    .authorize(settings.snapshot(), &retained.connection.key)
+                    .map_err(copy_binding_status)?;
+            }
+            CopyMount::Ftps(retained) => {
+                let current = FtpsWorkspaceMount::select(
+                    settings.snapshot(),
+                    &retained.mount_id,
+                    Arc::clone(&retained.binding_source),
+                )
+                .map_err(|_| CopyBindingStatus::Changed)?;
+                if current.connection.key.trust_epoch != retained.connection.key.trust_epoch
+                    || current.connection.pin != retained.connection.pin
+                {
+                    return Err(CopyBindingStatus::TrustChanged);
+                }
+                if !current.same_source(retained) {
+                    return Err(CopyBindingStatus::Changed);
+                }
+                ftps_observations
+                    .upgrade()
+                    .ok_or(CopyBindingStatus::Revoked)?
+                    .authorize(settings.snapshot(), &retained.connection.key)
+                    .map_err(copy_binding_status)?;
+            }
         }
-        if !current.same_source(retained) {
-            return Err(CopyBindingStatus::Changed);
-        }
-        observations
-            .authorize(settings.snapshot(), &retained.connection.key)
-            .map_err(|reason| match reason {
-                StorageFailure::TrustChanged => CopyBindingStatus::TrustChanged,
-                StorageFailure::Revoked => CopyBindingStatus::Revoked,
-                _ => CopyBindingStatus::Changed,
-            })?;
         Ok(Box::new(startup) as Box<dyn Send>)
     })
+}
+
+fn copy_binding_status(reason: StorageFailure) -> CopyBindingStatus {
+    match reason {
+        StorageFailure::TrustChanged
+        | StorageFailure::Ftps(FtpsFailure::CertificateAwaitingReview) => {
+            CopyBindingStatus::TrustChanged
+        }
+        StorageFailure::Revoked => CopyBindingStatus::Revoked,
+        _ => CopyBindingStatus::Changed,
+    }
 }

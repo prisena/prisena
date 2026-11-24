@@ -215,23 +215,6 @@ impl Drop for PathCheckStop<'_> {
 }
 
 impl SelectedWorkspaceRegistry {
-    pub(crate) fn hold_sftp_root(
-        &self,
-        id: &str,
-        expected: &SftpWorkspaceMount,
-    ) -> Result<SftpRootFence<'_>, SelectedHostError> {
-        let selected = lock(&self.root)?;
-        if !selected.as_ref().is_some_and(|record| {
-            record.summary.root_id == id
-                && matches!(&record.source, SelectedRootSource::Sftp(mount) if mount.same_source(expected))
-        }) {
-            return Err(invalid("workspace-root"));
-        }
-        Ok(SftpRootFence {
-            _selected: selected,
-        })
-    }
-
     pub fn bind_sftp(
         &self,
         mount: SftpWorkspaceMount,
@@ -287,10 +270,6 @@ impl SelectedWorkspaceRegistry {
         root.source = SelectedRootSource::Sftp(Arc::new(next));
         Ok(summary)
     }
-}
-
-pub(crate) struct SftpRootFence<'a> {
-    _selected: MutexGuard<'a, Option<RootRecord>>,
 }
 
 fn invalid(subject: &str) -> SelectedHostError {

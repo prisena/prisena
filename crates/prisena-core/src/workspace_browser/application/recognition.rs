@@ -2,7 +2,7 @@
 //! enumerate a directory, acquire credentials or authorize a Session.
 use super::super::policy::local::{RECOGNITION_BATCH_ROWS, RECOGNITION_BATCH_WALL};
 use super::*;
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 use crate::workspace_root::RemoteRecognition;
 use crate::workspace_root::{BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition};
 use prisena_format_plugin_host::root_handle::{
@@ -33,7 +33,7 @@ impl Drop for RecognitionStop {
 #[derive(Clone)]
 pub(super) enum Recognizer {
     Local(Arc<dyn BoundWorkspaceFormatRecognizer>),
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     CapturedCopy(RemoteRecognition),
 }
 
@@ -41,7 +41,7 @@ impl Recognizer {
     fn max_marker_fds(&self) -> u32 {
         match self {
             Self::Local(recognizer) => recognizer.max_marker_fds(),
-            #[cfg(feature = "sftp")]
+            #[cfg(any(feature = "sftp", feature = "ftps"))]
             Self::CapturedCopy(_) => 0,
         }
     }
@@ -49,7 +49,7 @@ impl Recognizer {
     fn rule_version(&self) -> [u8; 32] {
         match self {
             Self::Local(recognizer) => recognizer.rule_version(),
-            #[cfg(feature = "sftp")]
+            #[cfg(any(feature = "sftp", feature = "ftps"))]
             Self::CapturedCopy(recognizer) => recognizer.rule_version(),
         }
     }
@@ -358,7 +358,7 @@ fn recognize_one(
                 Err(_) => unavailable_result(),
             }
         }
-        #[cfg(feature = "sftp")]
+        #[cfg(any(feature = "sftp", feature = "ftps"))]
         Recognizer::CapturedCopy(recognizer) => match entry.native.kind {
             BrowserEntryKind::File => recognizer.recognize_file(entry.locator.bytes()),
             _ => WorkspaceFormatRecognition::NotTarget,

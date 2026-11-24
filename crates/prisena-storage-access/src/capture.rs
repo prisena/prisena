@@ -15,6 +15,7 @@ pub enum CopyRefusal {
     MissingSize,
     MissingModified,
     EarlyEnd,
+    TlsNotQualified,
 }
 
 /// Owned by the Storage Operation until the last I/O task exits. Reserving
@@ -22,7 +23,7 @@ pub enum CopyRefusal {
 pub trait CopyDestination: Send + Sync + 'static {
     fn reserve(&self, bytes: u64) -> Result<Box<dyn CopyWriter>, CopyRefusal>;
 
-    fn progress(&self, _written: u64, _expected: u64) {}
+    fn progress(&self, _written: u64, _expected: Option<u64>) {}
 }
 
 pub trait CopyWriter: Send + 'static {

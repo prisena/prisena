@@ -115,7 +115,7 @@ async fn transfer(
         })
         .await?;
     io.checkpoint()?;
-    destination.progress(0, stamp.size);
+    destination.progress(0, Some(stamp.size));
     let mut reported_at = Instant::now();
     let mut offset = 0u64;
     while offset < stamp.size {
@@ -132,7 +132,7 @@ async fn transfer(
                 })
                 .await?;
             if reported_at.elapsed() >= PROGRESS_INTERVAL {
-                destination.progress(offset, stamp.size);
+                destination.progress(offset, Some(stamp.size));
                 reported_at = Instant::now();
             }
         }

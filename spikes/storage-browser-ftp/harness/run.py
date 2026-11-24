@@ -206,7 +206,7 @@ def fixture_label():
     return f"{OWNER_LABEL}={owner}"
 
 
-def up(with_nosize=False, layout_trace=False):
+def up(with_nosize=False, layout_trace=False, with_parquet_copy=False):
     owner = fixture_label()
     servers = selected_servers(with_nosize)
     run(["docker", "version", "--format", "{{.Server.Version}}"], capture=True)
@@ -231,11 +231,13 @@ def up(with_nosize=False, layout_trace=False):
         run(["docker", "build", "--quiet", "--label", owner, "-t", image, *extra, str(HARNESS / name)], capture=True, timeout=900)
     log("seeding fixtures (small, 100k, 1M entries)")
     started = time.monotonic()
+    parquet_mount = ["-v", f"{REPOSITORY / 'test-data/prisena-demo.parquet'}:/seed-prisena-demo.parquet:ro"] if with_parquet_copy else []
     seeded = run(
         [
             "docker", "run", "--rm", "--network", "none", "--label", owner,
             "-v", f"{VOLUME}:/srv/ftp",
             "-v", f"{HARNESS / 'seed.sh'}:/seed.sh:ro",
+            *parquet_mount,
             BASE_IMAGE, "sh", "/seed.sh",
         ],
         capture=True,
@@ -470,6 +472,18 @@ def harness_env(config_path, out, **extra):
     return env
 
 
+def storage_case_environment(config, server, mode):
+    return dict(
+        os.environ,
+        CARGO_TARGET_DIR=str(TARGET.resolve()),
+        PRISENA_FTPS_TEST_SERVER=server["name"],
+        PRISENA_FTPS_TEST_PORT=str(server[mode]),
+        PRISENA_FTPS_TEST_MODE=mode,
+        PRISENA_FTPS_TEST_MLSD="yes" if server["mlsd"] else "no",
+        PRISENA_FTPS_TEST_PASSWORD_FILE=config["password_file"],
+    )
+
+
 def storage_access_matrix():
     log("running the Host Storage Access FTPS matrix")
     config = json.loads((WORK / "config.json").read_text())
@@ -478,14 +492,7 @@ def storage_access_matrix():
         for mode in ("explicit", "implicit"):
             if mode not in server:
                 continue
-            env = dict(os.environ, CARGO_TARGET_DIR=str(TARGET.resolve()))
-            env.update(
-                PRISENA_FTPS_TEST_SERVER=server["name"],
-                PRISENA_FTPS_TEST_PORT=str(server[mode]),
-                PRISENA_FTPS_TEST_MODE=mode,
-                PRISENA_FTPS_TEST_MLSD="yes" if server["mlsd"] else "no",
-                PRISENA_FTPS_TEST_PASSWORD_FILE=config["password_file"],
-            )
+            env = storage_case_environment(config, server, mode)
             result = run(
                 ["cargo", "test", "-p", "prisena-storage-access", "--locked", "--features", "ftps",
                  "ftps::tests::stock_ftps_checks_its_certificate_before_borrowing_and_lists_only_mlsd",
@@ -518,12 +525,31 @@ def storage_access_matrix():
                 print(check.stdout[-2000:], check.stderr[-2000:], file=sys.stderr)
             if not browse_ok:
                 print(browse.stdout[-2000:], browse.stderr[-2000:], file=sys.stderr)
+    captures = []
+    for server in config["capture_servers"]:
+        for mode in ("explicit", "implicit"):
+            if mode not in server:
+                continue
+            env = storage_case_environment(config, server, mode)
+            result = run(
+                ["cargo", "test", "-p", "prisena-storage-access", "--locked", "--features", "ftps",
+                 "ftps::tests::capture::stock_fixed_parquet_uses_the_authenticated_data_channel",
+                 "--", "--ignored", "--exact", "--nocapture"],
+                cwd=REPOSITORY, env=env, capture=True, check=False, timeout=600,
+            )
+            passed = result.returncode == 0 and "test result: ok. 1 passed;" in result.stdout
+            captures.append({"server": server["name"], "mode": mode, "passed": passed})
+            log(f"  {server['name']} {mode} copy: {'passed' if passed else 'failed'}")
+            if not passed:
+                print(result.stdout[-2000:], result.stderr[-2000:], file=sys.stderr)
     source = REPOSITORY / "crates" / "prisena-storage-access"
     core = REPOSITORY / "crates" / "prisena-core"
     paths = sorted((source / "src").rglob("*.rs")) + sorted((core / "src").rglob("*.rs"))
     paths += [source / "Cargo.toml", core / "Cargo.toml", REPOSITORY / "Cargo.lock"]
     return {
         "cases": cases,
+        "captures": captures,
+        "parquet_sha256": hashlib.sha256((REPOSITORY / "test-data/prisena-demo.parquet").read_bytes()).hexdigest(),
         "commit": run(["git", "rev-parse", "HEAD"], cwd=REPOSITORY, capture=True).stdout.strip(),
         "source_sha256": {
             str(path.relative_to(REPOSITORY)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -912,7 +938,7 @@ def execute(args):
     passed = True
     if args.command == "up":
         try:
-            up(args.with_nosize)
+            up(args.with_nosize, with_parquet_copy=args.driver == "storage-access")
         except BaseException:
             down(args.remove_images)
             raise
@@ -976,7 +1002,7 @@ def execute(args):
         primary = None
         try:
             executable = build_driver_harness() if args.driver in ("formal", "both") else None
-            up(args.with_nosize)
+            up(args.with_nosize, with_parquet_copy=args.driver == "storage-access")
             combined["environment"] = environment()
             combined["environment"]["driver_test_binary"] = executable
             if args.driver in ("prototype", "both"):
@@ -985,7 +1011,8 @@ def execute(args):
             if args.driver == "storage-access":
                 report = storage_access_matrix()
                 combined["storage_access"] = report
-                passed = bool(report["cases"]) and all(case["passed"] for case in report["cases"])
+                cases = report["cases"] + report["captures"]
+                passed = bool(report["cases"] and report["captures"]) and all(case["passed"] for case in cases)
             if executable:
                 driver_matrix(executable)
                 passed = driver_capture(executable)

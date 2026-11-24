@@ -86,7 +86,7 @@ impl WireMeter {
         lock(&self.bytes).remaining()
     }
 
-    pub(super) fn begin_listing(&self) -> u64 {
+    pub(super) fn begin_transfer(&self) -> u64 {
         let mut bytes = lock(&self.bytes);
         bytes.remaining = bytes.operation.remaining() - bytes.cleanup_reserve;
         bytes.remaining
@@ -119,6 +119,7 @@ pub(super) struct MeteredTcp {
     socket: TcpStream,
     meter: Arc<WireMeter>,
     buffer: Box<[u8]>,
+    receive_remaining: Option<u64>,
 }
 
 impl MeteredTcp {
@@ -127,7 +128,12 @@ impl MeteredTcp {
             socket,
             meter,
             buffer: vec![0; BUFFER_BYTES].into_boxed_slice(),
+            receive_remaining: None,
         }
+    }
+
+    pub(super) fn bound_receive(&mut self, bytes: u64) {
+        self.receive_remaining = Some(bytes);
     }
 }
 
@@ -144,8 +150,12 @@ impl AsyncRead for MeteredTcp {
         let meter = &stream.meter;
         let mut bytes = lock(&meter.bytes);
         bytes.checkpoint().map_err(|reason| meter.refuse(reason))?;
-        let maximum =
-            (output.remaining().min(stream.buffer.len()) as u64).min(bytes.remaining()) as usize;
+        if stream.receive_remaining == Some(0) {
+            return Poll::Ready(Err(meter.refuse(StorageFailure::Protocol)));
+        }
+        let maximum = (output.remaining().min(stream.buffer.len()) as u64)
+            .min(bytes.remaining())
+            .min(stream.receive_remaining.unwrap_or(u64::MAX)) as usize;
         if maximum == 0 {
             return Poll::Ready(Err(
                 meter.refuse(StorageFailure::Limit(LimitAxis::WireBytes))
@@ -153,9 +163,13 @@ impl AsyncRead for MeteredTcp {
         }
         let mut input = ReadBuf::new(&mut stream.buffer[..maximum]);
         ready!(Pin::new(&mut stream.socket).poll_read(cx, &mut input))?;
+        let received = input.filled().len() as u64;
         bytes
-            .consumed(input.filled().len() as u64)
+            .consumed(received)
             .map_err(|reason| meter.refuse(reason))?;
+        if let Some(remaining) = &mut stream.receive_remaining {
+            *remaining -= received;
+        }
         output.put_slice(input.filled());
         Poll::Ready(Ok(()))
     }

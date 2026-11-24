@@ -4,7 +4,6 @@ use std::time::Instant;
 
 use rustls::ServerConfig;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::mpsc;
 use tokio_rustls::TlsAcceptor;
 
@@ -26,16 +25,6 @@ struct Fixture {
     abort_started: oneshot::Receiver<()>,
     release: oneshot::Sender<()>,
     commands: tokio::task::JoinHandle<Vec<String>>,
-}
-
-async fn expect_command(socket: &mut BufReader<impl AsyncRead + Unpin>, command: &str) {
-    let mut line = String::new();
-    socket.read_line(&mut line).await.unwrap();
-    assert_eq!(line, command);
-}
-
-async fn reply(socket: &mut BufReader<impl AsyncRead + AsyncWrite + Unpin>, response: &[u8]) {
-    socket.get_mut().write_all(response).await.unwrap();
 }
 
 async fn fixture(end: DataEnd, cleanup: bool) -> Fixture {

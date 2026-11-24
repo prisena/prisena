@@ -1,12 +1,15 @@
 # FTPS Connections, credentials and certificate trust
 
-> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+> The remote development build supports FTPS Connections, browsing and Open
+> Copy through Host Storage Access. The WP11–WP12 details below also preserve
+> their archive history.
+> [Host Storage Access](ARCHITECTURE.md#storage-access-layer) ·
+> [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access)
 
 
-**FTPS configuration, native vault-static password entry, certificate trust,
-the Mounted Root Check, Storage Browser listing and Open Copy are implemented
-on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is
-pending.**
+The archived opt-in path (`PRISENA_STORAGE_BROWSER=1`) provided FTPS
+configuration, native Vault password entry, certificate trust, the Mounted
+Root Check, Storage Browser listing and Open Copy.
 The Local/S3 default keeps FTPS disabled; WP-L removes the old Explorer
 fallback without changing protocol opt-in. Following the SFTP rule the
 owner accepted on 2026-10-31 ([#912](https://github.com/prisena/prisena/issues/912)),
@@ -363,10 +366,8 @@ file byte.
 
 ## Opening files
 
-**Open Copy is implemented on the opt-in path (WP12,
-[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md));
-native acceptance is pending**
-([Local acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
+**Open Copy** uses Host Storage Access on the remote development build.
+[Captured copy contract](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 Prisena never reads an FTPS file live: every range would need a new TLS data
 connection, an abort and, because an aborted control connection is retired, a
 new sign-in, so live FTPS reading is not qualified. Instead the Host copies
@@ -415,8 +416,9 @@ One Open Copy:
 
 Cancel closes the data connection first, then sends `ABOR`, waits for the
 `NOOP` sentinel and sends `QUIT`, or retires the control connection when it
-cannot be synchronized (ADR-0236 item 7). The Opening Tab shows "Copying from
-{server}… {done} of {total}" and then "Opening copy…".
+cannot be synchronized (ADR-0236 item 7). Revocation closes both sockets.
+The Opening Tab reports delivered bytes and shows the total when binary
+`SIZE` established it.
 
 Storage, release, labels, Copy Again, focusing an open copy and the bounds are
 those of SFTP ([SFTP Opening files](SFTP_CONNECTIONS.md#opening-files)): an

@@ -32,6 +32,7 @@ use crate::{
 
 use crate::session::VaultAdmission;
 
+pub use crate::budget::FTPS_CAPTURE_ENVELOPE;
 pub use crate::budget::ftps_directory_envelope;
 pub use browse::{
     BROWSE_WINDOW_BYTES, BROWSE_WINDOW_ENTRIES, FtpsBrowseAdmission, FtpsBrowseRequest,
@@ -39,6 +40,7 @@ pub use browse::{
     FtpsCleanupTicket, FtpsDirectoryEnd, FtpsDirectoryWindow, FtpsListingCounts,
 };
 pub use certificate::{CertificateFacts, ObservedCertificate, is_safe_certificate_text};
+pub use control::{FtpsCopy, FtpsCopyRequest, FtpsModifiedTime};
 pub use tls::CertificateDecision;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -202,6 +204,27 @@ impl StorageAccess {
         .await
     }
 
+    pub async fn copy_ftps(
+        &self,
+        request: FtpsCopyRequest,
+    ) -> Result<Reply<FtpsCopy>, StorageError> {
+        let operation = self.sessions.operation(request.scope)?;
+        self.dispatch(operation, None, move |operation, io| async move {
+            // Keep the original capture slot while any writer or resolver
+            // still owns work after the copy has stopped.
+            let _destination = Arc::clone(&request.destination);
+            let result = operation
+                .session
+                .backend
+                .copy_ftps(request, io.clone())
+                .await;
+            io.drain_tasks().await;
+            io.checkpoint()?;
+            result
+        })
+        .await
+    }
+
     pub async fn browse_ftps(
         &self,
         request: FtpsBrowseRequest,
@@ -302,6 +325,10 @@ impl FtpsBackend {
 }
 
 impl Backend for FtpsBackend {
+    fn copy_ftps(&self, request: FtpsCopyRequest, io: IoContext) -> BackendFuture<'_, FtpsCopy> {
+        Box::pin(async move { self.copy(request, &io).await })
+    }
+
     fn prepare_ftps_credentials(&self, io: IoContext) -> BackendFuture<'_, ()> {
         Box::pin(async move {
             let mut state = io.ftps_credentials().lock().await;
@@ -378,7 +405,7 @@ impl Backend for FtpsBackend {
                 &io,
                 admission,
                 FtpsBrowseStep::List,
-                wire.begin_listing(),
+                wire.begin_transfer(),
             ) {
                 Ok(ticket) => ticket,
                 Err(error) => {

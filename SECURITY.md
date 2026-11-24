@@ -676,8 +676,10 @@ A pinned operation needs the original Vault Binding. Vault Lock refuses
 new borrows, and replacing credentials or trust fences old sessions. For
 first contact, native Settings supply the endpoint and an unpinned
 certificate observation can proceed while the Vault is locked. TLS data
-connections use the control peer and the same leaf policy. This scope
-admits mounted path metadata and a bounded directory view.
+connections use the control peer and the same leaf policy. An Open Copy
+requires a confirmed pin before Vault unlock and a resumed data connection
+under the original control leaf. The Host checks the current Root and
+Binding at descriptor delivery.
 [FTPS Connections and Path Checks](docs/STORAGE_BROWSER.md#ftps-connections-and-path-checks)
 
 ## FTPS browsing boundary (ADR-0236)
@@ -967,8 +969,8 @@ acceptance are release gates.
 
 [ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
 selects explicit **Open Copy**. The remote development selection uses it
-for SFTP through Host Storage Access. FTPS capture follows in its own
-stage. The earlier WP12 implementation has a separate source-bound record.
+for SFTP and FTPS through Host Storage Access. The earlier WP12
+implementation has a separate source-bound record.
 [WP12 verification](docs/research/storage-browser-sftp-ftps-reading-verification-20261101.md)
 The guides are [SFTP Connections](docs/SFTP_CONNECTIONS.md#opening-files) and
 [FTPS Connections](docs/FTPS_CONNECTIONS.md#opening-files).
@@ -1172,7 +1174,7 @@ sandbox for hostile files or hostile SQL.
 - The paused S3 remote-reading Worker used an outbound network profile.
   The current HDFS Worker uses the local sandbox profile and reads through
   the Host.
-- SFTP Open Copy transfers the file into an unlinked temporary descriptor.
+- SFTP and FTPS Open Copy transfer the file into an unlinked temporary descriptor.
   The copy is plaintext on volumes without FileVault. Its SHA-256
   identifies the bytes the Host received.
   [Captured copies](#sftpftps-captured-copies-adr-0242)
