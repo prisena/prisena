@@ -1943,6 +1943,122 @@ Record failures and service/profile limitations separately from completed
 checks. D8 values are “已按 owner 授权委托采纳（2026-10-31），可由测量修正”; owner native B20 and S3 service
 qualification remain pending until this workflow is actually executed.
 
+## SFTP and FTPS Storage Access acceptance
+
+Build `build-configs/loopback-development.json` with a disposable macOS app
+identifier. From the current repository root, extract the pinned
+[session-long OpenSSH fixture](../spikes/storage-browser-sftp/README.md#archived-session-long-server-for-the-owner-smoke)
+into a temporary directory. Reserve its fixed container, volume and image
+names for this run.
+
+```sh
+ssh_fixture="$(mktemp -d)"
+git archive 71f2d41a173ad21a4ddeb5007a9e8af71e400bbb spikes/storage-browser-sftp |
+  tar -xf - -C "$ssh_fixture"
+ssh_fixture="$ssh_fixture/spikes/storage-browser-sftp"
+ssh_fixture_container=""
+if [ -z "$(docker ps -aq --filter 'name=^/prisena-sftp-owner$')" ] &&
+   [ -z "$(docker volume ls -q --filter 'name=^prisena-sftp-owner-data$')" ] &&
+   ! docker image inspect prisena-sftp-owner:openssh-10.3p1 >/dev/null 2>&1 &&
+   "$ssh_fixture/serve.sh" up --port 2222 &&
+   ssh_fixture_container="$(docker inspect --format '{{.Id}}' prisena-sftp-owner)"; then
+  docker exec -i --user browse "$ssh_fixture_container" sh -c \
+    'mkdir -p /data/capture && cat > /data/capture/demo.parquet' \
+    < test-data/prisena-demo.parquet
+fi
+```
+
+Use the generated OpenSSH fixture password from `work/client/password` in
+that directory. Tear down the fixture after the native run using the
+container ID recorded by its successful start.
+
+```sh
+if [ -n "${ssh_fixture_container:-}" ] &&
+   [ "$(docker inspect --format '{{.Id}}' prisena-sftp-owner 2>/dev/null)" = "$ssh_fixture_container" ]; then
+  "$ssh_fixture/serve.sh" down --remove-image
+fi
+```
+
+For FTPS, set `PRISENA_FTP_FIXTURE_RUN_ID` to a unique disposable run name
+and run `python3 -I spikes/storage-browser-ftp/harness/run.py up --driver storage-access`.
+It serves the same file as `/parquet-copy/demo.parquet`. Use its explicit
+ProFTPD endpoint and the password file from the run's configuration. Run
+`python3 -I spikes/storage-browser-ftp/harness/run.py down --remove-images`
+with the same FTPS run name at teardown.
+[FTPS harness](../spikes/storage-browser-ftp/README.md#host-storage-access)
+
+1. Save a Connection and the fixture's literal directory as a Mount. Store
+   the fixture credentials in the native Vault. Run Check Path and verify
+   first contact stops at the server's identity. Compare the full fingerprint
+   in the native review with the one obtained from the fixture separately.
+2. With the selectable facts focused, press Return once. The sheet closes
+   and review is still required. Reopen the sheet and repeat with Escape.
+   Reopen, compare the fingerprint and use the explicit Trust button.
+3. Check the directory and connect its Explorer Root. Open Copy on
+   `demo.parquet` and verify the copy kind and SHA-256 Revision. Lock the
+   Vault, close the Root and stop the fixture. Confirm the server's
+   loopback port refuses a new connection.
+4. On the original File Tab, fetch the next Preview window, open the
+   first `trip_id` data Page's detail and Bytes, and execute a new SQL run
+   with `SELECT COUNT(*) AS trips, SUM(trip_distance) AS miles FROM data`.
+   The published copy remains readable. Copy Again requires current
+   Mount authority.
+
+### Combined result on 2026-11-25
+
+Computer Use exercised the paired debug build from
+`7053f0f538f536f4e0e9305025bbc1964b36e54d` on macOS 27.0.1 (26A434) arm64.
+The Host SHA-256 was
+`ecd98cb24772f28fd2b2152792abc60aa76afec4847a993fd0bb48dd827448aa`.
+The bundled Worker used build ID `2f8f2c329e303e15` and SHA-256
+`10c9680378b9391fa360a04dd8a146b317603a2a79b862630ddff7ecebf718f3`.
+The two saved Mounts used stock OpenSSH 10.3p1 on port 63703 and explicit
+ProFTPD 1.3.9c on port 2124. The host-key and leaf-certificate fingerprints
+matched the fixtures' independently obtained values.
+
+| Check | SFTP | FTPS |
+| --- | --- | --- |
+| First contact | The locked Vault paused Explorer. After unlock, Check Path stopped at the host key before sending the user name or credential. | Check Path observed the leaf with the Vault locked and stopped before sending the user name or password. |
+| Native review | One Return with the facts focused closed the sheet. Escape canceled the repeated review. The explicit button recorded the matching key. | One Return with the facts focused closed the sheet. Escape canceled the repeated review. The explicit button recorded the matching leaf. |
+| Vault and path | Check Path reported a directory after trust. With the Vault locked, Copy Again opened the native unlock sheet. Canceling left the Vault locked and preserved the original copy. | Check Path prompted for unlock after trust. Canceling kept the Vault locked. After unlock, the server reported one name with authenticated completion. |
+| Copy and offline reads | The published SFTP copy remained open after Root close and after TCP port 63703 refused connections. | The published FTPS copy reported an exact transfer length. It remained open after Root close and after TCP port 2124 refused connections. Copy Again refused the detached Root. |
+
+Both copies were 346,300 bytes and showed Revision
+`sha256:78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+With the servers stopped and the Vault locked, each Preview fetched
+rows 50–99 of 6,000 from that Revision. Each Page #1 showed 128 values and
+opened its 140 bytes in the Hex and ASCII view. Both SQL runs returned
+6,000 and 271,740. The exact isolated application quit at the end.
+
+Moving Cancel to the default position alone left the SFTP sheet open on the
+first Return when the selectable facts had focus. The shared AppKit handler
+delivers that key to the active sheet that owns the event, and the completion
+removes the handler.
+
+The window-targeted revision `354a8f4c8fed83153f6fb0b3afe1293106f16a3c` used
+the same bundled Worker with Host SHA-256
+`c26e06b4371c831087f8cdb6b26ef3dd01a01a3fdf57ce3a67665b02d33a10fb`.
+Computer Use repeated both keys with the facts focused, using a new SFTP
+Connection on port 50554 and a changed FTPS leaf on port 2124. Both keys
+preserved the old FTPS pin. Explicit replacement of the independently
+matched leaf restored authenticated listing. Open Copy published both
+files. With the Vault locked, both Roots closed and both ports refusing
+TCP, new Preview windows and SQL runs matched the earlier offline results.
+
+The stock container runs used
+`3509835c908a6e08a5291583163f2638311030b5`, which has the same Storage
+Access and Core sources as the native build above. The three OpenSSH
+scenarios passed, including changed-key refusal, Vault Lock, capture
+revocation and quota release. All six FTPS browse and Path Check profiles
+and all seven capture profiles passed across vsftpd 3.0.5, Pure-FTPd 1.0.54
+and ProFTPD 1.3.9c. The FTPS cases included changed-pin refusal, implicit
+and explicit TLS, and capture from the opt-in Pure-FTPd no-SIZE fixture.
+Both harnesses verified cleanup of their owned containers.
+[SFTP harness](../spikes/storage-browser-sftp/README.md#host-storage-access) ·
+[FTPS harness](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
+[Connection lifetime assessment](STORAGE_BROWSER.md#sftp-and-ftps-connection-lifetime) ·
+[#1248](https://github.com/prisena/prisena/issues/1248)
+
 ## SFTP Connections WP10b — owner smoke pending
 
 This is a checklist, **not native acceptance**. Rust tests cover the settings

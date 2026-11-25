@@ -141,8 +141,41 @@ The coverage reports server truncation and names the client could not
 represent. Cancellation drops the data socket first. A live control
 connection can then use separate bounded tickets for ABOR, the NOOP
 sentinel and QUIT. The session retires when the operation ends.
-File reads are tracked in the captured-copy stage.
-[FTPS captured copies](https://github.com/prisena/prisena/issues/1247)
+**Open Copy** captures a declared Parquet file through its own control
+connection and protected passive data connection. The copy has its own
+SHA-256 Revision. Preview, Page reads and SQL use the published descriptor.
+[FTPS Open Copy](FTPS_CONNECTIONS.md#opening-files)
+
+### SFTP and FTPS connection lifetime
+
+Both protocols open a fresh connection for each network operation.
+Operations that authenticate acquire their own Vault material for the
+original Binding and recheck authorization. Lock fences later acquisitions.
+Binding or trust changes revoke the old authority and fence late results.
+A published copy retains its local descriptor until the Inspection Session closes.
+
+- SFTP uses one SFTP channel. Synchronized channels can drain EOF-first.
+  A canceled copy with unresolved requests retires its socket locally.
+  Ending the connection with the operation bounds the lifetime of any
+  channel entry russh 0.65.0 retains after client-first CLOSE (R1).
+  One channel with its own read path addresses R2 and R3. The handler ends
+  the operation on rekey because that exchange does not recheck the pinned
+  key (R4). Cross-operation reuse still needs a bound for R1, the same
+  single-channel discipline and rotation before rekey.
+  [ADR-0237 item 8](decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md#decision)
+- FTPS rechecks the original Binding and the pinned control certificate
+  on each new connection. The TLS configuration and bounded resumption
+  cache belong to that operation's control and passive data connections.
+  On interruption, ABOR and the NOOP sentinel precede QUIT on a
+  synchronized control connection under the cleanup allowances. Reuse
+  across operations still needs proof of the original Binding, trust and
+  revocation checks for every operation.
+  [ADR-0236](decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md#decision)
+
+The restart approval permits reuse after those checks are demonstrated.
+The verified lifecycle for both protocols remains one connection per operation.
+[ADR-0298 item 2](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md#decision) ·
+[#1248](https://github.com/prisena/prisena/issues/1248)
 
 ### Observation contract and earlier implementations
 

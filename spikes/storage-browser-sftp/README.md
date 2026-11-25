@@ -166,11 +166,10 @@ copy of this crate whose manifest and lockfile differed only in the russh pin.
 
 ## Archived session-long server for the owner smoke
 
-The following WP10b commands were run from the pinned archive. The current
-session-long native fixture is part of the F6 acceptance work.
+The following WP10b commands were run from the pinned archive.
 [Archived `serve.sh`](https://github.com/prisena/prisena/blob/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/storage-browser-sftp/serve.sh) ·
 [Historical native smoke](../../docs/LOCAL_ACCEPTANCE.md#storage-browser-owner-session--all-pending-work-packages) ·
-[F6 acceptance](https://github.com/prisena/prisena/issues/1248)
+[Combined native acceptance](../../docs/LOCAL_ACCEPTANCE.md#sftp-and-ftps-storage-access-acceptance)
 
 ```sh
 ./serve.sh up [--port N]         # 127.0.0.1:2222 unless --port; prints the paths and host-key fingerprints

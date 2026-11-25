@@ -1,7 +1,7 @@
 # Architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock HDFS.
+> uses the Host Storage Access Layer for stock HDFS, S3, SFTP and FTPS.
 > [Storage Access Layer](#storage-access-layer) · [Storage Browser](STORAGE_BROWSER.md)
 
 Prisena is a macOS data engineering application under development. This
@@ -1063,6 +1063,12 @@ and Path Checks and directory browsing. The SIMPLE and Kerberos profiles
 support single-file Parquet Open, Preview, Page reads and SQL.
 [HDFS reading](HDFS_REMOTE_READING.md) ·
 [Stock fixture](../spikes/hdfs-app-acceptance/README.md)
+
+S3 supplies Parquet reads over the same Range Channel. SFTP and FTPS open a
+fresh connection per operation. Open Copy uses one bounded operation to
+capture the file; the Session reads its local descriptor after publication.
+[S3 browsing](STORAGE_BROWSER.md#s3-on-the-remote-development-selection) ·
+[SFTP and FTPS connection lifetime](STORAGE_BROWSER.md#sftp-and-ftps-connection-lifetime)
 
 On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol

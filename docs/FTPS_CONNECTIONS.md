@@ -5,7 +5,7 @@
 > their archive history.
 > [Host Storage Access](ARCHITECTURE.md#storage-access-layer) ·
 > [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
-> [Native Open Copy verification](../spikes/storage-browser-ftp/README.md#native-open-copy-verification-on-2026-11-25)
+> [Native trust and Open Copy](LOCAL_ACCEPTANCE.md#sftp-and-ftps-storage-access-acceptance)
 
 
 The archived opt-in path (`PRISENA_STORAGE_BROWSER=1`) provided FTPS

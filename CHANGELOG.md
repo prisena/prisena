@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Make Cancel the default in the native SFTP host-key and FTPS certificate
+  sheets. Return and Escape cancel the review.
+  [#1248](https://github.com/prisena/prisena/issues/1248)
+
 - Propose how Delta, Paimon, Iceberg and Hudi tables could be read on HDFS
   and S3: a table range scope per Job, Sessions pinned to the opened version,
   new budget axes, Delta first and eight decisions for the owner. Nothing is
