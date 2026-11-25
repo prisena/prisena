@@ -1,8 +1,8 @@
 # Building Prisena
 
 > The default product reads local filesystem sources. The opt-in remote
-> development selection enables stock HDFS. Earlier controlled HDFS, S3,
-> SFTP and FTPS stages belong to the paused implementation.
+> development selection enables stock HDFS, S3, SFTP and FTPS through Host
+> Storage Access.
 > [Build selection](#selection)
 
 Prisena is one engine-free Host (`prisena-core` plus the Tauri package
@@ -735,9 +735,9 @@ and sidecar.
 
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Connections Activity and derives the Host's `remote-sources`
-feature for HDFS settings, Check, browsing and Open, S3 settings, browsing
-and Open, SFTP settings and browsing, FTPS settings and Path Checks, and
-the native Credential Vault.
+feature for the native Credential Vault and remote Connections, Checks and
+browsing. HDFS and S3 Parquet files use Open. SFTP and FTPS Parquet files
+use Open Copy.
 The Vault's SQLCipher crate is an optional dependency of the macOS
 Host. The flag also selects the Worker's `remote-sources` feature. A selected
 Parquet plugin then admits Range Channel operations. The loopback development

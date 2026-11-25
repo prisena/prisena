@@ -5,7 +5,7 @@
 > also preserve their archive history.
 > [Current browsing](STORAGE_BROWSER.md#sftp-on-the-remote-development-selection) ·
 > [Host Storage Access](ARCHITECTURE.md#storage-access-layer) ·
-> [Captured copy verification](../spikes/storage-browser-sftp/README.md#captured-copy-verification-on-2026-11-24)
+> [Native trust and Open Copy](LOCAL_ACCEPTANCE.md#sftp-and-ftps-storage-access-acceptance)
 
 
 The archived opt-in path (`PRISENA_STORAGE_BROWSER=1`) provided SFTP

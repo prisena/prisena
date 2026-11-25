@@ -6,6 +6,8 @@
 > [ADR-0297](../decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)、
 > [ADR-0298](../decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)、
 > [ADR-0299](../decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)。
+> SFTP 和 FTPS 的容器与原生验收见[验收记录](../LOCAL_ACCEPTANCE.md#sftp-and-ftps-storage-access-acceptance)。
+> 两种协议均采用[每操作一条连接](../STORAGE_BROWSER.md#sftp-and-ftps-connection-lifetime)。
 
 ## 1. 所有者的决定
 
