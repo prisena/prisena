@@ -11,20 +11,21 @@
 //! server certificate text is already printable ASCII), so no line break,
 //! padding run or invisible character reaches the layout either.
 //!
-//! Both sheets keep Return on Cancel, never on trusting. NSAlert gives a
-//! button only one key equivalent, and a Cancel button that takes Return no
-//! longer takes Escape (an AppKit probe showed Escape then pressed nothing),
-//! so a zero-size borderless button in the accessory view takes Escape and
-//! clicks Cancel.
+//! Both sheets put Cancel in AppKit's default button position for Return.
+//! A zero-size button in the accessory view handles Escape and clicks Cancel.
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSButton, NSFont, NSFontWeightRegular, NSMutableParagraphStyle,
-    NSScrollView, NSTextView, NSView,
+    NSAlert, NSAlertSecondButtonReturn, NSAutoresizingMaskOptions, NSButton, NSFont,
+    NSFontWeightRegular, NSModalResponse, NSMutableParagraphStyle, NSScrollView, NSTextView,
+    NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use std::cell::RefCell;
+use tokio::sync::oneshot;
 
 /// Labels are padded to this many columns; values start here.
 pub(crate) const LABEL_COLUMNS: usize = 15;
@@ -36,9 +37,46 @@ fn rect(width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height))
 }
 
+pub(crate) fn present_confirmation(
+    alert: &NSAlert,
+    owner: &NSWindow,
+    trust_title: &str,
+    facts: &str,
+    facts_size: NSSize,
+    sender: oneshot::Sender<Result<bool, &'static str>>,
+    unavailable: &'static str,
+) {
+    // NSAlert routes Return to the first button. Keep the button order and
+    // response handling together so only the second button can grant trust.
+    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    cancel.setKeyEquivalent(&NSString::from_str("\r"));
+    let trust = alert.addButtonWithTitle(&NSString::from_str(trust_title));
+    trust.setKeyEquivalent(&NSString::from_str(""));
+    let Some(accessory) = facts_accessory(
+        alert.mtm(),
+        facts,
+        facts_size.width,
+        facts_size.height,
+        &cancel,
+    ) else {
+        let _ = sender.send(Err(unavailable));
+        return;
+    };
+    alert.setAccessoryView(Some(&accessory));
+    alert.layout();
+
+    let sender = RefCell::new(Some(sender));
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        if let Some(sender) = sender.borrow_mut().take() {
+            let _ = sender.send(Ok(response == NSAlertSecondButtonReturn));
+        }
+    });
+    alert.beginSheetModalForWindow_completionHandler(owner, Some(&completion));
+}
+
 /// The selectable, always-scrollable monospaced facts with the hanging
 /// indent, plus the zero-size Escape button that clicks `cancel`.
-pub(crate) fn facts_accessory(
+fn facts_accessory(
     main_thread: MainThreadMarker,
     facts: &str,
     width: f64,

@@ -18,15 +18,13 @@
 //! button. Observations come only from control connections, so what the
 //! guidance says was sent describes the connection whose certificate this is.
 
-use crate::macos_trust_sheet::{LABEL_COLUMNS, facts_accessory};
-use block2::RcBlock;
+use crate::macos_trust_sheet::{LABEL_COLUMNS, present_confirmation};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSWindow};
-use objc2_foundation::NSString;
+use objc2_app_kit::{NSAlert, NSAlertStyle, NSWindow};
+use objc2_foundation::{NSSize, NSString};
 use prisena_core::connection_registry::FtpsCertificateObservationKind;
 use prisena_core::ftps_certificate::FtpsCertificateReview;
 use prisena_core::workspace_root::{FtpsCertificateFactsV1, FtpsModeV1, escape_for_native_display};
-use std::cell::RefCell;
 use tauri::{Runtime, WebviewWindow};
 
 const FACTS_WIDTH: f64 = 560.0;
@@ -89,38 +87,20 @@ fn present(
         facts.observed.kind,
         facts.observed.mode,
     )));
-    let trust = alert.addButtonWithTitle(&NSString::from_str(if changed {
+    let trust_title = if changed {
         "Replace Trusted Certificate"
     } else {
         "Trust Certificate"
-    }));
-    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-    // Never a default for trusting: Return cancels, and so does Escape
-    // (through the accessory's Escape button).
-    trust.setKeyEquivalent(&NSString::from_str(""));
-    cancel.setKeyEquivalent(&NSString::from_str("\r"));
-    // Selectable monospaced facts, so a fingerprint can be compared or copied.
-    let Some(accessory) = facts_accessory(
-        main_thread,
-        &facts_text(facts),
-        FACTS_WIDTH,
-        FACTS_HEIGHT,
-        &cancel,
-    ) else {
-        let _ = sender.send(Err("ftpsCertificateSheetUnavailable"));
-        return;
     };
-    alert.setAccessoryView(Some(&accessory));
-    alert.layout();
-    let _ = alert.window().makeFirstResponder(Some(&cancel));
-
-    let sender = RefCell::new(Some(sender));
-    let completion = RcBlock::new(move |response: NSModalResponse| {
-        if let Some(sender) = sender.borrow_mut().take() {
-            let _ = sender.send(Ok(response == NSAlertFirstButtonReturn));
-        }
-    });
-    alert.beginSheetModalForWindow_completionHandler(owner, Some(&completion));
+    present_confirmation(
+        &alert,
+        owner,
+        trust_title,
+        &facts_text(facts),
+        NSSize::new(FACTS_WIDTH, FACTS_HEIGHT),
+        sender,
+        "ftpsCertificateSheetUnavailable",
+    );
 }
 
 fn title(kind: FtpsCertificateObservationKind) -> &'static str {
