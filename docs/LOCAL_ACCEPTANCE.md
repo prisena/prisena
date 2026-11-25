@@ -1956,14 +1956,28 @@ ssh_fixture="$(mktemp -d)"
 git archive 71f2d41a173ad21a4ddeb5007a9e8af71e400bbb spikes/storage-browser-sftp |
   tar -xf - -C "$ssh_fixture"
 ssh_fixture="$ssh_fixture/spikes/storage-browser-sftp"
-"$ssh_fixture/serve.sh" up --port 2222
-docker exec -i --user browse prisena-sftp-owner sh -c \
-  'mkdir -p /data/capture && cat > /data/capture/demo.parquet' \
-  < test-data/prisena-demo.parquet
+ssh_fixture_container=""
+if [ -z "$(docker ps -aq --filter 'name=^/prisena-sftp-owner$')" ] &&
+   [ -z "$(docker volume ls -q --filter 'name=^prisena-sftp-owner-data$')" ] &&
+   ! docker image inspect prisena-sftp-owner:openssh-10.3p1 >/dev/null 2>&1 &&
+   "$ssh_fixture/serve.sh" up --port 2222 &&
+   ssh_fixture_container="$(docker inspect --format '{{.Id}}' prisena-sftp-owner)"; then
+  docker exec -i --user browse "$ssh_fixture_container" sh -c \
+    'mkdir -p /data/capture && cat > /data/capture/demo.parquet' \
+    < test-data/prisena-demo.parquet
+fi
 ```
 
 Use the generated OpenSSH fixture password from `work/client/password` in
-that directory. At teardown run `"$ssh_fixture/serve.sh" down --remove-image`.
+that directory. Tear down the fixture after the native run using the
+container ID recorded by its successful start.
+
+```sh
+if [ -n "${ssh_fixture_container:-}" ] &&
+   [ "$(docker inspect --format '{{.Id}}' prisena-sftp-owner 2>/dev/null)" = "$ssh_fixture_container" ]; then
+  "$ssh_fixture/serve.sh" down --remove-image
+fi
+```
 
 For FTPS, set `PRISENA_FTP_FIXTURE_RUN_ID` to a unique disposable run name
 and run `python3 -I spikes/storage-browser-ftp/harness/run.py up --driver storage-access`.
