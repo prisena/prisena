@@ -4,7 +4,8 @@
 > Copy through Host Storage Access. The WP11–WP12 details below also preserve
 > their archive history.
 > [Host Storage Access](ARCHITECTURE.md#storage-access-layer) ·
-> [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access)
+> [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
+> [Native Open Copy verification](../spikes/storage-browser-ftp/README.md#native-open-copy-verification-on-2026-11-25)
 
 
 The archived opt-in path (`PRISENA_STORAGE_BROWSER=1`) provided FTPS
@@ -521,8 +522,8 @@ owner's 2026-10-31 rules, not D8 values.
 
 ## Not implemented
 
-Native acceptance, of browsing and of Open Copy; reading FTPS files live (not
-qualified), copies above 512 MiB, directories and tables, resumed copies and
+Reading FTPS files live (not qualified), copies above 512 MiB, directories
+and tables, resumed copies and
 Open Copy on the default path ([Opening files](#opening-files)); system-root or private
 CA trust; renewal-tolerant pins; plaintext FTP, anonymous access and LIST
 parsing (excluded by D7 and ADR-0236); exporting trust records; separate
