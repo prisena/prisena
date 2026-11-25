@@ -17,7 +17,7 @@ use prisena_format_plugin_contract::grpc_wire::{
 use prisena_format_plugin_contract::{MAX_SOURCE_PATH_BYTES, OperationDeclarationV1};
 use prisena_format_plugin_host::{issue_read_only_extension, open_without_links};
 
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 use crate::captured_copy::{CopyIntent, SealedCapture, copy_failure};
 use crate::{SelectedHostError, SelectedHostErrorCode, range_job::RangeBinding};
 
@@ -35,11 +35,11 @@ pub(crate) struct DelegatedSource {
     local_candidate: Option<Arc<prisena_format_plugin_host::root_handle::HeldCandidate>>,
     // Last-Drop payment follows every accepted source/Session alias.
     browser_owner: Option<Arc<dyn Send + Sync>>,
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     copy: Option<Arc<CopyAuthority>>,
 }
 
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 pub(crate) struct CopyAuthority {
     pub intent: Arc<CopyIntent>,
     pub provenance: prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance,
@@ -48,7 +48,7 @@ pub(crate) struct CopyAuthority {
     descriptor: std::sync::Mutex<Option<File>>,
 }
 
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 pub(crate) enum CopyWorkerOwner {
     Opening,
     Publishing {
@@ -58,14 +58,14 @@ pub(crate) enum CopyWorkerOwner {
     Session(String),
 }
 
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 struct CopyLease {
     // Drop the witness descriptor before returning its disk reservation.
     witness: File,
     _quota: Arc<dyn Send + Sync>,
 }
 
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 impl CopyAuthority {
     pub(crate) fn quota_live(&self) -> bool {
         self.quota
@@ -144,7 +144,7 @@ impl fmt::Debug for PreparedLocalGrant {
 }
 
 impl DelegatedSource {
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn captured_copy(
         reference: String,
         capture: SealedCapture,
@@ -202,7 +202,7 @@ impl DelegatedSource {
         })
     }
 
-    #[cfg(feature = "sftp")]
+    #[cfg(any(feature = "sftp", feature = "ftps"))]
     pub(crate) fn copy_authority(&self) -> Option<&Arc<CopyAuthority>> {
         self.copy.as_ref()
     }
@@ -226,7 +226,7 @@ impl DelegatedSource {
             range: Some(bound),
             local_candidate: None,
             browser_owner: None,
-            #[cfg(feature = "sftp")]
+            #[cfg(any(feature = "sftp", feature = "ftps"))]
             copy: None,
         })
     }
@@ -289,7 +289,7 @@ impl DelegatedSource {
             range: None,
             local_candidate: None,
             browser_owner: None,
-            #[cfg(feature = "sftp")]
+            #[cfg(any(feature = "sftp", feature = "ftps"))]
             copy: None,
         })
     }
@@ -323,7 +323,7 @@ impl DelegatedSource {
             range: None,
             local_candidate: Some(candidate),
             browser_owner: None,
-            #[cfg(feature = "sftp")]
+            #[cfg(any(feature = "sftp", feature = "ftps"))]
             copy: None,
         })
     }
@@ -354,7 +354,7 @@ impl DelegatedSource {
         mut self,
         source_reference: String,
     ) -> Result<Self, SelectedHostError> {
-        #[cfg(feature = "sftp")]
+        #[cfg(any(feature = "sftp", feature = "ftps"))]
         if self.copy.is_some() {
             return Err(copy_failure("connectionChanged"));
         }
@@ -381,7 +381,7 @@ impl DelegatedSource {
         declaration: &OperationDeclarationV1,
         deadline: Instant,
     ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
-        #[cfg(feature = "sftp")]
+        #[cfg(any(feature = "sftp", feature = "ftps"))]
         if let Some(copy) = &self.copy {
             use prisena_format_plugin_contract::OperationAuthorityKindV1;
             if declaration.local_file_read_lease.is_some()

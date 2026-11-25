@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use crate::workspace_browser::application::{
 use crate::workspace_browser::wire::*;
 
 use super::{FtpsMountedRootSettingsV1, RemoteRootFileOpen, RemoteRootTransport, fixture};
+use crate::workspace_root::RemoteRecognition;
 
 struct Explorer {
     browser: Arc<ApplicationBrowser>,
@@ -67,14 +69,22 @@ impl Explorer {
     }
 
     async fn until(&mut self, expected: impl Fn(&BrowserViewStatus) -> bool) -> BrowserViewStatus {
+        self.until_observation(|status, _| expected(status).then(|| status.clone()))
+            .await
+    }
+
+    async fn until_observation<T>(
+        &mut self,
+        mut expected: impl FnMut(&BrowserViewStatus, &[BrowserEntry]) -> Option<T>,
+    ) -> T {
         let mut last = None;
         tokio::time::timeout(Duration::from_secs(12), async {
             loop {
                 let event = self.events.recv().await.expect("FTPS Explorer event");
-                let (status, committed) = match event.body {
-                    BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Complete { window } } => (window.status, true),
-                    BrowserEventBody::Patch { patch } => (patch.status, true),
-                    BrowserEventBody::Status { status } => (status.state, status.committed_view.is_some()),
+                let (status, entries, committed) = match event.body {
+                    BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Complete { window } } => (window.status, window.entries, true),
+                    BrowserEventBody::Patch { patch } => (patch.status, patch.upserts, true),
+                    BrowserEventBody::Status { status } => (status.state, Vec::new(), status.committed_view.is_some()),
                     _ => continue,
                 };
                 self.view = BrowserViewRef { lease: event.lease, epoch: event.epoch };
@@ -84,8 +94,8 @@ impl Explorer {
                         &json!({"requestSequence": self.sequence, "view": self.view, "sequence": event.sequence}),
                         None, Ok(()));
                 }
-                if expected(&status) {
-                    break status;
+                if let Some(result) = expected(&status, &entries) {
+                    break result;
                 }
                 last = Some(status);
             }
@@ -158,7 +168,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
         .unwrap();
     let remote = root.remote.unwrap();
     assert_eq!(remote.transport, RemoteRootTransport::FtpsPinnedCertificate);
-    assert_eq!(remote.file_open, RemoteRootFileOpen::None);
+    assert_eq!(remote.file_open, RemoteRootFileOpen::captured_copy());
     let browser = ApplicationBrowser::new().unwrap();
     let doc = browser.document();
     let permit = browser.reserve_preparation(&doc).unwrap();
@@ -169,6 +179,10 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
             root.root_id.clone(),
             &permit,
             Arc::clone(&storage),
+            Some(RemoteRecognition::new(BTreeMap::from([(
+                "parquet".into(),
+                [".parquet".into()].into(),
+            )]))),
         )
         .await
         .unwrap();
@@ -194,8 +208,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
     let pinned = fixture.select();
     assert_eq!(pinned.connection.key.trust_epoch, 1);
     let rebound = workbench
-        .workspace()
-        .rebind_ftps(&explorer.root, &initial_mount, pinned.clone())
+        .rebind_ftps_workspace(&explorer.root, &initial_mount, pinned.clone())
         .unwrap();
     assert_eq!(rebound.root_id, explorer.root);
     explorer.browser.rebind_ftps_root(&explorer.root, &pinned);
@@ -216,25 +229,45 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
     storage.set_vault_locked(false);
     explorer.activate();
     if fixture.supports_mlsd {
-        let status = explorer
-            .until(|status| {
-                status.coverage.observed_entries > 0
-                    && matches!(
-                        status.coverage.traversal,
-                        BrowserTraversal::CompletedTraversal {
-                            basis: BrowserCompletenessBasis::ServerReported
-                        } | BrowserTraversal::Truncated {
-                            reason: BrowserLimitReason::ServerTruncation
-                        } | BrowserTraversal::Partial {
-                            reason: BrowserLimitReason::UnrepresentableEntries,
-                            ..
-                        }
-                    )
+        let mut parquet = None;
+        let (status, display_id) = explorer
+            .until_observation(|status, entries| {
+                if let Some(entry) = entries.iter().find(|entry| {
+                    entry.name.display == "regular.parquet"
+                        && matches!(&entry.recognition, BrowserRecognition::Candidates { candidates }
+                            if candidates.iter().any(|candidate| candidate.format_id == "parquet"))
+                }) {
+                    parquet = Some(entry.display_id.clone());
+                }
+                matches!(
+                    status.coverage.traversal,
+                    BrowserTraversal::CompletedTraversal {
+                        basis: BrowserCompletenessBasis::ServerReported
+                    } | BrowserTraversal::Truncated {
+                        reason: BrowserLimitReason::ServerTruncation
+                    } | BrowserTraversal::Partial {
+                        reason: BrowserLimitReason::UnrepresentableEntries,
+                        ..
+                    }
+                )
+                .then_some(())?;
+                parquet.clone().map(|display_id| (status.clone(), display_id))
             })
             .await;
         assert_eq!(
             status.navigation.comparator,
             BrowserComparator::NoGlobalOrder
+        );
+        let selection = BrowserOpenSelection::CurrentNameBinding {
+            view: explorer.view.clone(),
+            display_id,
+        };
+        assert!(
+            explorer
+                .browser
+                .prepare_open(&explorer.doc, &selection)
+                .unwrap()
+                .is_captured_copy()
         );
     } else {
         explorer
@@ -247,8 +280,7 @@ async fn saved_mount_browses_after_original_certificate_confirmation() {
     let mut edited = pinned.clone();
     edited.root = FtpsMountedRootSettingsV1::new("/skips").unwrap();
     let rebound = workbench
-        .workspace()
-        .rebind_ftps(&explorer.root, &pinned, edited.clone())
+        .rebind_ftps_workspace(&explorer.root, &pinned, edited.clone())
         .unwrap();
     assert_eq!(rebound.root_id, explorer.root);
     assert!(rebound.display_path.ends_with("/skips"));

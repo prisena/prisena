@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -12,6 +12,17 @@ use crate::{EntryKind, FtpsFailure, LIST_DIRECTORY_ENVELOPE, lock};
 use super::*;
 
 mod browse;
+mod capture;
+
+async fn expect_command(socket: &mut BufReader<impl AsyncRead + Unpin>, command: &str) {
+    let mut line = String::new();
+    socket.read_line(&mut line).await.unwrap();
+    assert_eq!(line, command);
+}
+
+async fn reply(socket: &mut BufReader<impl AsyncRead + AsyncWrite + Unpin>, response: &[u8]) {
+    socket.get_mut().write_all(response).await.unwrap();
+}
 
 struct FixtureSource {
     key: StorageSessionKey,

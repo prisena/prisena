@@ -20,6 +20,10 @@ for name in ok change cancel; do
   head -c 1048576 /dev/zero > "$root/capture/$name.bin"
 done
 touch -m -t 202001010000 "$root/capture/change.bin"
+if [ -f /seed-prisena-demo.parquet ]; then
+  mkdir -p "$root/parquet-copy"
+  cp /seed-prisena-demo.parquet "$root/parquet-copy/demo.parquet"
+fi
 # WP11b MLST probe: a directory the FTP user cannot search or read, with a
 # child it therefore cannot stat (MLST answers 550 for the child; the
 # directory itself is typed, then MLSD answers 550).

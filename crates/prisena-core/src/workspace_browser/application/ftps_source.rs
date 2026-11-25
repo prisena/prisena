@@ -5,7 +5,7 @@ use prisena_storage_access::StorageAccess;
 use super::*;
 use crate::{
     workspace_browser::driver::ftps::{FtpsDriver, FtpsRootSpec},
-    workspace_root::FtpsWorkspaceMount,
+    workspace_root::{FtpsWorkspaceMount, RemoteRecognition},
 };
 
 impl ApplicationBrowser {
@@ -29,6 +29,7 @@ impl ApplicationBrowser {
         root_id: String,
         permit: &BrowserPreparationPermit,
         storage: Arc<StorageAccess>,
+        recognition: Option<RemoteRecognition>,
     ) -> Result<(), BrowserCommandRefusal> {
         let _initializing = self.initializing.lock().await;
         permit.check()?;
@@ -42,7 +43,7 @@ impl ApplicationBrowser {
             return Ok(());
         }
         let version = self.preparation_version();
-        self.install_ftps(&document, &root_id, &source, storage, version)?;
+        self.install_ftps(&document, &root_id, &source, storage, version, recognition)?;
         if workbench
             .workspace()
             .ftps_source(&root_id)
@@ -72,6 +73,7 @@ impl ApplicationBrowser {
         source: &FtpsWorkspaceMount,
         storage: Arc<StorageAccess>,
         version: u64,
+        recognition: Option<RemoteRecognition>,
     ) -> Result<(), BrowserCommandRefusal> {
         self.source_current(document, root)?;
         let root_id = BrowserRootId(root.to_owned());
@@ -108,7 +110,7 @@ impl ApplicationBrowser {
         }
         state.mount = mount;
         state.local_handle = None;
-        state.recognizer = None;
+        state.recognizer = recognition.map(super::recognition::Recognizer::CapturedCopy);
         state.engine = Some(Engine::Ftps(browser));
         state.engine_version = Some(version);
         state.binding = Some(binding);

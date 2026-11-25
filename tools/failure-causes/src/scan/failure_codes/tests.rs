@@ -441,6 +441,96 @@ fn retains_range_job_codes_outside_the_local_default_product() {
 }
 
 #[test]
+fn captured_copy_producers_follow_the_remote_build_selection() {
+    let core = source(
+        "crates/prisena-core",
+        &["captured_copy", "intent"],
+        r#"
+        #![cfg(any(feature = "sftp", feature = "ftps"))]
+        pub fn copy_failure(code: &str) {
+            OperationFailureV1 { code: code.into(), subject: "capturedCopy".into() };
+        }
+        fn report() { copy_failure("captureQuota"); }
+        "#,
+    );
+    let capture = source(
+        "crates/prisena-core",
+        &["captured_copy"],
+        "pub use intent::copy_failure;",
+    );
+    let core_exports = source(
+        "crates/prisena-core",
+        &[],
+        "pub use captured_copy::copy_failure as captured_copy_refusal;",
+    );
+    let native = source(
+        "src-tauri",
+        &["host", "open_copy"],
+        r#"
+        #![cfg(prisena_remote_sources)]
+        use prisena_core::{captured_copy_refusal as copy_error};
+        fn report() {
+            copy_error("vaultCanceled");
+            {
+                use crate::ignore as copy_error;
+                copy_error("ordinaryValue");
+            }
+        }
+        "#,
+    );
+    let native_root = source("src-tauri", &[], "fn ignore(_code: &str) {}");
+    let sources = [core, capture, core_exports, native, native_root];
+    let mut selection = product();
+    let local = Inventory::discover(&sources, &selection);
+    selection.remote_sources = true;
+    let remote = Inventory::discover(&sources, &selection);
+    for code in ["captureQuota", "vaultCanceled"] {
+        assert_eq!(entry(&local, code).subjects, ["capturedCopy".into()].into());
+        assert!(!entry(&local, code).default_product);
+        assert!(entry(&remote, code).default_product);
+    }
+    assert!(
+        !remote
+            .codes
+            .iter()
+            .any(|entry| entry.code == "ordinaryValue")
+    );
+}
+
+#[test]
+fn forwarded_codes_follow_the_import_and_reexport_conditions() {
+    let core = source(
+        "crates/prisena-core",
+        &[],
+        r#"
+        pub fn deliver(code: &str) {
+            OperationFailureV1 { code: code.into(), subject: "job".into() };
+        }
+        #[cfg(feature = "ftps")]
+        pub use deliver as remote_delivery;
+        "#,
+    );
+    let native = source(
+        "src-tauri",
+        &[],
+        r#"
+        mod fallback { pub fn deliver(_code: &str) {} }
+        use fallback::*;
+        #[cfg(prisena_remote_sources)]
+        use prisena_core::remote_delivery as deliver;
+        fn report() { deliver("remoteDeliveryRefused"); }
+        "#,
+    );
+    let sources = [core, native];
+    let mut selection = product();
+    let local = Inventory::discover(&sources, &selection);
+    selection.remote_sources = true;
+    let remote = Inventory::discover(&sources, &selection);
+    assert!(!entry(&local, "remoteDeliveryRefused").default_product);
+    assert!(entry(&remote, "remoteDeliveryRefused").default_product);
+}
+
+#[test]
 fn keeps_the_existing_label_across_a_conditional_local_rebinding() {
     let input = source(
         "crates/prisena-format-worker-runtime",

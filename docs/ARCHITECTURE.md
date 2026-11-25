@@ -1215,7 +1215,7 @@ The backend uses `MLST` for metadata and `MLSD` for directory names.
 It responds to an authenticated TLS end before checking the server's
 transfer completion. Its directory evidence retains the Pure-FTPd
 truncation indication and any PASV-advertised endpoint. The client dials
-the control peer's address. Both sockets share the operation's 64 MiB wire
+the control peer's address. Both directory sockets share a 64 MiB wire
 ceiling. The Explorer Driver takes one ticket for authentication and one
 for MLSD. Each output window admits up to 128 entries and 8 MiB of
 plaintext data under that stream. At most two FTPS operations hold
@@ -1230,8 +1230,17 @@ locally. On the remote development selection, native
 Connections save FTPS passwords in PFTP Vault records and confirm a
 certificate from an exact control-connection observation. Check Path uses
 one session for MLST and a bounded MLSD view of an admitted directory.
+Open Copy owns a fresh 10-minute storage operation and one private EPSV data
+connection. The data handshake must resume the original control session and
+carry its authenticated leaf. The Host requires `MLST` size and modify facts,
+compares a reported `unique`, and rechecks those facts after the transfer.
+Binary `SIZE` supplies the exact length when advertised. Otherwise the copy
+reserves 512 MiB and takes its length from TLS `close_notify`, EOF and a final
+226 or 250. The copy meter covers its bounded control traffic and up to twice
+the admitted body plus the TLS handshake allowance. Socket retirement holds
+the original operation slot through cleanup.
 [Stock FTPS fixture](../spikes/storage-browser-ftp/README.md#host-storage-access) ·
-[FTPS Connections and browsing](STORAGE_BROWSER.md#ftps-connections-and-path-checks)
+[FTPS Connections and Open Copy](FTPS_CONNECTIONS.md#opening-files)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
@@ -1781,11 +1790,11 @@ See the [FTPS browsing Driver record](STORAGE_BROWSER.md#ftp).
 
 ### Captured copies (WP12)
 
-The active development selection uses this profile for SFTP. Its pre-Worker
+The active development selection uses this profile for SFTP and FTPS. Its pre-Worker
 Open stage owns the Vault acquisition, source checks and disk reservation.
 The private directory opens with a combined 2 GiB copy quota, a 2 GiB
 free-space floor, two simultaneous copies per process and one per Binding.
-Each copy also holds a normal SFTP operation slot. A shared file lock
+Each copy also holds an operation slot for its Binding. A shared file lock
 follows the delivered descriptor and its reader aliases. The Host uses a
 separate witness descriptor to verify the last close before returning quota
 after source release or Worker epoch retirement.

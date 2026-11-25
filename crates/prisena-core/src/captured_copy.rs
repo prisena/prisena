@@ -2,11 +2,11 @@
 
 mod intent;
 mod quota;
-#[cfg(test)]
+#[cfg(all(test, feature = "sftp"))]
 mod stock;
 mod store;
 
-pub use intent::{CopyBindingCheck, CopyBindingStatus, copy_failure};
+pub use intent::{CopyBindingCheck, CopyBindingStatus, CopyMount, copy_failure};
 pub(crate) use intent::{CopyIntent, SealedCapture, copy_storage_failure};
 
 use std::sync::{Arc, Mutex, Weak};
@@ -42,7 +42,7 @@ struct EpochCopy {
     copy: Arc<CopyAuthority>,
 }
 
-pub(crate) type CopyProgress = Arc<dyn Fn(u64, u64) + Send + Sync>;
+pub(crate) type CopyProgress = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
 
 impl CaptureService {
     pub(crate) fn open() -> Result<Self, CopyRefusal> {
@@ -174,7 +174,7 @@ impl CopyDestination for Destination {
         }))
     }
 
-    fn progress(&self, written: u64, expected: u64) {
+    fn progress(&self, written: u64, expected: Option<u64>) {
         (self.progress)(written, expected)
     }
 }

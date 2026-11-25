@@ -12,7 +12,7 @@ hdfs = ["prisena-storage-access/hdfs"]
 hdfs-kerberos = ["hdfs", "prisena-storage-access/hdfs-kerberos"]
 s3 = ["prisena-storage-access/s3"]
 sftp = ["prisena-storage-access/sftp", "rustix/process"]
-ftps = ["prisena-storage-access/ftps"]
+ftps = ["prisena-storage-access/ftps", "rustix/process"]
 # Native command tests only; no production default or dependency changes.
 host-test-support = []
 # Test/benchmark counters only; no dependency or production default changes.

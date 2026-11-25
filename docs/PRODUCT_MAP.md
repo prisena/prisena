@@ -3,7 +3,7 @@
 Prisena is a macOS data engineering application under development. Its current
 default product is local Parquet inspection, read-only SQL and Parquet
 test-data generation. The opt-in remote development selection uses the Host
-Storage Access Layer for stock SIMPLE and Kerberos HDFS, S3 and SFTP browsing.
+Storage Access Layer for stock SIMPLE and Kerberos HDFS, S3, SFTP and FTPS.
 [Architecture](ARCHITECTURE.md) ·
 [Remote storage restart plan](research/remote-storage-restart-plan-20261119.md)
 
@@ -58,7 +58,7 @@ Session for the authorized source. Selecting another local directory opens a
 Window or focuses that directory's owner. A Workspace Root scopes discovery.
 Closing or refreshing it leaves the resulting Tabs and their Sessions intact.
 
-The bounded Storage Browser owns local discovery and opt-in HDFS, S3 and SFTP
+The bounded Storage Browser owns local discovery and opt-in HDFS, S3, SFTP and FTPS
 browsing through saved Mounts. Opening a saved Mount in the current Window
 replaces its Explorer Root.
 For an opened HDFS file, the Host Storage Access Layer freezes its file
@@ -72,10 +72,11 @@ Parquet object and run bounded Preview, Page reads and read-only SQL
 through the same Host Range Channel.
 [Range Channel](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
 
-A declared Parquet file on an SFTP Mount supports **Open Copy**. The Host
+A declared Parquet file on an SFTP or FTPS Mount supports **Open Copy**. The Host
 captures up to 512 MiB and gives the Worker an unnamed read-only descriptor.
 Inspection, Preview, Page reads and SQL share that copy's SHA-256 Revision.
-[SFTP Open Copy](SFTP_CONNECTIONS.md#opening-files)
+[SFTP Open Copy](SFTP_CONNECTIONS.md#opening-files) ·
+[FTPS Open Copy](FTPS_CONNECTIONS.md#opening-files)
 
 The remote development selection manages explicit and implicit FTPS
 Connections, local passwords and leaf-certificate pins. Check Path probes
@@ -324,8 +325,6 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- FTPS captured copies through the Storage Access Layer.
-  [Remote storage stages](research/remote-storage-restart-plan-20261119.md#7-分阶段计划)
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,
   [ADR-0243](decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)):

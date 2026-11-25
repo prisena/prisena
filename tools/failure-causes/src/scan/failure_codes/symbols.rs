@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use syn::{Expr, Item, Lit, Pat, Stmt};
+use syn::{Expr, Item, Lit, Pat, Stmt, UseTree};
 
-use super::super::{Source, expr_path, production, relative_key};
+use super::super::{Body, Helpers, Source, expr_path, production, relative_key};
+use super::profile::{ProductSelection, package_name};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Value {
@@ -45,19 +46,123 @@ struct Constant<'ast> {
     expression: &'ast Expr,
 }
 
+struct Import {
+    target: Vec<String>,
+    default_product: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Definitions<'ast> {
     constants: BTreeMap<Vec<String>, Option<Constant<'ast>>>,
+    imports: BTreeMap<Vec<String>, Option<Import>>,
+    crate_roots: BTreeMap<String, Option<String>>,
     wire_codes: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl<'ast> Definitions<'ast> {
-    pub(super) fn new(sources: &'ast [Source]) -> Self {
+    pub(super) fn new(sources: &'ast [Source], product: &ProductSelection) -> Self {
         let mut result = Self::default();
+        for package in sources
+            .iter()
+            .map(|source| &source.module[0])
+            .filter(|package| package.as_str() != "src-tauri")
+            .collect::<BTreeSet<_>>()
+        {
+            result
+                .crate_roots
+                .entry(package_name(package).replace('-', "_"))
+                .and_modify(|root| *root = None)
+                .or_insert_with(|| Some(package.clone()));
+        }
         for source in sources {
-            result.collect(&source.module, &source.items);
+            let included = product.includes_attrs(&source.module[0], &source.attributes);
+            result.collect(&source.module, &source.items, product, included);
         }
         result
+    }
+
+    /// Follow a named import from another scanned crate and its re-exports.
+    /// A glob or ambiguous binding contributes no inferred call.
+    pub(super) fn imported_helper(
+        &self,
+        helpers: &Helpers,
+        body: &Body<'_>,
+        path: &syn::Path,
+    ) -> Option<(usize, bool)> {
+        let local = relative_key(&body.module, body.owner.as_deref(), path)?;
+        let mut import = self.imports.get(&local)?.as_ref()?;
+        if import.target.first() == body.module.first() {
+            return None;
+        }
+        let mut default_product = true;
+        for _ in 0..16 {
+            default_product &= import.default_product;
+            if let Some(target) = helpers.by_name.get(&import.target) {
+                return target.map(|target| (target, default_product));
+            }
+            import = self.imports.get(&import.target)?.as_ref()?;
+        }
+        None
+    }
+
+    fn collect_import(
+        &mut self,
+        module: &[String],
+        prefix: &mut Vec<syn::Ident>,
+        tree: &UseTree,
+        default_product: bool,
+    ) {
+        let (name, local) = match tree {
+            UseTree::Path(path) => {
+                prefix.push(path.ident.clone());
+                self.collect_import(module, prefix, &path.tree, default_product);
+                prefix.pop();
+                return;
+            }
+            UseTree::Group(group) => {
+                for child in &group.items {
+                    self.collect_import(module, prefix, child, default_product);
+                }
+                return;
+            }
+            UseTree::Name(name) if name.ident != "self" => (&name.ident, &name.ident),
+            UseTree::Rename(rename) if rename.ident != "self" => (&rename.ident, &rename.rename),
+            _ => return,
+        };
+        let target = if let Some(root) = prefix
+            .first()
+            .and_then(|part| self.crate_roots.get(&part.to_string()))
+        {
+            let Some(root) = root else { return };
+            std::iter::once(root.clone())
+                .chain(prefix[1..].iter().chain([name]).map(ToString::to_string))
+                .collect()
+        } else {
+            let path = syn::Path {
+                leading_colon: None,
+                segments: prefix
+                    .iter()
+                    .chain([name])
+                    .map(|ident| syn::PathSegment {
+                        ident: ident.clone(),
+                        arguments: syn::PathArguments::None,
+                    })
+                    .collect(),
+            };
+            let Some(target) = relative_key(module, None, &path) else {
+                return;
+            };
+            target
+        };
+        let mut key = module.to_vec();
+        key.push(local.to_string());
+        self.imports
+            .entry(key)
+            .and_modify(|path| *path = None)
+            .or_insert(Some(Import {
+                target,
+                default_product,
+            }));
     }
 
     fn add_constant(
@@ -82,9 +187,20 @@ impl<'ast> Definitions<'ast> {
             });
     }
 
-    fn collect(&mut self, module: &[String], items: &'ast [Item]) {
+    fn collect(
+        &mut self,
+        module: &[String],
+        items: &'ast [Item],
+        product: &ProductSelection,
+        enclosing_product: bool,
+    ) {
         for item in items {
             match item {
+                Item::Use(item) if item.leading_colon.is_none() && production(&item.attrs) => {
+                    let included =
+                        enclosing_product && product.includes_attrs(&module[0], &item.attrs);
+                    self.collect_import(module, &mut Vec::new(), &item.tree, included);
+                }
                 Item::Const(item) if production(&item.attrs) => {
                     self.add_constant(module, None, &item.ident, &item.expr);
                 }
@@ -123,7 +239,9 @@ impl<'ast> Definitions<'ast> {
                     if let Some((_, items)) = &child.content {
                         let mut module = module.to_vec();
                         module.push(child.ident.to_string());
-                        self.collect(&module, items);
+                        let included =
+                            enclosing_product && product.includes_attrs(&module[0], &child.attrs);
+                        self.collect(&module, items, product, included);
                     }
                 }
                 _ => {}

@@ -1,5 +1,8 @@
 //! TLS-only control and passive data paths for one FTPS operation.
 
+mod capture;
+pub use capture::{FtpsCopy, FtpsCopyRequest, FtpsModifiedTime};
+
 use std::ffi::OsString;
 use std::future::Future;
 use std::io;
@@ -45,6 +48,7 @@ pub(super) struct ControlSession {
     wire: Arc<WireMeter>,
     synchronized: bool,
     transfer_open: bool,
+    size_offered: bool,
 }
 
 impl ControlSession {
@@ -127,6 +131,7 @@ impl ControlSession {
             wire,
             synchronized: true,
             transfer_open: false,
+            size_offered: false,
         };
         if session.command(b"PBSZ 0", None, io).await?.code != 200
             || session.command(b"PROT P", None, io).await?.code != 200
@@ -155,9 +160,18 @@ impl ControlSession {
             });
         }
         let feat = session.command(b"FEAT", None, io).await?;
-        if feat.code != 211 || !feat.text.split(|byte| *byte == b'\n').any(advertises_mlst) {
+        if feat.code != 211
+            || !feat
+                .text
+                .split(|byte| *byte == b'\n')
+                .any(|line| advertises(line, b"MLST"))
+        {
             return Err(StorageFailure::Ftps(FtpsFailure::MachineListingUnavailable));
         }
+        session.size_offered = feat
+            .text
+            .split(|byte| *byte == b'\n')
+            .any(|line| advertises(line, b"SIZE"));
         Ok(session)
     }
 
@@ -166,6 +180,11 @@ impl ControlSession {
         path: &[u8],
         io: &IoContext,
     ) -> Result<EntryStat, StorageFailure> {
+        let reply = self.mlst(path, io).await?;
+        decode_mlst(&reply, &self.limits)
+    }
+
+    async fn mlst(&mut self, path: &[u8], io: &IoContext) -> Result<Reply, StorageFailure> {
         send(
             &mut self.control,
             b"MLST",
@@ -183,15 +202,14 @@ impl ControlSession {
                 .max(self.limits.reply_line_bytes),
             ..self.limits.clone()
         };
-        let reply = receive(
+        receive(
             &mut self.control,
             &mut self.replies,
             &limits,
             &self.wire,
             io,
         )
-        .await?;
-        decode_mlst(&reply, &self.limits)
+        .await
     }
 
     pub(super) async fn list(
@@ -564,26 +582,34 @@ impl ControlSession {
         let before = io.usage();
         let allowance = ticket.allowance();
         let deadline = deadline.min(allowance.deadline.into());
-        let settled = if allowance.calls > 0
-            && allowance.bytes > 0
-            && deadline > Instant::now()
-            && io.transfer_cleanup_checkpoint().is_ok()
-        {
-            self.wire.begin_ticketed_cleanup(allowance.bytes, deadline);
-            tokio::select! {
-                biased;
-                () = io.transfer_cleanup_revoked() => false,
-                result = timeout_at(deadline, self.cleanup_command(io, step)) => matches!(result, Ok(Ok(()))),
-            }
-        } else {
-            false
-        };
+        let settled = allowance.calls > 0
+            && self
+                .settle_cleanup_step(io, step, allowance.bytes, deadline)
+                .await;
         let after = io.usage();
         ticket.complete(
             after.wire_bytes - before.wire_bytes,
             after.logical_requests - before.logical_requests,
         );
         settled
+    }
+
+    async fn settle_cleanup_step(
+        &mut self,
+        io: &IoContext,
+        step: FtpsCleanupStep,
+        bytes: u64,
+        deadline: Instant,
+    ) -> bool {
+        if bytes == 0 || deadline <= Instant::now() || io.transfer_cleanup_checkpoint().is_err() {
+            return false;
+        }
+        self.wire.begin_ticketed_cleanup(bytes, deadline);
+        tokio::select! {
+            biased;
+            () = io.transfer_cleanup_revoked() => false,
+            result = timeout_at(deadline, self.cleanup_command(io, step)) => matches!(result, Ok(Ok(()))),
+        }
     }
 
     async fn cleanup_command(
@@ -768,10 +794,10 @@ async fn step<T>(
     })?
 }
 
-fn advertises_mlst(line: &[u8]) -> bool {
+fn advertises(line: &[u8], feature: &[u8]) -> bool {
     line.split(u8::is_ascii_whitespace)
         .find(|word| !word.is_empty())
-        .is_some_and(|word| word.eq_ignore_ascii_case(b"MLST"))
+        .is_some_and(|word| word.eq_ignore_ascii_case(feature))
 }
 
 fn path_failure(code: u16) -> StorageFailure {

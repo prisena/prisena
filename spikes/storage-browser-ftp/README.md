@@ -18,7 +18,7 @@ source cohort.
 
 ## Host Storage Access
 
-Run `./run.sh --driver storage-access --remove-images --record /absolute/path`
+Run `./run.sh --driver storage-access --with-nosize --remove-images --record /absolute/path`
 to test the locked FTPS Storage Access feature. Use a unique fixture run ID
 and an isolated Cargo target as for the prototype. This selection uses the
 four stock containers for six explicit and implicit TLS profiles. It checks
@@ -28,8 +28,10 @@ and Pure-FTPd's server-reported truncation. vsftpd provides the negative
 machine-listing case. The same run uses Core Settings to verify a saved
 Mount's first contact, certificate confirmation, locked and unlocked
 Path Checks and Explorer browsing, and the reported directory or refusal.
-The JSON record includes the implementation hashes,
-the original container cohort and cleanup.
+The copy matrix opens the fixed Parquet fixture through a fresh control
+connection and checks the complete bytes, SHA-256 and length basis. The
+JSON record includes the implementation hashes, fixture digest, original
+container cohort and cleanup.
 
 On 2026-11-24, the six Host and saved-path profiles passed at
 `9c8cb6d3100ce0cc498d258f7efa4be3ac112692`. The paired macOS 27.0.1
@@ -78,6 +80,51 @@ implicit TLS mode and the certificate fingerprint matched the fixture.
 After confirmation and reconnect, Explorer showed 13 names and two client
 omissions with a normal 226 transfer end.
 [PR #1254](https://github.com/prisena/prisena/pull/1254)
+
+### Captured copy fixture verification on 2026-11-24
+
+At `d69bdb61f8e48ded0f48f4d47576a0de8cf2a1a7`, all six stock profiles
+passed their Host, Path Check and Explorer cases on macOS 27.0.1. On servers
+supporting MLSD, Explorer published a Parquet candidate and accepted the
+selected regular file for Open Copy. The copy matrix passed seven cases.
+For both vsftpd 3.0.5 modes, the Host refused the copy before reading the
+body because the server lacked MLST. The two stock Pure-FTPd 1.0.54 profiles
+and both ProFTPD 1.3.9c modes matched binary `SIZE` and the fixed Parquet
+bytes. The separate no-SIZE Pure-FTPd fixture matched the same bytes using
+the authenticated stream end. Their content digest was
+`78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+The earlier full run at `a928178024fd986a956aa222210ae6aa2f9f7723` verified
+cleanup of every test container and its fixture volume.
+
+The scripted loopback peers verified a resumed control leaf, a refused
+full handshake, EPSV refusal, a bare TCP end, a 451 completion, a changed
+source, cancellation and hard revocation. An exhausted source allowance
+stopped before `RETR`. An oversized transfer counted the approved prefix
+and refused the extra byte. The detached copy's disk quota is covered by
+the shared Host lifetime tests.
+[PR #1256](https://github.com/prisena/prisena/pull/1256)
+
+### Native Open Copy verification on 2026-11-25
+
+The `loopback-development.json` bundle at
+`2c8ee01b8be41df63b89af6d58a047f18c5c8285` ran on macOS 27.0.1 with
+Format Worker Build ID `2f8f2c329e303e15`. The Host and bundled Worker
+SHA-256 digests were
+`a40918466a985bb03d81d761404291a43908679b65fd58e52a9ec8154314a961` and
+`423c89022ae7c19c99574fb7df076136144413d5386b970b41a9fc8d2439c610`.
+
+Computer Use observed first-contact refusal for explicit ProFTPD 1.3.9c,
+confirmed its leaf fingerprint against the fixture, and opened the
+346,300-byte Parquet fixture through Explorer's **Open Copy**. The document
+reported **Copy · FTPS**, the recorded fixture SHA-256 as its Revision, and
+an exact length reported before transfer.
+
+The Vault was locked and the original Root closed. After the ProFTPD
+container stopped and its endpoint refused TCP, Preview fetched rows
+50–99 of 6,000. Page #1 showed 128 values and opened its 140 bytes in the
+hex view. `SELECT COUNT(*) AS trips, SUM(trip_distance) AS miles FROM data`
+returned 6,000 and 271,740.
+[PR #1256](https://github.com/prisena/prisena/pull/1256)
 
 ## Driving the formal Driver (WP11a)
 

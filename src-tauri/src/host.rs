@@ -935,8 +935,8 @@ impl SelectedHostState {
                     if (source_changed
                         || next.display_name != old.display_name
                         || next.connection.display_name != old.connection.display_name)
-                        && workspace
-                            .rebind_ftps(&root.root_id, &old, next.clone())
+                        && workbench
+                            .rebind_ftps_workspace(&root.root_id, &old, next.clone())
                             .is_ok()
                         && source_changed
                         && let Some(browser) = workbench.existing_storage_browser()
@@ -945,10 +945,8 @@ impl SelectedHostState {
                     }
                 }
                 Err(_) => {
-                    if workspace.remove(&root.root_id).unwrap_or(false)
-                        && let Some(browser) = workbench.existing_storage_browser()
-                    {
-                        browser.remove_root(&root.root_id);
+                    if workspace.remove(&root.root_id).unwrap_or(false) {
+                        workbench.remove_browser_root(&root.root_id);
                     }
                 }
             }
@@ -1746,6 +1744,11 @@ async fn observe_browser<R: Runtime>(
                 let app = window.app_handle().clone();
                 let prepare = tauri::async_runtime::spawn(async move {
                     #[cfg(prisena_remote_sources)]
+                    let copy_recognition = || {
+                        app.try_state::<format_plugin_runtime::FormatPluginRuntime>()
+                            .and_then(|plugins| plugins.captured_copy_recognition())
+                    };
+                    #[cfg(prisena_remote_sources)]
                     if workbench
                         .workspace()
                         .s3_source(&root)
@@ -1771,9 +1774,6 @@ async fn observe_browser<R: Runtime>(
                         let storage = process
                             .storage_access()
                             .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
-                        let recognition = app
-                            .try_state::<format_plugin_runtime::FormatPluginRuntime>()
-                            .and_then(|plugins| plugins.captured_copy_recognition());
                         return source_browser
                             .prepare_sftp_source(
                                 workbench,
@@ -1781,7 +1781,7 @@ async fn observe_browser<R: Runtime>(
                                 root,
                                 &permit,
                                 storage,
-                                recognition,
+                                copy_recognition(),
                             )
                             .await;
                     }
@@ -1797,7 +1797,14 @@ async fn observe_browser<R: Runtime>(
                             .storage_access()
                             .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
                         return source_browser
-                            .prepare_ftps_source(workbench, source_document, root, &permit, storage)
+                            .prepare_ftps_source(
+                                workbench,
+                                source_document,
+                                root,
+                                &permit,
+                                storage,
+                                copy_recognition(),
+                            )
                             .await;
                     }
                     #[cfg(prisena_remote_sources)]

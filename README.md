@@ -214,7 +214,9 @@ Preview and SQL.
 The remote development selection supports explicit and implicit FTPS
 Connections, mounted path checks and read-only Explorer browsing. Confirm
 the server certificate and activate a saved path to browse its directories.
-[FTPS Connections and browsing](docs/STORAGE_BROWSER.md#ftps-connections-and-path-checks)
+Use **Open Copy** to inspect or query a temporary Parquet copy of up to
+512 MiB.
+[FTPS Connections and Open Copy](docs/FTPS_CONNECTIONS.md#opening-files)
 
 ## Current limitations
 

@@ -5,7 +5,7 @@
 
 pub mod application_preferences;
 pub mod application_settings;
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 mod captured_copy;
 pub mod connection_registry;
 #[cfg(feature = "ftps")]
@@ -14,11 +14,11 @@ mod ftps_settings;
 pub mod hdfs_checks;
 pub mod hdfs_settings;
 mod host;
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 pub use captured_copy::{
-    CopyBindingCheck, CopyBindingStatus, copy_failure as captured_copy_refusal,
+    CopyBindingCheck, CopyBindingStatus, CopyMount, copy_failure as captured_copy_refusal,
 };
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 pub use host::OpenCopyJob;
 /// Every Tauri command and event payload (ADR-0155 decision 6).
 pub mod host_api;

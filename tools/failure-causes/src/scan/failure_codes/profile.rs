@@ -86,6 +86,11 @@ impl ProductSelection {
             Meta::Path(path) if path.is_ident("test") => Some(false),
             Meta::Path(path) if path.is_ident("unix") => Some(true),
             Meta::Path(path) if path.is_ident("windows") => Some(false),
+            Meta::Path(path)
+                if package == "src-tauri" && path.is_ident("prisena_remote_sources") =>
+            {
+                Some(self.remote_sources)
+            }
             Meta::NameValue(value) => {
                 let Expr::Lit(value_expr) = &value.value else {
                     return None;
@@ -122,6 +127,11 @@ impl ProductSelection {
             "developer-detail" => self.developer_detail,
             "query-test-controls" => self.test_controls,
             "remote-sources" => self.remote_sources,
+            "hdfs" | "hdfs-kerberos" | "s3" | "sftp" | "ftps"
+                if package == "crates/prisena-core" =>
+            {
+                self.remote_sources
+            }
             // The default product disables these separately selected test, CLI
             // and remote profiles. Unknown cfg axes stay in the coverage set.
             "default"
@@ -130,8 +140,7 @@ impl ProductSelection {
             | "lifecycle-test-adapter"
             | "harness-inherit-stderr"
             | "development-loopback"
-            | "storage-browser-measurements"
-            | "hdfs" => false,
+            | "storage-browser-measurements" => false,
             name => {
                 let id = name.strip_prefix("plugin-")?;
                 self.plugins.iter().any(|plugin| plugin == id)

@@ -296,7 +296,7 @@ fn starts_with_ignore_case(value: &[u8], prefix: &[u8]) -> bool {
     value.len() >= prefix.len() && value[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
-fn parse_u64(value: &[u8]) -> Option<u64> {
+pub(super) fn parse_u64(value: &[u8]) -> Option<u64> {
     if value.is_empty() || value.len() > 20 || !value.iter().all(u8::is_ascii_digit) {
         return None;
     }
@@ -309,6 +309,10 @@ fn parse_u64(value: &[u8]) -> Option<u64> {
 
 /// RFC 3659 §2.3 time-val: `YYYYMMDDHHMMSS[.fraction]`, always UTC.
 fn parse_modify(value: &[u8]) -> Option<u64> {
+    u64::try_from(parse_modified_time(value)?.unix_seconds).ok()
+}
+
+pub(super) fn parse_modified_time(value: &[u8]) -> Option<super::FtpsModifiedTime> {
     let (digits, fraction) = match value.iter().position(|byte| *byte == b'.') {
         Some(dot) => (&value[..dot], Some(&value[dot + 1..])),
         None => (value, None),
@@ -333,14 +337,23 @@ fn parse_modify(value: &[u8]) -> Option<u64> {
     {
         return None;
     }
-    if fraction
-        .is_some_and(|part| !(1..=9).contains(&part.len()) || !part.iter().all(u8::is_ascii_digit))
-    {
-        return None;
-    }
+    let (nanoseconds, fractional_digits) = match fraction {
+        None => (0, 0),
+        Some(part) if (1..=9).contains(&part.len()) && part.iter().all(u8::is_ascii_digit) => {
+            let digits = part.len() as u8;
+            let units = part
+                .iter()
+                .fold(0u32, |value, digit| value * 10 + u32::from(digit - b'0'));
+            (units * 10u32.pow(u32::from(9 - digits)), digits)
+        }
+        Some(_) => return None,
+    };
     let days = days_from_civil(i64::from(year), month, day);
-    let seconds = days * 86_400 + i64::from(hour * 3_600 + minute * 60 + second);
-    u64::try_from(seconds).ok()
+    Some(super::FtpsModifiedTime {
+        unix_seconds: days * 86_400 + i64::from(hour * 3_600 + minute * 60 + second),
+        nanoseconds,
+        fractional_digits,
+    })
 }
 
 fn days_in_month(year: u32, month: u32) -> u32 {

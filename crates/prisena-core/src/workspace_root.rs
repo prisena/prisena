@@ -1,4 +1,4 @@
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,8 +60,6 @@ pub use prisena_storage_access::{StorageFailure, StorageSessionKey};
 #[cfg(feature = "s3")]
 pub use s3::{S3ConnectionBinding, S3WorkspaceMount};
 #[cfg(feature = "sftp")]
-pub(crate) use sftp::SftpRootFence;
-#[cfg(feature = "sftp")]
 pub use sftp::{SftpConnectionBinding, SftpWorkspaceMount};
 
 macro_rules! count_browser_io {
@@ -122,14 +120,14 @@ pub trait WorkspaceFormatRecognizer: Send + Sync {
 
 /// Extension-only recognition of an observed remote file. The Host supplies
 /// the extension rules of admitted Opens for that source mode.
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 #[derive(Clone)]
 pub struct RemoteRecognition {
     extensions: Arc<BTreeMap<String, BTreeSet<String>>>,
     rule_version: [u8; 32],
 }
 
-#[cfg(feature = "sftp")]
+#[cfg(any(feature = "sftp", feature = "ftps"))]
 impl RemoteRecognition {
     pub fn new(extensions: BTreeMap<String, BTreeSet<String>>) -> Self {
         use sha2::{Digest, Sha256};
@@ -446,6 +444,45 @@ pub struct SelectedWorkspaceRegistry {
     // In-memory native selection only. Browser owns operation scheduling,
     // cancellation and drain; Session/Run source ownership is independent.
     root: Mutex<Option<RootRecord>>,
+}
+
+#[cfg(any(feature = "sftp", feature = "ftps"))]
+pub(crate) struct CopyRootFence<'a> {
+    _selected: MutexGuard<'a, Option<RootRecord>>,
+}
+
+#[cfg(any(feature = "sftp", feature = "ftps"))]
+impl SelectedWorkspaceRegistry {
+    pub(crate) fn hold_copy_root(
+        &self,
+        id: &str,
+        expected: &crate::CopyMount,
+    ) -> Result<CopyRootFence<'_>, SelectedHostError> {
+        let selected = lock(&self.root)?;
+        let matches = selected.as_ref().is_some_and(|record| {
+            record.summary.root_id == id
+                && match (&record.source, expected) {
+                    #[cfg(feature = "sftp")]
+                    (SelectedRootSource::Sftp(current), crate::CopyMount::Sftp(expected)) => {
+                        current.same_source(expected)
+                    }
+                    #[cfg(feature = "ftps")]
+                    (SelectedRootSource::Ftps(current), crate::CopyMount::Ftps(expected)) => {
+                        current.same_source(expected)
+                    }
+                    _ => false,
+                }
+        });
+        if !matches {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-root",
+            ));
+        }
+        Ok(CopyRootFence {
+            _selected: selected,
+        })
+    }
 }
 
 impl Default for SelectedWorkspaceRegistry {
