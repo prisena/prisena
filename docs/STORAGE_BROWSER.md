@@ -154,9 +154,10 @@ original Binding and recheck authorization. Lock fences later acquisitions.
 Binding or trust changes revoke the old authority and fence late results.
 A published copy retains its local descriptor until the Inspection Session closes.
 
-- SFTP uses one SFTP channel and drains it EOF-first. Retiring the entire
-  connection at each operation's end bounds the lifetime of any channel
-  entry russh 0.65.0 retains after client-first CLOSE (R1).
+- SFTP uses one SFTP channel. Synchronized channels can drain EOF-first.
+  A canceled copy with unresolved requests retires its socket locally.
+  Ending the connection with the operation bounds the lifetime of any
+  channel entry russh 0.65.0 retains after client-first CLOSE (R1).
   One channel with its own read path addresses R2 and R3. The handler ends
   the operation on rekey because that exchange does not recheck the pinned
   key (R4). Cross-operation reuse still needs a bound for R1, the same

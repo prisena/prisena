@@ -1946,13 +1946,32 @@ qualification remain pending until this workflow is actually executed.
 ## SFTP and FTPS Storage Access acceptance
 
 Build `build-configs/loopback-development.json` with a disposable macOS app
-identifier. Use the fixed [OpenSSH fixture](../spikes/storage-browser-sftp/README.md#archived-session-long-server-for-the-owner-smoke)
-on loopback and serve `test-data/prisena-demo.parquet` as
-`/data/capture/demo.parquet`. The [FTPS harness](../spikes/storage-browser-ftp/README.md#host-storage-access)
-command `python3 -I spikes/storage-browser-ftp/harness/run.py up --driver storage-access`
-serves the same file at `/parquet-copy/demo.parquet`. Use its explicit
-ProFTPD endpoint for the native run. Run the corresponding teardown commands
-with the same run IDs.
+identifier. From the current repository root, extract the pinned
+[session-long OpenSSH fixture](../spikes/storage-browser-sftp/README.md#archived-session-long-server-for-the-owner-smoke)
+into a temporary directory. Reserve its fixed container, volume and image
+names for this run.
+
+```sh
+ssh_fixture="$(mktemp -d)"
+git archive 71f2d41a173ad21a4ddeb5007a9e8af71e400bbb spikes/storage-browser-sftp |
+  tar -xf - -C "$ssh_fixture"
+ssh_fixture="$ssh_fixture/spikes/storage-browser-sftp"
+"$ssh_fixture/serve.sh" up --port 2222
+docker exec -i --user browse prisena-sftp-owner sh -c \
+  'mkdir -p /data/capture && cat > /data/capture/demo.parquet' \
+  < test-data/prisena-demo.parquet
+```
+
+Use the generated OpenSSH fixture password from `work/client/password` in
+that directory. At teardown run `"$ssh_fixture/serve.sh" down --remove-image`.
+
+For FTPS, set `PRISENA_FTP_FIXTURE_RUN_ID` to a unique disposable run name
+and run `python3 -I spikes/storage-browser-ftp/harness/run.py up --driver storage-access`.
+It serves the same file as `/parquet-copy/demo.parquet`. Use its explicit
+ProFTPD endpoint and the password file from the run's configuration. Run
+`python3 -I spikes/storage-browser-ftp/harness/run.py down --remove-images`
+with the same FTPS run name at teardown.
+[FTPS harness](../spikes/storage-browser-ftp/README.md#host-storage-access)
 
 1. Save a Connection and the fixture's literal directory as a Mount. Store
    the fixture credentials in the native Vault. Run Check Path and verify
@@ -1999,8 +2018,18 @@ opened its 140 bytes in the Hex and ASCII view. Both SQL runs returned
 
 Moving Cancel to the default position alone left the SFTP sheet open on the
 first Return when the selectable facts had focus. The shared AppKit handler
-now delivers that key while its sheet is active, and the completion removes
-the handler.
+delivers that key to the active sheet that owns the event, and the completion
+removes the handler.
+
+The window-targeted revision `354a8f4c8fed83153f6fb0b3afe1293106f16a3c` used
+the same bundled Worker with Host SHA-256
+`c26e06b4371c831087f8cdb6b26ef3dd01a01a3fdf57ce3a67665b02d33a10fb`.
+Computer Use repeated both keys with the facts focused, using a new SFTP
+Connection on port 50554 and a changed FTPS leaf on port 2124. Both keys
+preserved the old FTPS pin. Explicit replacement of the independently
+matched leaf restored authenticated listing. Open Copy published both
+files. With the Vault locked, both Roots closed and both ports refusing
+TCP, new Preview windows and SQL runs matched the earlier offline results.
 
 The stock container runs used
 `3509835c908a6e08a5291583163f2638311030b5`, which has the same Storage
