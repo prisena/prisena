@@ -76,8 +76,9 @@ pub(crate) fn present_confirmation(
             | NSEventModifierFlags::Option
             | NSEventModifierFlags::Command;
         // Handle Return before the selectable text view consumes it.
-        // A queued or inactive sheet must leave the app's key events alone.
+        // Leave events for other windows and inactive sheets alone.
         if sheet.isKeyWindow()
+            && key.windowNumber() == sheet.windowNumber()
             && !key.modifierFlags().intersects(modifiers)
             && key.characters().is_some_and(|characters| {
                 characters.length() == 1 && characters.characterAtIndex(0) == u16::from(b'\r')
