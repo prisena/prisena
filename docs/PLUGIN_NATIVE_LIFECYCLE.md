@@ -778,7 +778,9 @@ the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
 credentials request in place as historical, refused shapes. The captured
 copy uses the existing descriptor scope and gives the Worker one unnamed,
 read-only file. The Host provides the content SHA-256 and the protocol's
-observational provenance. A remote directory scope is deferred.
+observational provenance. A remote directory scope is deferred; a
+[design proposal](research/remote-table-formats-design-20261125.md) describes
+one for HDFS and S3 and awaits the owner's decisions.
 Recognition still requires separate native admission. The sandbox uses the
 existing profile without network rules.
 
@@ -810,10 +812,17 @@ into its Open result. The shared Parquet reader joins adjacent ranges
 within the smaller of the configured read ceiling and 8 MiB. Local and
 remote reads charge the same `JobReadBudget` per joined read. Remote jobs
 cap that budget at the supplied deadline, and remote Open uses the budget's
-version-2 `parquet_open` profile. A random-access Open reads close to the
-whole data region in blocks of up to 1 MiB (ADR-0242 context item 4), so the
-Open envelope caps files with default page sizes near 512 MiB until A5
-measures it.
+version-2 `parquet_open` profile. A random-access Open reads the footer,
+the retained Offset Index and at most 16 KiB at each Page header, and skips
+the bodies of larger Pages. Runs of Pages of at most 64 KiB, header
+included, are read whole in blocks of up to 1 MiB. A Column Chunk of at
+most 1 MiB still costs one request: it is read whole unless a consistent
+Offset Index shows one window reaching all of its Page headers. The reader
+declares the Range Channel's eight unanswered reads, so Open scans up to
+eight Column Chunks at once under one shared Page allowance. A file with
+1 MiB Pages costs about 1.6% of its bytes and one request per Page, so the
+8,192-request Open allowance, rather than its 512 MiB, now bounds most large
+files ([#1257](https://github.com/prisena/prisena/issues/1257)).
 
 **Supply.** Submit carries no descriptor. When the Job takes its class slot
 it enters `awaitingCredentials` and sends readiness in

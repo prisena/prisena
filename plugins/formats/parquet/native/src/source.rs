@@ -24,6 +24,8 @@ use datafusion::parquet::arrow::async_reader::AsyncFileReader;
 use datafusion::physical_plan::ExecutionPlan;
 use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
 use prisena_format_plugin_contract::range_channel::MAX_RANGE_BYTES;
+#[cfg(feature = "remote-sources")]
+use prisena_format_plugin_contract::range_channel::MAX_UNANSWERED_READS;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterSourceAuthority, CapturedCopyProvenance, CapturedCopyTimePrecision,
     JobExecutionContext, LocalSourceFile,
@@ -312,6 +314,17 @@ impl ParquetRandomAccess for WorkerParquetReader {
         self.budget
             .maximum_range_bytes
             .min(u64::from(MAX_RANGE_BYTES))
+    }
+
+    /// A Range Channel answers up to `MAX_UNANSWERED_READS` reads at once, so
+    /// a remote Open overlaps that many Column Chunks' Page-header reads. A
+    /// local descriptor reads synchronously and gains nothing from overlap.
+    fn concurrent_reads(&self) -> usize {
+        match &self.backing {
+            ReaderBacking::Local(_) => 1,
+            #[cfg(feature = "remote-sources")]
+            ReaderBacking::Range(_) => MAX_UNANSWERED_READS,
+        }
     }
 
     fn read_range(&self, range: Range<u64>) -> ParquetRangeFuture<'_> {

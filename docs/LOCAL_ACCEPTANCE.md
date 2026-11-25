@@ -2356,13 +2356,16 @@ work (`wb/`, `core/`, `tauri/`).
   and the log then shows `captured-copy-initialization-unavailable`.
 - The startup volume has at least 5 GiB free: step 9 holds about 2 GiB of
   copies beside the 2 GiB free-space floor.
-- A real Parquet file of about 227 MiB comes from the Parquet plugin's
-  ignored fixture test (unattended; its first build takes several minutes).
-  It writes `target/m1-remote-open-measurement/fixtures/sf1/parquet/lineitem.parquet`
-  (TPC-H SF1 `lineitem`) and a smaller SF0.1 file:
+- A Parquet file of 268,452,664 bytes comes from the Parquet crate's ignored
+  remote Open measurement (unattended; its first release build takes several
+  minutes). Among its fixtures it writes
+  `target/m1-remote-open-measurement/fixtures/1mib-pages.parquet`: plain
+  Int64 values in 1 MiB Pages, the same bytes on every run. The TPC-H
+  generator this step used before was removed with the remote code in
+  `0c012f9c1`.
 
 ```sh
-cargo test -p prisena-plugin-parquet --locked --features generate --lib -- --ignored generate_captured_copy_measurement_fixtures
+cargo test --release -p prisena-parquet --locked --lib -- --ignored measure_remote_open_source_bytes
 ```
 
 **Server files**, from the repository root, after the servers' last `up`
@@ -2370,7 +2373,7 @@ cargo test -p prisena-plugin-parquet --locked --features generate --lib -- --ign
 after WP11b step 7's `down` and `up`):
 
 ```sh
-L=target/m1-remote-open-measurement/fixtures/sf1/parquet/lineitem.parquet
+L=target/m1-remote-open-measurement/fixtures/1mib-pages.parquet
 docker exec -u browse prisena-sftp-owner mkdir -p /data/copy/subdir
 docker exec -i -u browse prisena-sftp-owner sh -c 'cat > /data/copy/demo.parquet' < test-data/prisena-demo.parquet
 docker exec -i -u browse prisena-sftp-owner sh -c 'cat > /data/copy/lineitem.parquet' < "$L"
@@ -2382,7 +2385,7 @@ docker exec prisena-sftp-owner ls -ln /data/copy
 ```
 
 ```sh
-L=target/m1-remote-open-measurement/fixtures/sf1/parquet/lineitem.parquet
+L=target/m1-remote-open-measurement/fixtures/1mib-pages.parquet
 V=prisena-ftp-spike-fixtures
 docker run --rm -v "$V:/srv/ftp" alpine:3.24 mkdir -p /srv/ftp/copy
 docker run --rm -i -v "$V:/srv/ftp" alpine:3.24 sh -c 'cat > /srv/ftp/copy/demo.parquet' < test-data/prisena-demo.parquet
@@ -2615,7 +2618,7 @@ Expected results below are the sentences the app shows (English catalog).
    (b) **Extended, about 10 minutes.** Close every copy Tab. Open Copy
    `lineitem.parquet` and use **Copy Again** until a copy is refused: the
    expected count is `floor(2147483648 / file_bytes)`, using the size printed
-   by `ls -ln` (nine for the measured 238,371,071-byte SF1 file). Spread them
+   by `ls -ln` (seven for the 268,452,664-byte fixture). Spread them
    over the SFTP and FTPS Roots or wait out the attempt budget, and make the refused one on the SFTP
    Root. It fails with "The temporary-copy storage limit was reached. Close an
    unused copy and try again.", and its `close` line shows `bytes read 0`: the

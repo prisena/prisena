@@ -12,6 +12,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Propose how Delta, Paimon, Iceberg and Hudi tables could be read on HDFS
+  and S3: a table range scope per Job, Sessions pinned to the opened version,
+  new budget axes, Delta first and eight decisions for the owner. Nothing is
+  implemented. [Design](docs/research/remote-table-formats-design-20261125.md) ·
+  [#1097](https://github.com/prisena/prisena/issues/1097)
+
+- Read only Page-header windows during remote Parquet Open. HDFS and S3
+  Opens no longer transfer the bodies of large Pages, and up to eight Column
+  Chunks are scanned at once over the Range Channel. A file larger than the
+  512 MiB Open allowance now opens when its Page headers fit.
+  [#1257](https://github.com/prisena/prisena/issues/1257)
+
 - Open SFTP Parquet files through bounded Host-captured copies in the
   remote development build. Preview, Page reads and SQL share the copy's
   SHA-256 Revision and read-only descriptor.

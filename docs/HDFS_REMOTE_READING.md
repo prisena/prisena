@@ -77,6 +77,14 @@ block locations and remote sockets stay in the Host. The Worker runs with its
 local confinement profile.
 [Plugin Range Channel](PLUGINS.md#remote-range-sources)
 
+Open reads Page headers, not Page bodies: at most 16 KiB at each Page
+header, with runs of Pages of at most 64 KiB read whole, eight Column Chunks
+at a time. A Column Chunk of at most 1 MiB still takes one request. A 513 MiB
+file with 1 MiB Pages opens after reading about 8 MiB in 519 requests. Each
+Page larger than 64 KiB costs one request, so the Open envelope's 8,192
+requests bound the largest files.
+[Parquet range backing](PLUGIN_NATIVE_LIFECYCLE.md#remote-range-sources)
+
 The Host obtains a fresh closed-file witness at Job start. Its File ID, length
 and modification time are paired with ordered block identities, generation
 stamps, offsets and lengths. The operation reads from that admitted
@@ -107,7 +115,7 @@ connections.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE or stock Kerberos with its selected DataNode protection, including SASL and AES/CTR. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
-| Decided for later stages | Remote table access will have its own design. |
+| Decided for later stages | Remote table access has a [design proposal](research/remote-table-formats-design-20261125.md) that awaits the owner's decisions; nothing is implemented. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
 The paired native HA run refreshed the same Explorer Root and opened a fresh
