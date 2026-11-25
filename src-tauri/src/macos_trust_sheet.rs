@@ -11,20 +11,22 @@
 //! server certificate text is already printable ASCII), so no line break,
 //! padding run or invisible character reaches the layout either.
 //!
-//! Both sheets put Cancel in AppKit's default button position for Return.
-//! A zero-size button in the accessory view handles Escape and clicks Cancel.
+//! Cancel is the default button. A sheet-scoped key handler delivers Return
+//! to Cancel even when the selectable facts have focus. A zero-size button
+//! in the accessory view handles Escape.
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertSecondButtonReturn, NSAutoresizingMaskOptions, NSButton, NSFont,
-    NSFontWeightRegular, NSModalResponse, NSMutableParagraphStyle, NSScrollView, NSTextView,
-    NSView, NSWindow,
+    NSAlert, NSAlertSecondButtonReturn, NSAutoresizingMaskOptions, NSButton, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSFont, NSFontWeightRegular, NSModalResponse, NSMutableParagraphStyle,
+    NSScrollView, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use std::cell::RefCell;
+use std::ptr::{NonNull, null_mut};
 use tokio::sync::oneshot;
 
 /// Labels are padded to this many columns; values start here.
@@ -65,8 +67,46 @@ pub(crate) fn present_confirmation(
     alert.setAccessoryView(Some(&accessory));
     alert.layout();
 
+    let sheet = alert.window();
+    let return_key = RcBlock::new(move |event: NonNull<NSEvent>| {
+        // SAFETY: AppKit passes a live event for the duration of this call.
+        let key = unsafe { event.as_ref() };
+        let modifiers = NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command;
+        // Handle Return before the selectable text view consumes it.
+        // A queued or inactive sheet must leave the app's key events alone.
+        if sheet.isKeyWindow()
+            && !key.modifierFlags().intersects(modifiers)
+            && key.characters().is_some_and(|characters| {
+                characters.length() == 1 && characters.characterAtIndex(0) == u16::from(b'\r')
+            })
+        {
+            // SAFETY: NSButton accepts a nil sender for performClick:.
+            unsafe { cancel.performClick(None) };
+            null_mut()
+        } else {
+            event.as_ptr()
+        }
+    });
+    // SAFETY: the callback returns the input event or nil and is registered
+    // only for key-down events.
+    let monitor = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &return_key)
+    };
+    let Some(monitor) = monitor else {
+        let _ = sender.send(Err(unavailable));
+        return;
+    };
     let sender = RefCell::new(Some(sender));
+    let monitor = RefCell::new(Some(monitor));
     let completion = RcBlock::new(move |response: NSModalResponse| {
+        let installed = monitor.borrow_mut().take();
+        if let Some(installed) = installed {
+            // SAFETY: this is the token returned by AppKit for this sheet.
+            unsafe { NSEvent::removeMonitor(&installed) };
+        }
         if let Some(sender) = sender.borrow_mut().take() {
             let _ = sender.send(Ok(response == NSAlertSecondButtonReturn));
         }
