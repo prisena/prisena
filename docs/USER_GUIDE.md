@@ -12,6 +12,12 @@ limits.
 Choose **Open File…** and select a Parquet file. You can also add a local
 Workspace folder and open Parquet files from Explorer.
 
+In a packaged build with Parquet support, use Finder's **Open With →
+Prisena** for `.parquet` or `.pq` files. To make double-clicking open them
+in Prisena, select one such file in Finder, press **⌘I**, choose **Prisena**
+under **Open with**, and click **Change All**. Prisena registers as an
+available viewer. The default is your choice in Finder.
+
 The tracked [`test-data/prisena-demo.parquet`](../test-data/prisena-demo.parquet)
 is a ready-to-use example. It contains 6,000 rows in 12 Row Groups, 15
 physical leaf columns, nested Struct/List values, Decimal and UTC Timestamp

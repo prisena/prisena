@@ -41,7 +41,7 @@ evidence. The owner run-sheet tracks the paired native gate.
 
 ```mermaid
 flowchart LR
-  Open["Native file picker or Workspace Explorer"] --> File["Revision-bound File Tab"]
+  Open["Finder, file picker or Workspace Explorer"] --> File["Revision-bound File Tab"]
   File --> Structure["Overview / Schema / Row Groups / Column Chunks / Pages"]
   Structure --> Preview["Bounded data Preview"]
   Structure --> Inspect["Page detail, read as a Page opens"]
@@ -54,9 +54,12 @@ flowchart LR
 ```
 
 A native file picker or Explorer Open creates a File Tab and Inspection
-Session for the authorized source. Selecting another local directory opens a
-Window or focuses that directory's owner. A Workspace Root scopes discovery.
-Closing or refreshing it leaves the resulting Tabs and their Sessions intact.
+Session for the authorized source. A packaged build with local Parquet
+support can also open `.parquet` and `.pq` files from Finder as a read-only
+viewer. Selecting another local directory opens a Window or focuses that
+directory's owner. A Workspace Root scopes discovery. Closing or refreshing
+it leaves the resulting Tabs and their Sessions intact.
+[Finder usage](USER_GUIDE.md#open-a-file)
 
 The bounded Storage Browser owns local discovery and opt-in HDFS, S3, SFTP and FTPS
 browsing through saved Mounts. Opening a saved Mount in the current Window

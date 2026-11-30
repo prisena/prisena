@@ -309,7 +309,7 @@ check) and an OSV query of every added or changed package.
 | `bun run dev` / `npm run dev` / `./run-dev.sh` | One launcher. It defaults to the generated all-formats development selection, checks native prerequisites, selects the pinned toolchain, synchronizes dependencies, builds the Worker and runs `tauri dev`. |
 | `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior, and replays the recordings under `test-data/mock/` that only this dev server serves |
 | `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
-| `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
+| `bun run app:build` | Runs the selected Tauri build with the bundle overlay: release Worker sidecar, frontend, release Host and `Prisena.app` |
 | `bun run worker:build` | Build the Worker with `--config <path>` or `--plugins <ids>`, plus optional `--release`. Sidecar builds use the app's shared configuration file. |
 | `bun run plugin -- open <path>` | Build the selected Worker and run a local Session through the Host from the terminal. See the [plugin CLI](PLUGINS.md#run-a-plugin-from-the-terminal) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
@@ -320,6 +320,21 @@ check) and an OSV query of every added or changed package.
 | `bun run avro-source:check` | Read-only verification of the inventoried Arrow Avro source against its immutable published archive and exact patch |
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
+
+### Finder document association
+
+For a selection with a local Parquet plugin, `bun run app:build` also tells
+Tauri to merge `src-tauri/ParquetDocumentTypes.plist` into the bundle's
+`Contents/Info.plist`. The fragment declares a single Alternate Viewer for
+`.parquet` and `.pq`. The imported identifier `app.prisena.parquet` covers
+both extensions and the registered MIME type `application/vnd.apache.parquet`.
+It conforms to `public.data` and `public.content`. This build uses the Prisena
+identifier because the Parquet association research found no published Apple
+or Apache identifier. Selections without a local Parquet plugin keep the
+base `Info.plist`.
+[Apple type declarations](https://developer.apple.com/documentation/uniformtypeidentifiers/defining-file-and-data-types-for-your-app) ·
+[IANA Parquet media type](https://www.iana.org/assignments/media-types/application/vnd.apache.parquet) ·
+[Native acceptance](LOCAL_ACCEPTANCE.md#finder-parquet-open)
 
 ### Worker checks for one plugin
 
