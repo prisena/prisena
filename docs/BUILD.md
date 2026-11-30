@@ -323,15 +323,15 @@ check) and an OSV query of every added or changed package.
 
 ### Finder document association
 
-For a selection with a local Parquet plugin, `bun run app:build` also tells
-Tauri to merge `src-tauri/ParquetDocumentTypes.plist` into the bundle's
+For a selection with a local-file Parquet plugin that declares both
+`.parquet` and `.pq`, `bun run app:build` tells Tauri to merge
+`src-tauri/ParquetDocumentTypes.plist` into the bundle's
 `Contents/Info.plist`. The fragment declares a single Alternate Viewer for
 `.parquet` and `.pq`. The imported identifier `app.prisena.parquet` covers
 both extensions and the registered MIME type `application/vnd.apache.parquet`.
 It conforms to `public.data` and `public.content`. This build uses the Prisena
 identifier because the Parquet association research found no published Apple
-or Apache identifier. Selections without a local Parquet plugin keep the
-base `Info.plist`.
+or Apache identifier.
 [Apple type declarations](https://developer.apple.com/documentation/uniformtypeidentifiers/defining-file-and-data-types-for-your-app) ·
 [IANA Parquet media type](https://www.iana.org/assignments/media-types/application/vnd.apache.parquet) ·
 [Native acceptance](LOCAL_ACCEPTANCE.md#finder-parquet-open)

@@ -14,7 +14,10 @@ const features = selection.remoteSources
   ? ["--features", selection.plugins.includes("parquet") ? "remote-sources,development-loopback" : "remote-sources"]
   : [];
 const hasLocalParquet = manifests.some((plugin) => selection.plugins.includes(plugin.id)
-  && plugin.formatId === "parquet" && plugin.sources.includes("localFile"));
+  && plugin.formatId === "parquet"
+  && plugin.open.picker === "file"
+  && plugin.sources.includes("localFile")
+  && [".parquet", ".pq"].every((extension) => plugin.recognition.extensions.includes(extension)));
 const association = command === "build" && process.platform === "darwin" && hasLocalParquet
   ? ["--config", JSON.stringify({ bundle: { macOS: { infoPlist: "ParquetDocumentTypes.plist" } } })]
   : [];

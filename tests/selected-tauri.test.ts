@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,21 +11,39 @@ test.each(["dev", "build"])("the %s command derives Host features and macOS asso
   const directory = mkdtempSync(join(tmpdir(), "prisena-tauri-feature-"));
   try {
     writeFileSync(join(directory, "bun"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
-    const csvOnly = join(directory, "csv-only.json");
-    writeFileSync(csvOnly, JSON.stringify({
+    const selection = {
       schemaVersion: "prisena-build-selection-v2",
       formats: [],
-      plugins: ["csv"],
       query: false,
       generate: [],
-    }));
-    for (const [profile, features, localParquet] of [
+    };
+    const csvOnly = join(directory, "csv-only.json");
+    writeFileSync(csvOnly, JSON.stringify({ ...selection, plugins: ["csv"] }));
+    const peerOnly = join(directory, "parquet-peer-only.json");
+    writeFileSync(peerOnly, JSON.stringify({ ...selection, plugins: ["parquet-peer"] }));
+    const bothAliases = join(directory, "both-aliases");
+    const oneAlias = join(directory, "one-alias");
+    const parquetManifest = JSON.parse(readFileSync(join(root, "plugins/formats/parquet/plugin.json"), "utf8")) as {
+      recognition: Record<string, unknown>;
+    };
+    for (const [fixture, extensions] of [[bothAliases, [".parquet", ".pq"]], [oneAlias, [".parquet"]]] as const) {
+      const plugin = join(fixture, "plugins/formats/parquet-peer");
+      mkdirSync(plugin, { recursive: true });
+      writeFileSync(join(plugin, "plugin.json"), JSON.stringify({
+        ...parquetManifest,
+        id: "parquet-peer",
+        recognition: { ...parquetManifest.recognition, extensions },
+      }));
+    }
+    for (const [profile, features, registersParquet, cwd = root] of [
       [join(root, "build-configs/default.json"), [], true],
       [join(root, "build-configs/loopback-development.json"), ["--features", "remote-sources,development-loopback"], true],
       [csvOnly, [], false],
+      [peerOnly, [], true, bothAliases],
+      [peerOnly, [], false, oneAlias],
     ] as const) {
       const result = Bun.spawnSync([process.execPath, "run", launcher, command, "--config", "native config.json"], {
-        cwd: root,
+        cwd,
         env: {
           ...process.env,
           PATH: directory + ":" + process.env.PATH,
@@ -33,7 +51,7 @@ test.each(["dev", "build"])("the %s command derives Host features and macOS asso
         },
       });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
-      const association = command === "build" && process.platform === "darwin" && localParquet
+      const association = command === "build" && process.platform === "darwin" && registersParquet
         ? ["--config", '{"bundle":{"macOS":{"infoPlist":"ParquetDocumentTypes.plist"}}}']
         : [];
       expect(result.stdout.toString().trimEnd().split("\n")).toEqual([
