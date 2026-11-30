@@ -1318,16 +1318,24 @@ sandbox for hostile files or hostile SQL.
 
 ## Reporting a vulnerability
 
-The repository uses GitHub Issues for public development work but has no
-published private vulnerability-reporting address or security process. Report
-suspected vulnerabilities
-privately to the repository owner through the existing internal communication
-channel. Do not place credentials, private data, exploit code, or an unpatched
-vulnerability in a public issue.
+Report a suspected vulnerability privately through GitHub's private
+vulnerability reporting: open the repository's **Security** tab and choose
+**Report a vulnerability**
+([direct link](https://github.com/prisena/prisena/security/advisories/new)).
+Only the repository maintainers can read the report. Do not place credentials,
+private data, exploit code or an unpatched vulnerability in a public issue,
+pull request or discussion.
 
-Before any public release, this section must be updated with a monitored private
-contact, expected acknowledgement time, supported versions, and disclosure
-process.
+Include the affected version or commit, the build selection, macOS version and
+architecture, steps or a file that reproduces the problem, and its impact.
+
+Prisena is maintained on a best-effort basis: there is no guaranteed
+acknowledgement or fix time, and only the latest release and `main` receive
+fixes (see [Supported versions](#supported-versions)). Maintainers discuss and
+fix a confirmed report in its private advisory, then publish the advisory with
+the fix and credit the reporter unless they ask otherwise.
+
+The repository also runs GitHub secret scanning with push protection.
 
 ## Security gates before distribution
 
@@ -1369,7 +1377,8 @@ for:
 - a separate clean macOS build and exact `.app`/archive inventory, signature,
   sentinel, dependency, resource, sidecar, and delivered-hash audit proving no
   test harness/binary, credential, fixture, data, or log is shipped;
-- a private vulnerability-reporting channel;
+- a private vulnerability-reporting channel (GitHub private vulnerability
+  reporting, enabled 2026-11-30; see [Reporting a vulnerability](#reporting-a-vulnerability));
 - privacy and telemetry policy, even if the policy remains "no telemetry."
 
 ## Local performance capture privacy
