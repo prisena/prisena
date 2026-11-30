@@ -580,7 +580,8 @@ export function createFakeHost(script: FakeHostScript) {
         return Promise.resolve(script.command(command, args)).then((value) => {
           const answer = value as Record<string, unknown>;
           if (answer.kind === "accepted") {
-            const r = request(args);
+            const local = request(args);
+            const r = command === "claim_finder_open" ? request({ request: local.source }) : local;
             if (sourceFences.has(String(r.openRequestId))) return { kind: "canceled" };
             const keys = r.operationKeys as Record<string, string>;
             acceptSource(String(r.openRequestId), keys[String(answer.formatId)] ?? "unknown", (r.workerGroupIds as Record<string, string> | undefined)?.[String(answer.formatId)]);

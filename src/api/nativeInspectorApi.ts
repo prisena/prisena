@@ -63,6 +63,7 @@ import type {
   DocumentBytesRequestV1,
   DocumentBytesWindowV1,
   DocumentRowsRequestV1,
+  FinderOpenClaimRequest,
   LocalOpenSourceRequest,
   LocalOpenSourceCancelRequest,
   LocalOpenSourceResponse,
@@ -1050,8 +1051,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const command = acquisition.kind === "finder" ? "claim_finder_open"
         : acquisition.kind === "loopback" ? BUILD_LOOPBACK_PICK_COMMAND : "pick_local_open_source";
       if (command === null) throw new Error("Loopback is unavailable in this build");
-      const args = acquisition.kind === "finder" ? { intentId: acquisition.intentId, request } : { request };
-      const raw = validateWire(await host<unknown>(command, args),
+      const sourceRequest = acquisition.kind === "finder"
+        ? { intentId: acquisition.intentId, source: request } satisfies FinderOpenClaimRequest
+        : request;
+      const raw = validateWire(await host<unknown>(command, { request: sourceRequest }),
         validateLocalOpenSourceResponse, "Native source selection");
       if (raw.kind === "canceled") { opening.status = "canceled"; return null; }
       if (raw.kind === "notRecognized") throw new Error(`${raw.displayPath} is not a selected source`);
@@ -1085,7 +1088,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const capabilities = dependencies.capabilities();
       for (const format of formats) {
         if (opening.cancelRequested) break;
-        if (localFiles) {
+        // Finder already names Parquet. Its native operation resolver can select
+        // the provider before renderer plugin defaults have finished loading.
+        if (acquisition.kind === "localFiles") {
           const projection = capabilities.capability(requiredFunction(format, "open"));
           if (!isRequestableCallability(projection.callability)) continue;
           const module = capabilities.frontendModule(requiredTargetKind(format));

@@ -67,13 +67,13 @@ import {
   runViewRouteFor,
   runViewsSelectable,
 } from "./runPages";
-import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   editorSessionFor,
   findSessionPaneId,
   findTabPaneId,
   sessionHasPendingActivity,
   sessionTabReferenceCount,
+  workspaceHasOpenCapacity,
 } from "./workspaceSelectors";
 import {
   EMPTY_OPENING_TARGET,
@@ -304,7 +304,7 @@ function reduceInspectorWorkspace(
       // rule in the reducer whose outcome is a sentence, and the reducer is the
       // one layer here that cannot translate one. `startTrackedOpen` reads this
       // refusal from the dispatch result and reports it.
-      if (Object.keys(state.openAttempts).length >= MAX_WINDOW_PENDING_OPENS) return state;
+      if (!workspaceHasOpenCapacity(state)) return state;
       const replacement = action.replaceTabId ? state.tabs[action.replaceTabId] : null;
       const replacingFailedOpen = replacement?.kind === "opening" && replacement.failure !== null;
       // A lost File Tab hands its exact slot to the Reopen attempt (ADR-0145).

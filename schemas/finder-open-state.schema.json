@@ -10,7 +10,8 @@
       "type": "integer"
     },
     "nextIntentId": {
-      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+      "maxLength": 32,
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
       "type": [
         "string",
         "null"

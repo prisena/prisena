@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use prisena_core::host_api::{
-    FinderOpenState, LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind,
+    FinderOpenClaimRequest, FinderOpenState, FinderOpenStateRequest, LocalOpenSourceRequest,
+    LocalOpenSourceResponse, LocalPickKind, MAX_FINDER_INTENT_ID_BYTES,
 };
+use prisena_format_plugin_host::contract::grpc::valid_wire_id;
 use tauri::{Runtime, State, Url, WebviewWindow};
 
 use crate::SelectedHostState;
@@ -208,12 +210,16 @@ fn has_parquet_suffix(path: &Path) -> bool {
 pub(crate) fn next_finder_open<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    finished_intent_id: Option<&str>,
+    request: FinderOpenStateRequest,
 ) -> Result<FinderOpenState, String> {
+    let finished = request.finished_intent_id.as_deref();
+    if finished.is_some_and(|id| !valid_wire_id(id, MAX_FINDER_INTENT_ID_BYTES)) {
+        return Err("finderOpenRequestInvalid".into());
+    }
     let workbench = state.source_workbench(&window)?;
     state
         .finder_opens()
-        .snapshot(workbench.window_id(), finished_intent_id)
+        .snapshot(workbench.window_id(), finished)
 }
 
 fn validate_claim(request: &LocalOpenSourceRequest) -> Result<(), String> {
@@ -234,16 +240,19 @@ pub(crate) async fn claim_finder_open<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, FormatPluginRuntime>,
-    intent_id: String,
-    request: LocalOpenSourceRequest,
+    request: FinderOpenClaimRequest,
 ) -> Result<LocalOpenSourceResponse, String> {
-    validate_claim(&request)?;
+    let FinderOpenClaimRequest { intent_id, source } = request;
+    if !valid_wire_id(&intent_id, MAX_FINDER_INTENT_ID_BYTES) {
+        return Err("finderOpenRequestInvalid".into());
+    }
+    validate_claim(&source)?;
     let workbench = state.source_workbench(&window)?;
     let Some((path, guard)) =
         state
             .finder_opens()
             .claim(workbench.window_id(), &intent_id, || {
-                let guard = PickerGuard::reserve(&workbench, &request.open_request_id)?;
+                let guard = PickerGuard::reserve(&workbench, &source.open_request_id)?;
                 Ok((!guard.canceled()?).then_some(guard))
             })?
     else {
@@ -253,7 +262,7 @@ pub(crate) async fn claim_finder_open<R: Runtime>(
     local_source_picker::accept_finder_file(
         workbench,
         format_plugins.inner().clone(),
-        request,
+        source,
         path,
         guard,
     )

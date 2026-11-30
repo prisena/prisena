@@ -17,6 +17,7 @@ import {
   type AdmittedCapabilityDirectory,
   type FormatId,
 } from "./formats/frontend";
+import { opensLocalFile, presentedPluginManifests } from "./formats/frontend/targetPresentation";
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
 import { connectNativeFileMenu } from "./nativeFileMenu";
@@ -52,12 +53,16 @@ import {
   getTabState,
   projectWorkspaceRootBinding,
   sessionTabRoute,
+  workspaceHasOpenCapacity,
 } from "./workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workbench/workspaceState";
 import { rememberedWorkbenchLayout } from "./workbenchState";
 import { BUILD_REMOTE_SOURCES, PLUGIN_SELECTED_PARQUET } from "./buildSelection";
 
 const browser = !isTauri();
+const opensLocalParquet = presentedPluginManifests().some(
+  (manifest) => manifest.formatId === "parquet" && opensLocalFile(manifest),
+);
 const NO_QUERY_MENU_ENTRIES: readonly QueryMenuCommand[] = Object.freeze([]);
 
 /**
@@ -212,12 +217,12 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   const finderOpenActions = useRef(finderOpenPresentation);
   finderOpenActions.current = finderOpenPresentation;
   const finderOpenReceiver = useMemo(() => {
-    if (browser || !PLUGIN_SELECTED_PARQUET) return null;
+    if (browser || !opensLocalParquet) return null;
     const owner = nativeWindowLabel();
     if (owner === null) return null;
     return createFinderOpenReceiver({
       owner,
-      isReady: () => capabilityStore.getSnapshot().phase !== "syncing",
+      isReady: () => capabilityStore.getSnapshot().phase !== "syncing" && workspaceHasOpenCapacity(workspaceRef.current),
       subscribeToReadiness(wake) {
         let phase = capabilityStore.getSnapshot().phase;
         return capabilityStore.subscribe(() => {
@@ -231,8 +236,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
       reportDropped: (count) => finderOpenActions.current.reportDropped(count),
       reportError: (error) => finderOpenActions.current.reportError(error),
     });
-  }, [capabilityStore]);
+  }, [capabilityStore, workspaceRef]);
   useEffect(() => finderOpenReceiver?.connect(), [finderOpenReceiver]);
+  useEffect(() => finderOpenReceiver?.resume(), [finderOpenReceiver, workspace.openAttempts]);
   const closeRunTabs = useCallback((tabIds: readonly string[]) => closeRunTabsInTurn(tabIds, {
     read: () => workspaceRef.current,
     closeTab,
