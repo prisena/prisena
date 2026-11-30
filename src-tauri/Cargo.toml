@@ -5,6 +5,9 @@ description = "A macOS data engineering workbench for Parquet inspection, read-o
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [lib]
 name = "prisena_lib"

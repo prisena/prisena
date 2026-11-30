@@ -13,7 +13,9 @@ interfaces are still experimental.
 ## Unreleased
 
 - License Prisena under the [Apache License, Version 2.0](LICENSE).
-  Contributions are accepted under the same terms.
+  Contributions are accepted under the same terms. Every Cargo workspace
+  package and the plugin scaffold declare the license and the repository,
+  and none can be published to crates.io.
 
 - Rewrite the README as an introduction: what Prisena is for, a format and
   storage status table, a shorter quick start and current limitations. Usage

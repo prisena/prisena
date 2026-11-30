@@ -5,6 +5,8 @@ description = "Local read-only Avro OCF inspection, Preview and Query through th
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 [features]

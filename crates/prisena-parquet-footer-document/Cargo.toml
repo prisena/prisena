@@ -5,6 +5,9 @@ description = "Inspection Document pages for a held Parquet data file's checked 
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [dependencies]
 parquet = { workspace = true }

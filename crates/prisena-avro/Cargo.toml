@@ -5,6 +5,9 @@ description = "Avro OCF compatibility surface and test fixtures over the bounded
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [features]
 test-support = ["dep:flate2"]

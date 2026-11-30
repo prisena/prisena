@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Drive a selected Format Worker through its real Host and Workbench"
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 [features]

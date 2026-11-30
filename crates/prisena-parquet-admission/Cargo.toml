@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Bounded Parquet protocols and checked physical row primitives"
 edition = "2024"
 rust-version = "1.94"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [features]
 default = []

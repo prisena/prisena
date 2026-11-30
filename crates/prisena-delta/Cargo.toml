@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Bounded source-neutral Delta log and checkpoint inspection"
 edition = "2024"
 rust-version = "1.94"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 [features]

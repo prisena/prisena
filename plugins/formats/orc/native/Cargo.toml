@@ -5,6 +5,8 @@ description = "The local read-only ORC inspection plugin"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 [dependencies]

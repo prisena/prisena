@@ -331,3 +331,8 @@ inclusion in Prisena is licensed under the same terms, without additional
 terms or conditions, as section 5 of the license describes. Third-party
 material keeps its own license; see
 [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+Every Cargo package in the workspace declares `license = "Apache-2.0"`,
+`repository = "https://github.com/prisena/prisena"` and `publish = false`;
+`bun run plugin:new` writes them into a new plugin crate, and
+`tests/cargo-package-metadata.test.ts` checks both.
