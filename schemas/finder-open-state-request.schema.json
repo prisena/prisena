@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Read the Workbench's Finder queue and acknowledge a finished intent.",
+  "properties": {
+    "finishedIntentId": {
+      "maxLength": 32,
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "finishedIntentId"
+  ],
+  "title": "FinderOpenStateRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

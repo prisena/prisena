@@ -1853,7 +1853,8 @@ identifier through `next_finder_open`. Only that Workbench may consume the
 head through `claim_finder_open`, which uses the ordinary local-source
 recognition and Open lifetime. Retirement drops the owner's unclaimed
 requests. The Workbench starts one Finder Open at a time, preserving order
-and leaving its discovery Root in place.
+and leaving its discovery Root in place. At the Workbench pending-Open
+limit it leaves the head queued until capacity returns.
 [Delivery plan and acceptance](research/finder-parquet-open-plan.md)
 
 **Historical Root registry.** The following S3 design describes the paused

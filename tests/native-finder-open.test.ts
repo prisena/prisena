@@ -2,9 +2,13 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { createFinderOpenReceiver } from "../src/nativeFinderOpen";
-import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer";
+import { MAX_WINDOW_PENDING_OPENS } from "../src/shared/openPolicy";
+import { createInspectorWorkspaceState, inspectorWorkspaceReducer } from "../src/workbench/workspaceReducer";
+import { workspaceHasOpenCapacity } from "../src/workbench/workspaceSelectors";
+import { EMPTY_OPENING_TARGET } from "../src/workbench/workspaceState";
 import { recordedDocument, recordedOverview } from "./documentFixtures";
-import { acceptedLocalSource, completeNativeCapabilities, createFakeHost } from "./nativeHostFake";
+import { acceptedLocalSource, createFakeHost } from "./nativeHostFake";
+import { twoParquetPluginStore } from "./pluginRunFixtures";
 import { driveWorkspaceSources } from "./workspaceFixtures";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -123,8 +127,62 @@ describe("Finder Open intake", () => {
     expect(unlistened).toEqual([0, 1]);
   });
 
-  test("claims an opaque request and dispatches the existing Parquet Open job", async () => {
+  test("keeps the head queued when the Workbench fills during the native read", async () => {
+    const queue = finderQueue("one", "two");
+    const opened: string[] = [];
+    let workspace = createInspectorWorkspaceState();
+    let firstRead = true;
+    const receiver = createFinderOpenReceiver({
+      owner: "main",
+      isReady: () => workspaceHasOpenCapacity(workspace),
+      subscribeToReadiness: () => () => {},
+      async listenPending() { return () => {}; },
+      async read(finished) {
+        const state = await queue.read(finished);
+        if (firstRead) {
+          firstRead = false;
+          for (let index = 0; index < MAX_WINDOW_PENDING_OPENS; index += 1) {
+            workspace = inspectorWorkspaceReducer(workspace, {
+              type: "workspace/open-started",
+              openRequestId: `other-${index}`,
+              target: EMPTY_OPENING_TARGET,
+              placement: "current",
+            });
+          }
+        }
+        return state;
+      },
+      async open(id) { opened.push(id); },
+      reportDropped: () => {},
+      reportError: () => {},
+    });
+    const disconnect = receiver.connect();
+    try {
+      await flush();
+      expect(workspaceHasOpenCapacity(workspace)).toBe(false);
+      expect(opened).toEqual([]);
+      expect(queue.acknowledgements).toEqual([undefined]);
+
+      workspace = inspectorWorkspaceReducer(workspace, { type: "workspace/open-cancelled", openRequestId: "other-0" });
+      receiver.resume();
+      await flush();
+      expect(opened).toEqual(["one", "two"]);
+      expect(queue.acknowledgements).toEqual([undefined, undefined, "one", "two"]);
+      receiver.resume();
+      await flush();
+      expect(queue.acknowledgements).toEqual([undefined, undefined, "one", "two"]);
+    } finally { disconnect(); }
+  });
+
+  test("claims the intent through the native provider before renderer defaults resolve", async () => {
+    const { store, bindings } = await twoParquetPluginStore();
+    store.setDefaultPlugins({ parquet: null });
+    expect(store.getSnapshot().capabilities.capability("parquet.open").callability).toMatchObject({
+      state: "unavailable",
+      code: "pluginDefaultsUnresolved",
+    });
     const host = createFakeHost({
+      workerBindings: bindings,
       command(command) {
         if (command !== "claim_finder_open") throw new Error(command);
         return acceptedLocalSource("parquet", "finder.parquet");
@@ -132,27 +190,31 @@ describe("Finder Open intake", () => {
       job: () => ({ privatePayload: recordedDocument("parquet").open }),
     });
     const api = createNativeInspectorApi({
-      capabilities: completeNativeCapabilities,
+      capabilities: () => store.getSnapshot().capabilities,
       transport: host.transport,
       channel: host.channel,
     });
-    const result = await api.openFinderSource("open-request-1", "finder-intent-1");
-    expect(host.calls.find((call) => call.command === "claim_finder_open")?.args).toEqual({
-      intentId: "finder-intent-1",
-      request: {
-        openRequestId: "open-request-1",
-        kind: "file",
-        operationKeys: { parquet: "parquet.open.v1" },
-        workerGroupIds: { parquet: "prisena.plugin.parquet.v1" },
-      },
-    });
-    expect(host.commands()).not.toContain("pick_local_open_source");
-    expect(host.calls.find((call) => call.command === "dispatch_format_operation")?.args?.request).toMatchObject({
-      operationKey: "parquet.open.v1",
-      target: { kind: "opening", openRequestId: "open-request-1" },
-    });
-    expect(result.file?.targetKind).toBe("parquetFile");
-    await api.closeInspectionSession(result.file!.sessionId);
+    try {
+      const result = await api.openFinderSource("open-request-1", "finder-intent-1");
+      expect(host.calls.find((call) => call.command === "claim_finder_open")?.args).toEqual({
+        request: {
+          intentId: "finder-intent-1",
+          source: {
+            openRequestId: "open-request-1",
+            kind: "file",
+            operationKeys: { parquet: "parquet.open.v1" },
+            workerGroupIds: { parquet: "prisena.plugin.parquet.v1" },
+          },
+        },
+      });
+      expect(host.commands()).not.toContain("pick_local_open_source");
+      expect(host.calls.find((call) => call.command === "dispatch_format_operation")?.args?.request).toMatchObject({
+        operationKey: "parquet.open.v1",
+        target: { kind: "opening", openRequestId: "open-request-1" },
+      });
+      expect(result.file?.targetKind).toBe("parquetFile");
+      await api.closeInspectionSession(result.file!.sessionId);
+    } finally { store.stop(); }
   });
 
   test("reports the failed Opening and publishes the next file in the same Workspace", async () => {

@@ -24861,8 +24861,8 @@ return errors === 0;
 }
 
 export const validateFinderOpenState = validate514 as unknown as WireValidator<FinderOpenState>;
-const schema191 = {"additionalProperties":false,"properties":{"dropped":{"maximum":4294967295,"minimum":0,"type":"integer"},"nextIntentId":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":["string","null"]}},"required":["dropped","nextIntentId"],"type":"object"};
-const pattern127 = new RegExp("^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$", "u");
+const schema191 = {"additionalProperties":false,"properties":{"dropped":{"maximum":4294967295,"minimum":0,"type":"integer"},"nextIntentId":{"maxLength":32,"pattern":"^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$","type":["string","null"]}},"required":["dropped","nextIntentId"],"type":"object"};
+const pattern127 = new RegExp("^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$", "u");
 
 function validate514(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -24920,9 +24920,15 @@ return false;
 }
 if(errors === _errs4){
 if(typeof data1 === "string"){
-if(!pattern127.test(data1)){
-validate514.errors = [wireIssue(instancePath+"/nextIntentId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
+if(data1.length > 32){
+validate514.errors = [wireIssue(instancePath+"/nextIntentId","maxLength",{limit: 32})];
 return false;
+}
+else {
+if(!pattern127.test(data1)){
+validate514.errors = [wireIssue(instancePath+"/nextIntentId","pattern",{pattern: "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$"})];
+return false;
+}
 }
 }
 }
@@ -26290,6 +26296,7 @@ return errors === 0;
 
 export const validateFormatDispatchResponse = validate543 as unknown as WireValidator<FormatDispatchResponse>;
 const schema206 = {"additionalProperties":false,"properties":{"jobId":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":"string"}},"required":["jobId"],"type":"object"};
+const pattern149 = new RegExp("^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$", "u");
 
 function validate543(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -26316,7 +26323,7 @@ let data0 = data.jobId;
 const _errs2 = errors;
 if(errors === _errs2){
 if(typeof data0 === "string"){
-if(!pattern127.test(data0)){
+if(!pattern149.test(data0)){
 validate543.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -27020,7 +27027,7 @@ let data1 = data.jobId;
 const _errs7 = errors;
 if(errors === _errs7){
 if(typeof data1 === "string"){
-if(!pattern127.test(data1)){
+if(!pattern149.test(data1)){
 validate544.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -27215,7 +27222,7 @@ let data8 = data.jobId;
 const _errs24 = errors;
 if(errors === _errs24){
 if(typeof data8 === "string"){
-if(!pattern127.test(data8)){
+if(!pattern149.test(data8)){
 validate544.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -27377,7 +27384,7 @@ let data14 = data.jobId;
 const _errs38 = errors;
 if(errors === _errs38){
 if(typeof data14 === "string"){
-if(!pattern127.test(data14)){
+if(!pattern149.test(data14)){
 validate544.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -27537,7 +27544,7 @@ let data22 = data.jobId;
 const _errs54 = errors;
 if(errors === _errs54){
 if(typeof data22 === "string"){
-if(!pattern127.test(data22)){
+if(!pattern149.test(data22)){
 validate544.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -27709,7 +27716,7 @@ let data29 = data.jobId;
 const _errs69 = errors;
 if(errors === _errs69){
 if(typeof data29 === "string"){
-if(!pattern127.test(data29)){
+if(!pattern149.test(data29)){
 validate544.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -27935,7 +27942,7 @@ let data5 = data.workerJobId;
 const _errs11 = errors;
 if(errors === _errs11){
 if(typeof data5 === "string"){
-if(!pattern127.test(data5)){
+if(!pattern149.test(data5)){
 validate557.errors = [wireIssue(instancePath+"/workerJobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -28511,7 +28518,7 @@ let data0 = data.sessionHandle;
 const _errs2 = errors;
 if(errors === _errs2){
 if(typeof data0 === "string"){
-if(!pattern127.test(data0)){
+if(!pattern149.test(data0)){
 validate561.errors = [wireIssue(instancePath+"/sessionHandle","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -28544,7 +28551,7 @@ let data2 = data.sourceReference;
 const _errs5 = errors;
 if(errors === _errs5){
 if(typeof data2 === "string"){
-if(!pattern127.test(data2)){
+if(!pattern149.test(data2)){
 validate561.errors = [wireIssue(instancePath+"/sourceReference","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -28604,7 +28611,6 @@ return errors === 0;
 }
 
 const schema225 = {"additionalProperties":false,"properties":{"directoryName":{"maxLength":256,"pattern":"^[^\\u0000]+$","type":"string"},"generationId":{"pattern":"^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$","type":"string"},"jobId":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":"string"},"outputs":{"items":{"$ref":"#/definitions/PublishedGeneratedOutput"},"maxItems":64,"minItems":1,"type":"array"},"totalBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"totalRows":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"worker":{"$ref":"#/definitions/WorkerPresentationBinding"}},"required":["directoryName","generationId","jobId","outputs","totalBytes","totalRows","worker"],"type":"object"};
-const pattern170 = new RegExp("^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$", "u");
 const schema226 = {"additionalProperties":false,"properties":{"byteCount":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"format":{"maxLength":256,"pattern":"^[^\\u0000]+$","type":"string"},"outputReference":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":"string"},"relativeDisplayPath":{"maxLength":1024,"pattern":"^[^\\u0000]+$","type":"string"},"rowCount":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"table":{"maxLength":256,"pattern":"^[^\\u0000]+$","type":"string"},"targetKind":{"type":"string"}},"required":["byteCount","format","outputReference","relativeDisplayPath","rowCount","table","targetKind"],"type":"object"};
 
 function validate582(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -28686,7 +28692,7 @@ let data2 = data.outputReference;
 const _errs6 = errors;
 if(errors === _errs6){
 if(typeof data2 === "string"){
-if(!pattern127.test(data2)){
+if(!pattern149.test(data2)){
 validate582.errors = [wireIssue(instancePath+"/outputReference","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -28865,7 +28871,7 @@ let data1 = data.generationId;
 const _errs4 = errors;
 if(errors === _errs4){
 if(typeof data1 === "string"){
-if(!pattern170.test(data1)){
+if(!pattern127.test(data1)){
 validate581.errors = [wireIssue(instancePath+"/generationId","pattern",{pattern: "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$"})];
 return false;
 }
@@ -28886,7 +28892,7 @@ let data2 = data.jobId;
 const _errs6 = errors;
 if(errors === _errs6){
 if(typeof data2 === "string"){
-if(!pattern127.test(data2)){
+if(!pattern149.test(data2)){
 validate581.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -32916,7 +32922,7 @@ let data5 = data.workerJobId;
 const _errs9 = errors;
 if(errors === _errs9){
 if(typeof data5 === "string"){
-if(!pattern127.test(data5)){
+if(!pattern149.test(data5)){
 validate586.errors = [wireIssue(instancePath+"/workerJobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -59739,7 +59745,7 @@ let data2 = data.openRequestId;
 const _errs9 = errors;
 if(errors === _errs9){
 if(typeof data2 === "string"){
-if(!pattern170.test(data2)){
+if(!pattern127.test(data2)){
 validate1065.errors = [wireIssue(instancePath+"/openRequestId","pattern",{pattern: "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$"})];
 return false;
 }
@@ -59772,7 +59778,7 @@ let data4 = data.sourceReference;
 const _errs12 = errors;
 if(errors === _errs12){
 if(typeof data4 === "string"){
-if(!pattern127.test(data4)){
+if(!pattern149.test(data4)){
 validate1065.errors = [wireIssue(instancePath+"/sourceReference","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }
@@ -62818,7 +62824,7 @@ let data3 = data.jobId;
 const _errs7 = errors;
 if(errors === _errs7){
 if(typeof data3 === "string"){
-if(!pattern127.test(data3)){
+if(!pattern149.test(data3)){
 validate1131.errors = [wireIssue(instancePath+"/jobId","pattern",{pattern: "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$"})];
 return false;
 }

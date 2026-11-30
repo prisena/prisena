@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { validateWire } from "./api/wire";
-import type { FinderOpenState } from "./generated/wire/types";
+import type { FinderOpenState, FinderOpenStateRequest } from "./generated/wire/types";
 import { validateFinderOpenState } from "./generated/wire/validators";
 
 const PENDING_EVENT = "prisena:finder-open-pending";
@@ -11,8 +11,8 @@ function listenForFinderOpen(owner: string, wake: () => void): Promise<() => voi
 }
 
 async function readFinderOpen(finishedIntentId?: string): Promise<FinderOpenState> {
-  const args = finishedIntentId === undefined ? {} : { finishedIntentId };
-  return validateWire(await invoke("next_finder_open", args), validateFinderOpenState, "Finder Open state");
+  const request: FinderOpenStateRequest = { finishedIntentId: finishedIntentId ?? null };
+  return validateWire(await invoke("next_finder_open", { request }), validateFinderOpenState, "Finder Open state");
 }
 
 interface FinderOpenReceiverOptions {
@@ -44,7 +44,7 @@ export function createFinderOpenReceiver({
   let dropped = 0;
 
   async function drain() {
-    if (draining || !listening || !isReady()) return;
+    if (!wakePending || draining || !listening || !isReady()) return;
     draining = true;
     try {
       while (listening && isReady() && wakePending) {
@@ -60,7 +60,11 @@ export function createFinderOpenReceiver({
         dropped += state.dropped;
         // An in-flight read may settle after effect cleanup. The head is
         // still in native state until claimed or explicitly acknowledged.
-        if (!listening || !isReady()) break;
+        if (!listening) break;
+        if (!isReady()) {
+          wakePending = true;
+          break;
+        }
         if (dropped > 0) {
           reportDropped(dropped);
           dropped = 0;
@@ -88,6 +92,7 @@ export function createFinderOpenReceiver({
   }
 
   return {
+    resume() { void drain(); },
     connect(): () => void {
       let active = true;
       let unlisten: (() => void) | undefined;
