@@ -6,6 +6,8 @@
 
 Prisena 是一款 macOS 桌面数据工程工作台。你可以逐层查看一个文件，从 schema、Row Group（行组）一直到单个 Page（页）的字节；然后直接对它执行 SQL，看到 Apache DataFusion 实际执行的计划。
 
+**网站：[prisena.app](https://prisena.app/zh/)** · [下载](https://github.com/prisena/prisena/releases) · [用户手册](docs/USER_GUIDE.md)（英文）
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-dark.webp">
   <img src="docs/assets/readme/overview-light.webp" alt="prisena-demo.parquet 的 Overview 页面：行数、Row Group 数和列数，按比例绘制的文件字节布局，以及按存储字节数着色的 Row Group 与列的矩阵。" width="100%">

@@ -9,6 +9,10 @@ every level, from its schema and Row Groups down to the bytes of a single
 Page, then run SQL against it and see the plan Apache DataFusion actually
 executed.
 
+**Website: [prisena.app](https://prisena.app)** ·
+[Download](https://github.com/prisena/prisena/releases) ·
+[User guide](docs/USER_GUIDE.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-dark.webp">
   <img src="docs/assets/readme/overview-light.webp" alt="The Overview page of prisena-demo.parquet: row, Row Group and column counts, the file's byte layout drawn to scale, and a matrix of Row Groups by column coloured by stored bytes." width="100%">
