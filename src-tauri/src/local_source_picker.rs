@@ -399,6 +399,49 @@ pub(crate) async fn pick<R: Runtime>(
     .map_err(|_| "openPickerFailed".to_owned())?
 }
 
+/// A file selected by the native document-open event uses the same checked
+/// source acquisition and fence as a file selected in the native dialog.
+#[cfg(target_os = "macos")]
+pub(crate) async fn accept_finder_file(
+    workbench: Arc<Workbench>,
+    recognizer: FormatPluginRuntime,
+    request: LocalOpenSourceRequest,
+    path: PathBuf,
+    guard: PickerGuard,
+) -> Result<LocalOpenSourceResponse, String> {
+    tokio::task::spawn_blocking(move || {
+        if guard.canceled()? {
+            return Ok(LocalOpenSourceResponse::Canceled);
+        }
+        let observed = ChosenRoot::observe(&path, false);
+        guard.accept(|| {
+            let root = match observed {
+                Ok(root) => root,
+                Err(code) => {
+                    return Ok(LocalOpenSourceResponse::Unavailable {
+                        display_path: path.to_string_lossy().into_owned(),
+                        code,
+                        retryable: false,
+                    });
+                }
+            };
+            let selected = ChosenPaths {
+                root,
+                metadata: None,
+            };
+            accept(
+                &workbench,
+                &recognizer,
+                &request,
+                &selected,
+                PickedReadMode::Local,
+            )
+        })
+    })
+    .await
+    .map_err(|_| "openPickerFailed".to_owned())?
+}
+
 fn accept(
     workbench: &Workbench,
     recognizer: &FormatPluginRuntime,

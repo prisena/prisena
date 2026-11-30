@@ -189,6 +189,19 @@ impl FormatPluginRuntime {
             .is_some_and(FormatCapabilitySupervisor::opens_file_targets)
     }
 
+    /// Finder delivery is enabled only for a selected local Parquet reader.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn opens_local_parquet_files(&self) -> bool {
+        use prisena_format_plugin_host::contract::SourceMode;
+
+        self.supervisor().is_some_and(|supervisor| {
+            supervisor
+                .recognition_catalog()
+                .extensions_for_source_mode(SourceMode::LocalFd)
+                .contains_key("parquet")
+        })
+    }
+
     pub(crate) fn performance_plugins(
         &self,
     ) -> Result<
@@ -690,6 +703,14 @@ mod selected_tests {
         assert!(directory.workers.is_empty());
         assert!(directory.implementations.is_empty());
         runtime.shutdown().unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finder_open_requires_an_admitted_local_parquet_target() {
+        assert!(described_runtime(vec![plugin("parquet")]).opens_local_parquet_files());
+        assert!(!empty_runtime().opens_local_parquet_files());
+        assert!(!FormatPluginRuntime::unsupported().opens_local_parquet_files());
     }
 
     #[test]

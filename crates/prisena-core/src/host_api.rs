@@ -772,7 +772,17 @@ impl JsonSchema for LocalOpenSourceCancelResponse {
     }
 }
 
-/// The reply of `pick_local_open_source`.
+/// A Workbench's pending Finder request and overflow since its last read.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FinderOpenState {
+    #[schemars(default, regex = "HOST_ID_PATTERN")]
+    pub next_intent_id: Option<String>,
+    #[schemars(range(max = "u32::MAX"))]
+    pub dropped: u32,
+}
+
+/// The reply of `pick_local_open_source` or `claim_finder_open`.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LocalOpenSourceResponse {

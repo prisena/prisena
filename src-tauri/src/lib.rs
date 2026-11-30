@@ -9,6 +9,8 @@ mod editor_window_configuration;
 #[cfg(target_os = "macos")]
 mod editor_window_presentation;
 mod editor_windows;
+#[cfg(target_os = "macos")]
+mod finder_open;
 mod format_plugin_runtime;
 mod host;
 mod job_events;

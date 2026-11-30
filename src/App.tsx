@@ -20,6 +20,7 @@ import {
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
 import { connectNativeFileMenu } from "./nativeFileMenu";
+import { createFinderOpenReceiver } from "./nativeFinderOpen";
 import { connectNativeQueryMenu, deliverQueryMenuCommand, nativeQueryMenuState } from "./nativeQueryMenu";
 import type { QueryMenuCommand } from "./generated/wire/types";
 import { errorMessage } from "./shared/errors";
@@ -65,7 +66,7 @@ const NO_QUERY_MENU_ENTRIES: readonly QueryMenuCommand[] = Object.freeze([]);
  * Windows start empty.
  */
 export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
-  const { t } = useI18n();
+  const { t, formats } = useI18n();
   const formatCapabilities = useFormatCapabilities();
   const [initial] = useState(() => seed);
   const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(
@@ -182,6 +183,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     activateBrowserSelection,
     openFormat,
     openFile,
+    openFinderFile,
     openLoopback,
     openGeneratedTarget,
     openLatestRevision,
@@ -194,6 +196,43 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     dispatch,
     initializeSession,
   });
+  const finderOpenPresentation = {
+    open: openFinderFile,
+    reportDropped: (count: number) => {
+      dispatch({
+        type: "workspace/set-error",
+        error: t("workspace.finderOpenOverflow", { count: formats.number(count) }),
+        category: "sourceOpen",
+      });
+    },
+    reportError: (error: unknown) => {
+      dispatch({ type: "workspace/set-error", error: errorMessage(error), category: "sourceOpen" });
+    },
+  };
+  const finderOpenActions = useRef(finderOpenPresentation);
+  finderOpenActions.current = finderOpenPresentation;
+  const finderOpenReceiver = useMemo(() => {
+    if (browser || !PLUGIN_SELECTED_PARQUET) return null;
+    const owner = nativeWindowLabel();
+    if (owner === null) return null;
+    return createFinderOpenReceiver({
+      owner,
+      isReady: () => capabilityStore.getSnapshot().phase !== "syncing",
+      subscribeToReadiness(wake) {
+        let phase = capabilityStore.getSnapshot().phase;
+        return capabilityStore.subscribe(() => {
+          const next = capabilityStore.getSnapshot().phase;
+          if (phase === next) return;
+          phase = next;
+          wake();
+        });
+      },
+      open: (intentId) => finderOpenActions.current.open(intentId),
+      reportDropped: (count) => finderOpenActions.current.reportDropped(count),
+      reportError: (error) => finderOpenActions.current.reportError(error),
+    });
+  }, [capabilityStore]);
+  useEffect(() => finderOpenReceiver?.connect(), [finderOpenReceiver]);
   const closeRunTabs = useCallback((tabIds: readonly string[]) => closeRunTabsInTurn(tabIds, {
     read: () => workspaceRef.current,
     closeTab,

@@ -140,7 +140,7 @@ export function generationResultEnvelope(facts: {
   };
 }
 
-/** A complete `pick_local_open_source` acceptance of one local file, as the Host sends it. */
+/** A complete native acceptance of one local file, as the Host sends it. */
 export function acceptedLocalSource(formatId: string, displayName: string): LocalOpenSourceResponse {
   return {
     kind: "accepted",
@@ -574,8 +574,9 @@ export function createFakeHost(script: FakeHostScript) {
           runReferences: 0,
         } satisfies SessionPresentationResponse;
       }
-      case "pick_local_open_source": {
-        if (!script.command) throw new Error("no picker scripted");
+      case "pick_local_open_source":
+      case "claim_finder_open": {
+        if (!script.command) throw new Error("no local file selection scripted");
         return Promise.resolve(script.command(command, args)).then((value) => {
           const answer = value as Record<string, unknown>;
           if (answer.kind === "accepted") {

@@ -26,7 +26,7 @@ use prisena_core::hdfs_settings::import::HdfsConfigurationImport;
 use prisena_core::host_api::{
     BrowserOpenTarget, BrowserSourceRequest, CredentialVaultAction, CredentialVaultOutcome,
     CredentialVaultProjection, EditorWindowScreenPoint, EditorWindowTabOffset, EngineOptionView,
-    FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
+    FinderOpenState, FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
     FormatGenerationRequest, FormatJobEvent, FormatJobEvidenceChunkEnvelope, FormatJobIdRequest,
     FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatQueryRequest,
     LocalOpenSourceCancelRequest, LocalOpenSourceCancelResponse, LocalOpenSourceRequest,
@@ -137,6 +137,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<LocalOpenSourceCancelRequest>(),
         Root::output::<LocalOpenSourceCancelResponse>(),
         Root::output::<LocalOpenSourceResponse>(),
+        Root::output::<FinderOpenState>(),
         Root::input::<NewPluginOperationKind>(),
         Root::output::<NewPluginOperationSelection>(),
         Root::output::<SessionPresentationResponse>(),

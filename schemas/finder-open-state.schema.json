@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "A Workbench's pending Finder request and overflow since its last read.",
+  "properties": {
+    "dropped": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "nextIntentId": {
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "dropped",
+    "nextIntentId"
+  ],
+  "title": "FinderOpenState",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

@@ -1649,6 +1649,7 @@ export const en = {
   // act on. Stating the rule is both true here and true from the other Window.
   "workspace.openQueuedReaders": "Waiting for a reader. Two sources load at once across all Windows.",
   "workspace.openTooManyPending": "Too many pending Opens ({limit}). Cancel or close a pending Tab before opening another source.",
+  "workspace.finderOpenOverflow": "Finder requests skipped ({count}). Reopen those files to try again.",
   "workspace.openQueuedQuery": "Waiting for this Window’s query to finish.",
   "workspace.openQueuePosition": "Queue position",
   "workspace.openQueuePositionDetail": "Among eligible waiting sources",

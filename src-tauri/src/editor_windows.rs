@@ -626,6 +626,11 @@ impl EditorWindowDirectory {
         lock(&self.closing_editor_windows).remove(label);
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn is_owner_closing(&self, owner: &str) -> bool {
+        lock(&self.closing_owners).contains(owner)
+    }
+
     /// An owner that is shutting down presents nothing new.
     pub(crate) fn begin_owner_close(&self, owner: &str) {
         lock(&self.closing_owners).insert(owner.to_owned());
