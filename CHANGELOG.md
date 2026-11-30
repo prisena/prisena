@@ -12,6 +12,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+## 0.1.0 - 2026-11-30
+
+- First release. Its attached build is the default product, Parquet only,
+  for Apple silicon Macs with macOS 26 or newer. The build is not signed with
+  a Developer ID or notarized.
+
 - License Prisena under the [Apache License, Version 2.0](LICENSE).
   Contributions are accepted under the same terms. Every Cargo workspace
   package and the plugin scaffold declare the license and the repository,
@@ -4999,7 +5005,10 @@ interfaces are still experimental.
   badges, and accessible surface names keep both evidence states explicit, and
   unavailable Maps fail closed to Raw.
 
-## 0.1.0 - 2026-07-29
+## Initial import - 2026-07-29
+
+The manifests already said 0.1.0 at the initial import; no release was made
+until 0.1.0 above.
 
 ### Added
 
