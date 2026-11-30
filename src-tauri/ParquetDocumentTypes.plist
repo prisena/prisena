@@ -11,34 +11,11 @@
       <string>Viewer</string>
       <key>LSHandlerRank</key>
       <string>Alternate</string>
-      <key>LSItemContentTypes</key>
+      <key>CFBundleTypeExtensions</key>
       <array>
-        <string>app.prisena.parquet</string>
+        <string>parquet</string>
+        <string>pq</string>
       </array>
-    </dict>
-  </array>
-  <key>UTImportedTypeDeclarations</key>
-  <array>
-    <dict>
-      <key>UTTypeIdentifier</key>
-      <string>app.prisena.parquet</string>
-      <key>UTTypeDescription</key>
-      <string>Apache Parquet</string>
-      <key>UTTypeConformsTo</key>
-      <array>
-        <string>public.data</string>
-        <string>public.content</string>
-      </array>
-      <key>UTTypeTagSpecification</key>
-      <dict>
-        <key>public.filename-extension</key>
-        <array>
-          <string>parquet</string>
-          <string>pq</string>
-        </array>
-        <key>public.mime-type</key>
-        <string>application/vnd.apache.parquet</string>
-      </dict>
     </dict>
   </array>
 </dict>

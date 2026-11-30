@@ -147,7 +147,8 @@ from the same release.
 In the default macOS bundle (`bun run app:build`), Control-click a `.parquet`
 or `.pq` file in Finder and choose **Open With → Prisena**. To open this
 file type in Prisena by double-clicking, select a file, press **⌘I**, choose
-**Prisena** under **Open with**, then click **Change All**.
+**Prisena** under **Open with**, then click **Change All**. Repeat for the
+other extension if Finder treats it as a separate file type.
 
 ### Requirements
 

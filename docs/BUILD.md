@@ -326,14 +326,12 @@ check) and an OSV query of every added or changed package.
 For a selection with a local-file Parquet plugin that declares both
 `.parquet` and `.pq`, `bun run app:build` tells Tauri to merge
 `src-tauri/ParquetDocumentTypes.plist` into the bundle's
-`Contents/Info.plist`. The fragment declares a single Alternate Viewer for
-`.parquet` and `.pq`. The imported identifier `app.prisena.parquet` covers
-both extensions and the registered MIME type `application/vnd.apache.parquet`.
-It conforms to `public.data` and `public.content`. This build uses the Prisena
-identifier because the Parquet association research found no published Apple
-or Apache identifier.
-[Apple type declarations](https://developer.apple.com/documentation/uniformtypeidentifiers/defining-file-and-data-types-for-your-app) ·
-[IANA Parquet media type](https://www.iana.org/assignments/media-types/application/vnd.apache.parquet) ·
+`Contents/Info.plist`. One Viewer entry with rank Alternate names both
+filename extensions through `CFBundleTypeExtensions`. LaunchServices uses its
+own content type for each suffix. Apple marks this key deprecated. In the
+macOS 27.0.1 test, LaunchServices listed both apps when a competing Owner was
+already registered and kept the Owner as the effective default.
+[Apple document type keys](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html) ·
 [Native acceptance](LOCAL_ACCEPTANCE.md#finder-parquet-open)
 
 ### Worker checks for one plugin

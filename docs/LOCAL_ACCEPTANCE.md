@@ -41,11 +41,10 @@ the build output.
 app=target/release/bundle/macos/Prisena.app
 plutil -lint "$app/Contents/Info.plist"
 plutil -extract CFBundleDocumentTypes xml1 -o - "$app/Contents/Info.plist"
-plutil -extract UTImportedTypeDeclarations xml1 -o - "$app/Contents/Info.plist"
 ```
 
-Confirm one `Viewer` with rank `Alternate` and one imported type that
-covers both `parquet` and `pq`. Keep an existing competing default in place
+Confirm one `Viewer` with rank `Alternate` and `CFBundleTypeExtensions`
+containing `parquet` and `pq`. Keep an existing competing default in place
 for the first run. Use a disposable macOS account or VM for changing defaults.
 
 1. Copy `test-data/prisena-demo.parquet` into a disposable directory with
@@ -66,7 +65,8 @@ for the first run. Use a disposable macOS account or VM for changing defaults.
    an Open already active. Check the original work finishes or can be
    canceled and the next Finder item still runs.
 5. In the disposable account, use **Get Info → Open with → Prisena → Change
-   All**, then double-click both extensions. Repeat after quitting Prisena
+   All**. Apply it to each extension if Finder uses separate types. Double-click
+   both extensions. Repeat after quitting Prisena
    and confirm both resolve to Prisena with the expected File Tab.
 
 Record the commit, build selection, macOS version and observations for the

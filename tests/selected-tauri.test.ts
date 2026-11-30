@@ -63,7 +63,7 @@ test.each(["dev", "build"])("the %s command derives Host features and macOS asso
   }
 });
 
-test.skipIf(process.platform !== "darwin")("the bundled association declares one imported Parquet viewer for both extensions", () => {
+test.skipIf(process.platform !== "darwin")("the bundled association declares one alternate viewer for both Parquet extensions", () => {
   const plist = (name: string): Record<string, unknown> => {
     const result = Bun.spawnSync(["plutil", "-convert", "json", "-o", "-", join(root, "src-tauri", name)]);
     expect(result.exitCode, result.stderr.toString()).toBe(0);
@@ -78,16 +78,7 @@ test.skipIf(process.platform !== "darwin")("the bundled association declares one
       CFBundleTypeName: "Apache Parquet",
       CFBundleTypeRole: "Viewer",
       LSHandlerRank: "Alternate",
-      LSItemContentTypes: ["app.prisena.parquet"],
-    }],
-    UTImportedTypeDeclarations: [{
-      UTTypeIdentifier: "app.prisena.parquet",
-      UTTypeDescription: "Apache Parquet",
-      UTTypeConformsTo: ["public.data", "public.content"],
-      UTTypeTagSpecification: {
-        "public.filename-extension": ["parquet", "pq"],
-        "public.mime-type": "application/vnd.apache.parquet",
-      },
+      CFBundleTypeExtensions: ["parquet", "pq"],
     }],
   });
 });
