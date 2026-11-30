@@ -1,6 +1,8 @@
 //! The Tauri shell: Window creation, native pickers, the application menu and
 //! the command facade over the format-neutral host in `prisena-core`.
 
+#[cfg(target_os = "macos")]
+use crate::finder_open::{self, FinderOpenQueue};
 use crate::job_events::{JobEventChannel, JobEventHub};
 use crate::{
     application_settings_runtime, editor_windows, format_plugin_runtime, native_shell_copy,
@@ -79,6 +81,8 @@ struct SelectedHostStateInner {
     catalog_verified: AtomicBool,
     /// Every dispatched Job's event delivery, one watch per Worker connection.
     jobs: JobEventHub,
+    #[cfg(target_os = "macos")]
+    finder_opens: FinderOpenQueue,
 }
 
 #[derive(Default)]
@@ -97,6 +101,8 @@ impl Default for SelectedHostState {
                 next_window: AtomicU64::new(1),
                 catalog_verified: AtomicBool::new(false),
                 jobs: JobEventHub::default(),
+                #[cfg(target_os = "macos")]
+                finder_opens: FinderOpenQueue::default(),
             }),
         }
     }
@@ -112,8 +118,15 @@ impl SelectedHostState {
                 next_window: AtomicU64::new(1),
                 catalog_verified: AtomicBool::new(catalog_verified),
                 jobs: JobEventHub::default(),
+                #[cfg(target_os = "macos")]
+                finder_opens: FinderOpenQueue::default(),
             }),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn finder_opens(&self) -> &FinderOpenQueue {
+        &self.inner.finder_opens
     }
 
     async fn register_worker_connections(
@@ -294,6 +307,8 @@ impl SelectedHostState {
             Some((workbench, detached))
         });
         crate::local_source_picker::retire_owner(window_id);
+        #[cfg(target_os = "macos")]
+        self.finder_opens().retire_owner(window_id);
         if let Some((workbench, detached)) = retired {
             workbench.close_browser();
             tauri::async_runtime::spawn_blocking(move || {
@@ -304,6 +319,8 @@ impl SelectedHostState {
     }
 
     fn shutdown(&self) {
+        #[cfg(target_os = "macos")]
+        self.finder_opens().stop();
         self.inner.process.shutdown();
         let workbenches = self
             .inner
@@ -2320,6 +2337,67 @@ fn build_workbench_window<R: Runtime>(
     Ok(window)
 }
 
+fn new_workbench_window<R: Runtime>(
+    app: &AppHandle<R>,
+    host: &SelectedHostState,
+) -> Option<WebviewWindow<R>> {
+    let label = host.next_window_label().ok()?;
+    let window = build_workbench_window(app, &label).ok()?;
+    if host.workbench(&label).is_err() {
+        let _ = window.close();
+        return None;
+    }
+    Some(window)
+}
+
+#[cfg(target_os = "macos")]
+fn deliver_finder_opens<R: Runtime>(app: &AppHandle<R>) {
+    let host = app.state::<SelectedHostState>();
+    if !host.finder_opens().delivery_is_scheduled() {
+        return;
+    }
+    let directory = app.state::<editor_windows::EditorWindowDirectory>();
+    let can_receive = |window: &WebviewWindow<R>| {
+        !directory.is_owner_closing(window.label()) && host.source_workbench(window).is_ok()
+    };
+    let window = directory
+        .focused_window_menu_target(app)
+        .and_then(|(_, owner)| app.get_webview_window(&owner))
+        .filter(can_receive)
+        .or_else(|| app.get_webview_window("main").filter(can_receive))
+        .or_else(|| {
+            app.webview_windows()
+                .into_values()
+                .filter(can_receive)
+                .min_by(|left, right| left.label().cmp(right.label()))
+        })
+        .or_else(|| new_workbench_window(app, &host));
+
+    if host
+        .finder_opens()
+        .assign_pending(window.as_ref().map(|window| window.label()))
+        && let Some(window) = window
+    {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = app.emit_to(
+            tauri::EventTarget::webview_window(window.label()),
+            finder_open::PENDING_EVENT,
+            (),
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn schedule_finder_open_delivery<R: Runtime>(app: &AppHandle<R>, queue: &FinderOpenQueue) {
+    if queue.schedule_delivery() {
+        let app = app.clone();
+        // AppKit may synchronously report focus while creating or activating a
+        // window. Deliver outside the event-loop callback.
+        dispatch2::DispatchQueue::main().exec_async(move || deliver_finder_opens(&app));
+    }
+}
+
 fn file_menu_items(opens_files: bool) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     let mut items = vec![(
         NEW_WINDOW_MENU_ID,
@@ -2466,13 +2544,7 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         return;
     }
     if id == NEW_WINDOW_MENU_ID {
-        let state = app.state::<SelectedHostState>();
-        if let Ok(label) = state.next_window_label()
-            && let Ok(window) = build_workbench_window(app, &label)
-            && state.workbench(&label).is_err()
-        {
-            let _ = window.close();
-        }
+        let _ = new_workbench_window(app, &app.state::<SelectedHostState>());
         return;
     }
     let event = match id {
@@ -2532,6 +2604,10 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         accept_browser_entry_source,
         describe_browser_selection,
         pick_local_open_source,
+        #[cfg(target_os = "macos")]
+        finder_open::next_finder_open,
+        #[cfg(target_os = "macos")]
+        finder_open::claim_finder_open,
         #[cfg(prisena_loopback)]
         pick_loopback_open_source,
         cancel_local_open_source,
@@ -2640,6 +2716,8 @@ fn finish_terminal_exit(event: &tauri::RunEvent, shutdown: impl FnOnce()) {
 
 pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
+    #[cfg(target_os = "macos")]
+    let opens_local_parquet = format_plugins.opens_local_parquet_files();
     let format_shutdown = format_plugins.clone();
     let window_plugins = format_plugins.clone();
     let host = SelectedHostState::default();
@@ -2727,6 +2805,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the Selected Worker host")
         .run(move |app, event| {
+            #[cfg(target_os = "macos")]
+            match &event {
+                tauri::RunEvent::Ready => {
+                    shutdown_host.finder_opens().mark_ready();
+                    schedule_finder_open_delivery(app, shutdown_host.finder_opens());
+                }
+                tauri::RunEvent::Opened { urls } if opens_local_parquet => {
+                    shutdown_host.finder_opens().receive(urls);
+                    schedule_finder_open_delivery(app, shutdown_host.finder_opens());
+                }
+                _ => {}
+            }
             finish_terminal_exit(&event, || {
                 shutdown_selected_host(&shutdown_host, &format_shutdown);
             });

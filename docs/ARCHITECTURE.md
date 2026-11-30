@@ -1846,6 +1846,17 @@ then drops its cached resources outside the locks. Window retirement also
 detaches its Root before scheduling cleanup. Delayed browser commands cannot
 create a Workbench for a retired Window.
 
+macOS document-open events enter a Host queue of at most 32 pending local
+Parquet requests. The Host admits decoded paths of up to 4,096 bytes and
+assigns each request to one Workbench. Its WebView receives a wake-up signal and reads an opaque head
+identifier through `next_finder_open`. Only that Workbench may consume the
+head through `claim_finder_open`, which uses the ordinary local-source
+recognition and Open lifetime. Retirement drops the owner's unclaimed
+requests. The Workbench starts one Finder Open at a time, preserving order
+and leaving its discovery Root in place. At the Workbench pending-Open
+limit it leaves the head queued until capacity returns.
+[Delivery plan and acceptance](research/finder-parquet-open-plan.md)
+
 **Historical Root registry.** The following S3 design describes the paused
 branch. Current S3 browsing uses the [Storage Access Layer](#storage-access-layer)
 and the [Storage Browser Driver](STORAGE_BROWSER.md#s3-on-the-remote-development-selection).

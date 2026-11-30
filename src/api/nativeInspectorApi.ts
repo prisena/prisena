@@ -63,6 +63,7 @@ import type {
   DocumentBytesRequestV1,
   DocumentBytesWindowV1,
   DocumentRowsRequestV1,
+  FinderOpenClaimRequest,
   LocalOpenSourceRequest,
   LocalOpenSourceCancelRequest,
   LocalOpenSourceResponse,
@@ -208,6 +209,11 @@ export interface NativeInspectorDependencies {
   channel?: FormatJobChannelFactory;
   now?(): number;
 }
+
+/** A chooser or an opaque request already introduced by the native shell. */
+type LocalSourceAcquisition =
+  | { kind: "explicit" | "localFiles" | "loopback"; presentingWindow?: string; workerGroupId?: string }
+  | { kind: "finder"; intentId: string };
 
 interface OpeningRecord {
   implementation: QualifiedFunctionImplementation | null;
@@ -1039,13 +1045,17 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   async function chooseNativeSource(
     opening: OpeningRecord,
     request: LocalOpenSourceRequest,
-    loopback: boolean,
+    acquisition: LocalSourceAcquisition,
   ): Promise<Extract<LocalOpenSourceResponse, { kind: "accepted" }> | null> {
     return acquiringNativeSource(opening, async () => {
-      const command = loopback ? BUILD_LOOPBACK_PICK_COMMAND : "pick_local_open_source";
+      const command = acquisition.kind === "finder" ? "claim_finder_open"
+        : acquisition.kind === "loopback" ? BUILD_LOOPBACK_PICK_COMMAND : "pick_local_open_source";
       if (command === null) throw new Error("Loopback is unavailable in this build");
-      const raw = validateWire(await host<unknown>(command, { request }),
-        validateLocalOpenSourceResponse, "Native source picker");
+      const sourceRequest = acquisition.kind === "finder"
+        ? { intentId: acquisition.intentId, source: request } satisfies FinderOpenClaimRequest
+        : request;
+      const raw = validateWire(await host<unknown>(command, { request: sourceRequest }),
+        validateLocalOpenSourceResponse, "Native source selection");
       if (raw.kind === "canceled") { opening.status = "canceled"; return null; }
       if (raw.kind === "notRecognized") throw new Error(`${raw.displayPath} is not a selected source`);
       if (raw.kind === "unavailable") throw new Error(`${raw.displayPath} could not be read (${raw.code})`);
@@ -1057,19 +1067,20 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       const expected = request.kind === "file" ? "standaloneFile"
         : request.kind === "directory" ? "tableRoot" : "tableRootWithMetadata";
-      if (raw.selection !== expected) throw new Error("Native picker returned another source selection kind");
+      if (raw.selection !== expected) throw new Error("Native selection returned another source selection kind");
       return raw;
     });
   }
 
-  async function pickSourceWithIntent(
-    intent: "explicit" | "localFiles" | "loopback",
+  async function openSelectedSource(
+    acquisition: LocalSourceAcquisition,
     openRequestId: string,
     kind: LocalOpenSourceRequest["kind"],
     formats: readonly FormatId[],
-    presentingWindow?: string,
-    workerGroupId?: string,
   ): Promise<PickResult> {
+    const localFiles = acquisition.kind === "localFiles" || acquisition.kind === "finder";
+    const presentingWindow = acquisition.kind === "finder" ? undefined : acquisition.presentingWindow;
+    const workerGroupId = acquisition.kind === "finder" ? undefined : acquisition.workerGroupId;
     const opening = trackOpening(openRequestId, null);
     let accepted: Extract<LocalOpenSourceResponse, { kind: "accepted" }>;
     const selections = new Map<FormatId, QualifiedFunctionImplementation>();
@@ -1077,7 +1088,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const capabilities = dependencies.capabilities();
       for (const format of formats) {
         if (opening.cancelRequested) break;
-        if (intent === "localFiles") {
+        // Finder already names Parquet. Its native operation resolver can select
+        // the provider before renderer plugin defaults have finished loading.
+        if (acquisition.kind === "localFiles") {
           const projection = capabilities.capability(requiredFunction(format, "open"));
           if (!isRequestableCallability(projection.callability)) continue;
           const module = capabilities.frontendModule(requiredTargetKind(format));
@@ -1089,10 +1102,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         } catch (error) {
           // A producer can lose Callability during native default resolution.
           // Do not catch malformed native choices, transport errors or mismatches.
-          if (intent === "localFiles" && error instanceof FormatFrontendError && error.code === "functionUnavailable") continue;
+          if (localFiles && error instanceof FormatFrontendError && error.code === "functionUnavailable") continue;
           throw error;
         }
-        if (intent === "localFiles") {
+        if (localFiles) {
           const module = dependencies.capabilities().forProvider(selected).frontendModule(requiredTargetKind(format));
           if (!opensLocalFile(selectedManifestForPlugin(module.descriptor.pluginId))) {
             throw new Error("The native plugin choice does not provide a local-file Open");
@@ -1105,7 +1118,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         opening.status = "canceled";
         return { canceled: true, file: null };
       }
-      if (intent === "localFiles" && selections.size === 0) {
+      if (localFiles && selections.size === 0) {
         throw new FormatFrontendError("functionUnavailable", "No selected local-file Open is requestable");
       }
       const raw = await chooseNativeSource(opening, {
@@ -1113,16 +1126,16 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
         workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
         ...(presentingWindow === undefined ? {} : { presentingWindow }),
-      }, intent === "loopback");
+      }, acquisition);
       if (raw === null) return { canceled: true, file: null };
       accepted = raw;
     } catch (error) {
       settleOpening(opening, error);
     }
     try {
-      const formatId = builtFormat(accepted.formatId, "Picked source");
+      const formatId = builtFormat(accepted.formatId, "Selected source");
       opening.implementation = selections.get(formatId) ?? null;
-      if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
+      if (opening.implementation === null) throw new Error("Native selection accepted an unselected format");
       opening.sourceName = accepted.displayName || null;
       return { canceled: false, file: await openTracked(opening, formatId) };
     } catch (error) {
@@ -1209,17 +1222,22 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       presentingWindow?: string,
       workerGroupId?: string,
     ): Promise<PickResult> {
-      return pickSourceWithIntent("explicit", openRequestId, kind, formats, presentingWindow, workerGroupId);
+      return openSelectedSource({ kind: "explicit", presentingWindow, workerGroupId }, openRequestId, kind, formats);
     },
 
     /** Recognize one file among current requestable, declared local-file producers. */
     async pickFileSource(openRequestId: string, formats: readonly FormatId[], presentingWindow?: string): Promise<PickResult> {
-      return pickSourceWithIntent("localFiles", openRequestId, "file", formats, presentingWindow);
+      return openSelectedSource({ kind: "localFiles", presentingWindow }, openRequestId, "file", formats);
+    },
+
+    /** Claim an opaque Finder request for Parquet and open the accepted source. */
+    async openFinderSource(openRequestId: string, intentId: string): Promise<PickResult> {
+      return openSelectedSource({ kind: "finder", intentId }, openRequestId, "file", ["parquet"]);
     },
 
     async pickLoopbackSource(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
       if (!BUILD_REMOTE_SOURCES) throw new Error("Loopback is unavailable in this build");
-      return pickSourceWithIntent("loopback", openRequestId, "file", ["parquet"], presentingWindow);
+      return openSelectedSource({ kind: "loopback", presentingWindow }, openRequestId, "file", ["parquet"]);
     },
 
     async openLatestRevision(sessionId: string, openRequestId: string): Promise<SourceOpenResult> {

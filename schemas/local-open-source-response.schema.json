@@ -10,7 +10,7 @@
       "type": "string"
     }
   },
-  "description": "The reply of `pick_local_open_source`.",
+  "description": "The reply of `pick_local_open_source` or `claim_finder_open`.",
   "oneOf": [
     {
       "additionalProperties": false,

@@ -179,6 +179,11 @@ export const inspectorApi = {
     return native.pickSource(openRequestId, picker, [manifest.formatId], presentingWindow);
   },
 
+  async openFinderSource(openRequestId: string, intentId: string): Promise<PickResult> {
+    if (!isTauri()) throw new Error("Finder Open requires the macOS app");
+    return native.openFinderSource(openRequestId, intentId);
+  },
+
   async pickLoopbackOpenSource(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
     if (!BUILD_REMOTE_SOURCES || !isTauri()) throw new Error("Loopback is unavailable in this build");
     return native.pickLoopbackSource(openRequestId, presentingWindow);

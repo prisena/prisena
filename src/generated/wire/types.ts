@@ -1198,7 +1198,7 @@ export type InspectionTargetShapeV1 = ("file" | "directory");
 export type LocalFileReadLeaseModeV1 = "sharedOfdWholeFile";
 export type LocalOpenSourceCancelResponse = boolean;
 /**
- * The reply of `pick_local_open_source`.
+ * The reply of `pick_local_open_source` or `claim_finder_open`.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "LocalOpenSourceResponse".
@@ -2238,6 +2238,9 @@ export interface WireRoots {
     readonly EditorWindowScreenPoint: EditorWindowScreenPoint;
     readonly EditorWindowTabOffset: EditorWindowTabOffset;
     readonly EngineOptionView: EngineOptionView;
+    readonly FinderOpenClaimRequest: FinderOpenClaimRequest;
+    readonly FinderOpenState: FinderOpenState;
+    readonly FinderOpenStateRequest: FinderOpenStateRequest;
     readonly FocusWorkspaceWindowRequest: FocusWorkspaceWindowRequest;
     readonly FormatCapabilityDirectoryV1: FormatCapabilityDirectoryV1;
     readonly FormatDispatchRequest: FormatDispatchRequest;
@@ -3548,6 +3551,35 @@ export interface EngineOptionView {
  */
 export interface EvidenceProjection {
     readonly windowRows: Uint32Setting;
+}
+/**
+ * Redeem one native Finder intent through the Workbench's source selection.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FinderOpenClaimRequest".
+ */
+export interface FinderOpenClaimRequest {
+    readonly intentId: string;
+    readonly source: LocalOpenSourceRequest;
+}
+/**
+ * A Workbench's pending Finder request and overflow since its last read.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FinderOpenState".
+ */
+export interface FinderOpenState {
+    readonly dropped: number;
+    readonly nextIntentId: (string | null);
+}
+/**
+ * Read the Workbench's Finder queue and acknowledge a finished intent.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FinderOpenStateRequest".
+ */
+export interface FinderOpenStateRequest {
+    readonly finishedIntentId: (string | null);
 }
 /**
  * Focus one of the caller's native presentations. The optional nonce tags only notifications caused synchronously by this operation.

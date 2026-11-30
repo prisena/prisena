@@ -416,10 +416,10 @@ export function useWorkspaceSources({
     }
   }, [finishTrackedOpenFailure, initializeSession, publishOpened, resolveFocusedOpen, startTrackedOpen, t, workspaceRef]);
 
-  /** The same tracked picker/publication lifetime, with an optional explicit format target. */
-  const openPickedSource = useCallback(async (
+  /** Track native selection through publication, optionally for one explicit target kind. */
+  const openSelectedSource = useCallback(async (
     targetKind: TargetKind | null,
-    pick: (openRequestId: string) => Promise<PickResult>,
+    select: (openRequestId: string) => Promise<PickResult>,
     remote = false,
   ) => {
     const targetPaneId = fixedPaneId(
@@ -432,13 +432,13 @@ export function useWorkspaceSources({
     );
     if (!openRequestId) return;
     try {
-      const picked = await pick(openRequestId);
+      const picked = await select(openRequestId);
       if (picked.canceled || !picked.file) {
         dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
       if (targetKind !== null && picked.file.targetKind !== targetKind) {
-        throw new Error("The explicit format picker returned another target kind");
+        throw new Error("Native Open returned another target kind");
       }
       const route = overviewRoute(picked.file);
       if (!await publishOpened({
@@ -468,23 +468,27 @@ export function useWorkspaceSources({
   const openFormat = useCallback(async (formatId: FormatId, options?: SourceOpenPresentation) => {
     const manifest = openableFormatManifests().find((candidate) => candidate.formatId === formatId);
     if (!manifest) throw new Error(`${formatId} is not in this application build`);
-    await openPickedSource(manifest.targetKind, (openRequestId) => inspectorApi.pickLocalOpenSource(
+    await openSelectedSource(manifest.targetKind, (openRequestId) => inspectorApi.pickLocalOpenSource(
       openRequestId, manifest.targetKind, manifest.open.picker, options?.presentingWindow,
     ));
-  }, [openPickedSource]);
+  }, [openSelectedSource]);
 
   /** Generic File-menu/Workspace intent publishes the native recognizer's actual target. */
   const openFile = useCallback(async (options?: SourceOpenPresentation) => {
-    await openPickedSource(null, (openRequestId) => inspectorApi.pickLocalFileOpenSource(
+    await openSelectedSource(null, (openRequestId) => inspectorApi.pickLocalFileOpenSource(
       openRequestId, options?.presentingWindow,
     ));
-  }, [openPickedSource]);
+  }, [openSelectedSource]);
+
+  const openFinderFile = useCallback(async (intentId: string) => {
+    await openSelectedSource("parquetFile", (openRequestId) => inspectorApi.openFinderSource(openRequestId, intentId));
+  }, [openSelectedSource]);
 
   const openLoopback = useCallback(async (options?: SourceOpenPresentation) => {
-    await openPickedSource("parquetFile", (openRequestId) => inspectorApi.pickLoopbackOpenSource(
+    await openSelectedSource("parquetFile", (openRequestId) => inspectorApi.pickLoopbackOpenSource(
       openRequestId, options?.presentingWindow,
     ), true);
-  }, [openPickedSource]);
+  }, [openSelectedSource]);
 
   /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
   const openGeneratedTarget = useCallback(async (jobId: string, outputId: string) => {
@@ -763,6 +767,7 @@ export function useWorkspaceSources({
     activateBrowserSelection,
     openFormat,
     openFile,
+    openFinderFile,
     openLoopback,
     openGeneratedTarget,
     openLatestRevision,

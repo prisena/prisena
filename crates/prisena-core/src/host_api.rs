@@ -772,7 +772,41 @@ impl JsonSchema for LocalOpenSourceCancelResponse {
     }
 }
 
-/// The reply of `pick_local_open_source`.
+pub const MAX_FINDER_INTENT_ID_BYTES: usize = 32;
+
+/// Read the Workbench's Finder queue and acknowledge a finished intent.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FinderOpenStateRequest {
+    #[serde(default)]
+    #[schemars(length(max = "MAX_FINDER_INTENT_ID_BYTES"), regex = "WIRE_ID_PATTERN")]
+    pub finished_intent_id: Option<String>,
+}
+
+/// Redeem one native Finder intent through the Workbench's source selection.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FinderOpenClaimRequest {
+    #[schemars(length(max = "MAX_FINDER_INTENT_ID_BYTES"), regex = "WIRE_ID_PATTERN")]
+    pub intent_id: String,
+    pub source: LocalOpenSourceRequest,
+}
+
+/// A Workbench's pending Finder request and overflow since its last read.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FinderOpenState {
+    #[schemars(
+        default,
+        length(max = "MAX_FINDER_INTENT_ID_BYTES"),
+        regex = "WIRE_ID_PATTERN"
+    )]
+    pub next_intent_id: Option<String>,
+    #[schemars(range(max = "u32::MAX"))]
+    pub dropped: u32,
+}
+
+/// The reply of `pick_local_open_source` or `claim_finder_open`.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LocalOpenSourceResponse {

@@ -1,4 +1,5 @@
 import { getSessionState, getTabState } from "./workspaceState";
+import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 export { getSessionState, getTabState } from "./workspaceState";
 import type {
   DocumentPreviewSlot,
@@ -63,6 +64,10 @@ export interface ProjectedWorkspacePane {
   activeTabId: string | null;
   activeSession: ProjectedInspectionSession | null;
   activeGeneration: GenerationTabBinding | null;
+}
+
+export function workspaceHasOpenCapacity(state: InspectorWorkspaceState): boolean {
+  return Object.keys(state.openAttempts).length < MAX_WINDOW_PENDING_OPENS;
 }
 
 export function resolveWorkspaceEntryPlacement(
