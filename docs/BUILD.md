@@ -328,9 +328,9 @@ For a selection with a local-file Parquet plugin that declares both
 `src-tauri/ParquetDocumentTypes.plist` into the bundle's
 `Contents/Info.plist`. One Viewer entry with rank Alternate names both
 filename extensions through `CFBundleTypeExtensions`. LaunchServices uses its
-own content type for each suffix. Apple marks this key deprecated. In the
-macOS 27.0.1 test, LaunchServices listed both apps when a competing Owner was
-already registered and kept the Owner as the effective default.
+own content type for each suffix. Apple marks this key deprecated. In a
+macOS 27.0.1 probe with disposable filename extensions, LaunchServices listed
+both apps and kept a previously registered Owner as the effective default.
 [Apple document type keys](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html) ·
 [Native acceptance](LOCAL_ACCEPTANCE.md#finder-parquet-open)
 

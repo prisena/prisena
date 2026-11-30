@@ -26,7 +26,7 @@ this slice.
 | --- | --- | --- |
 | 1. Plan | Record the entry point, ownership, limits, and release checks. | Documentation checks. |
 | 2. Open delivery | Consume Tauri's macOS `Opened` event. Queue local Parquet intents in the Host and bring them into the selected Window's tracked Open flow. | Rust and frontend tests, wire parity, native delivery with an explicit app target. |
-| 3. Finder association | Register both suffixes for the same Parquet document type in the shipped bundle and document the Finder workflow. | Inspect the bundled plist and verify Open With and double-click on a disposable macOS installation. |
+| 3. Finder association | Register both extensions in one Viewer entry in the shipped bundle and document the Finder workflow. | Inspect the bundled plist and verify Open With and double-click on a disposable macOS installation. |
 
 ## Open delivery
 
@@ -52,9 +52,10 @@ file uses the ordinary Open failure surface.
 
 ## Native acceptance
 
-- Inspect the final `Prisena.app/Contents/Info.plist` for one document type,
-  both extensions, `Viewer`, and `Alternate`. Confirm the type agrees with
-  the platform's identifier when available and check both suffixes in Finder.
+- Inspect the final `Prisena.app/Contents/Info.plist` for one `Viewer` with
+  rank `Alternate` and both filename extensions. Check both suffixes in
+  Finder and confirm LaunchServices can keep the existing content type when
+  another Owner is registered.
 - Open a disposable fixture using an explicit app target with Prisena quit,
   running, and running without a Workbench. Use a path containing spaces and
   Unicode. Verify an inspection document and Preview from the selected file.
@@ -62,6 +63,7 @@ file uses the ordinary Open failure surface.
   detached Editor. Verify that pending work survives startup, remains with
   the selected Workbench, and respects the existing Open cancellation rules.
 - In a disposable macOS user account or VM, choose Prisena via **Open With**,
-  then use **Change All** and verify double-click. Check that registering
+  then use **Change All** and verify double-click. Repeat for the second
+  suffix if Finder uses separate content types. Check that registering
   Prisena leaves an existing user-selected handler preference in place.
   Record the build commit and the cases actually exercised.
