@@ -332,6 +332,10 @@ does not create a new native acceptance.
 ## Documentation synchronization
 
 - `README.md` owns the quick start, capability summary, and limitations.
+  `README.zh-CN.md` is its Simplified Chinese edition; change both in the
+  same commit.
+- `docs/USER_GUIDE.md` owns the usage walkthrough: pages, Tools, gestures,
+  keyboard shortcuts and user-facing settings.
 - The [generated format catalog](docs/FORMAT_CATALOG.md) routes to declarations,
   Functions, build selections and each plugin's guide.
 - `docs/PRODUCT_MAP.md` owns product scope, completed slices, and deferred work.

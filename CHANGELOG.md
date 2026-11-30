@@ -12,6 +12,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- License Prisena under the [Apache License, Version 2.0](LICENSE).
+  Contributions are accepted under the same terms.
+
+- Rewrite the README as an introduction: what Prisena is for, a format and
+  storage status table, a shorter quick start and current limitations. Usage
+  details, gestures and keyboard shortcuts move to the new
+  [User guide](docs/USER_GUIDE.md). Add a
+  [Simplified Chinese edition](README.zh-CN.md) and screenshots of the
+  Overview, a Page's bytes and a query Run, captured from the Browser Mock by
+  `bun run readme:screenshots`.
+
 - Make Cancel the default in the native SFTP host-key and FTPS certificate
   sheets. Return and Escape cancel the review.
   [#1248](https://github.com/prisena/prisena/issues/1248)

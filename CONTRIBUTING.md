@@ -325,6 +325,9 @@ license and security posture, and use locked versions.
 
 ## License
 
-The repository does not currently contain a license. Contribution and public
-distribution terms must be decided by the repository owner before accepting
-external contributions or publishing the project.
+Prisena is licensed under the [Apache License, Version 2.0](LICENSE). Unless
+you explicitly state otherwise, any contribution you intentionally submit for
+inclusion in Prisena is licensed under the same terms, without additional
+terms or conditions, as section 5 of the license describes. Third-party
+material keeps its own license; see
+[Third-party notices](THIRD_PARTY_NOTICES.md).
