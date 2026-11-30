@@ -235,6 +235,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run app:build` | `tauri build` with the Worker sidecar → `Prisena.app` |
 | `bun run worker:build` | Build the Worker binary alone |
 | `bun run docs:check` | Check maintained Markdown links and the Architecture and Plugins line budgets |
+| `bun run readme:screenshots` | Re-capture the README screenshots from the Browser Mock; needs Google Chrome |
 | `bun run format-plugins:write` / `:check` | Regenerate / verify generated plugin registration from `plugin.json` |
 | `bun run wire:write` / `wire:check` | Regenerate / verify `schemas/` and `src/generated/wire/` from the Rust wire types |
 | `bun run failure-codes:write` / `:check` | Regenerate / verify the failure-code inventory and default product list |
@@ -307,6 +308,11 @@ does not create a new native acceptance.
   `design/icon-system/specimens.html` come from
   `scripts/semantic-marks/compile.ts` reading `design/icon-system/`; run
   `bun run marks:write` and commit them together.
+- `docs/assets/readme/*.webp` are the README screenshots, captured from the
+  Browser Mock by `scripts/capture-readme-screenshots.ts`. Run
+  `bun run readme:screenshots` after a visible change to the Overview, a
+  Page's Bytes page or the Run page, and commit the images with the change.
+  They are presentation, never native evidence.
 - `schemas/*.schema.json` come from `crates/prisena-schemas` (the registry of
   Rust root types), and `src/generated/wire/types.ts` and
   `src/generated/wire/validators.ts` from `scripts/generate-types.ts` reading
