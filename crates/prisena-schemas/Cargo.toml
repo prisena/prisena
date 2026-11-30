@@ -5,6 +5,8 @@ description = "The JSON Schemas of every type that crosses the WebView boundary,
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 # Only engine-free crates: exporting the schemas compiles no engine or format.

@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Local read-only Iceberg source through the generic plugin path (native qualification pending)"
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 [features]

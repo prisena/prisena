@@ -12,6 +12,7 @@
 *.jpeg
 *.gif
 *.webp
+!/docs/assets/readme/*.webp
 *.ico
 *.icns
 *.pdf

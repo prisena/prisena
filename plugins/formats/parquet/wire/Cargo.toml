@@ -5,6 +5,8 @@ description = "The parquet format plugin's wire types: the Quick Look block's se
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 
 # Engine-free: the schema export (`prisena-schemas`) compiles this crate, and

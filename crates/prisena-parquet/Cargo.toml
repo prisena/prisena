@@ -5,6 +5,9 @@ description = "Parquet evidence: footer overview, schema, Row Groups, Column Chu
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [dependencies]
 prisena-parquet-admission = { path = "../prisena-parquet-admission" }

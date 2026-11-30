@@ -5,5 +5,7 @@ edition = "2024"
 rust-version = "1.91"
 description = "Bounded non-secret native HDFS connection and literal namespace contracts"
 
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 authors = ["Prisena contributors"]

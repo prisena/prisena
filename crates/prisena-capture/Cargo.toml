@@ -5,6 +5,9 @@ description = "Bounded, cancellable open-time capture lifecycle for Prisena stru
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -5,6 +5,9 @@ description = "Prisena's format-neutral Workbench host: Windows, Workspaces, Set
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [features]
 development-loopback = ["prisena-storage-access/loopback"]

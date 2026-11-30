@@ -1,8 +1,9 @@
 # Third-party notices
 
-Prisena itself does not yet have an owner-selected distribution license. The
-following notices cover third-party material included by the development
-application and do not license Prisena's own source code.
+Prisena's own source code is licensed under the
+[Apache License, Version 2.0](LICENSE). The following notices cover
+third-party material included by the development application, which keeps its
+own licenses.
 
 ## Code-OSS 1.132.0
 

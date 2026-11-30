@@ -3,5 +3,7 @@ name = "prisena-hdfs-file-observation"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 description = "Bounded borrowed stock HDFS file-observation decoder"

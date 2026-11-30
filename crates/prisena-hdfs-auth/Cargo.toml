@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Bounded Kerberos authentication for the Prisena HDFS Host"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
 publish = false
 authors = ["Prisena contributors"]
 

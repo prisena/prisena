@@ -5,6 +5,9 @@ description = "DataFusion planning, execution, Plan evidence, and Arrow batch su
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/prisena/prisena"
+publish = false
 
 [dependencies]
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
