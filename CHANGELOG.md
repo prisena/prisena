@@ -12,6 +12,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Report vulnerabilities through GitHub's private vulnerability reporting.
+  [SECURITY.md](SECURITY.md#reporting-a-vulnerability) describes the report,
+  the best-effort response and disclosure; secret scanning and push
+  protection are on.
+
 - Link the project website, [prisena.app](https://prisena.app), from both
   READMEs; the Chinese README links its Chinese page.
 
