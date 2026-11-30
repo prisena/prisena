@@ -31,6 +31,48 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Finder Parquet Open
+
+Build the default selection with `bun run app:build` and use the resulting
+`Prisena.app` for this check. Verify the actual bundle, using its path from
+the build output.
+
+```sh
+app=target/release/bundle/macos/Prisena.app
+plutil -lint "$app/Contents/Info.plist"
+plutil -extract CFBundleDocumentTypes xml1 -o - "$app/Contents/Info.plist"
+```
+
+Confirm one `Viewer` with rank `Alternate` and `CFBundleTypeExtensions`
+containing `parquet` and `pq`. Keep an existing competing default in place
+for the first run. Use a disposable macOS account or VM for changing defaults.
+
+1. Copy `test-data/prisena-demo.parquet` into a disposable directory with
+   both extensions. Give one copy a filename with spaces, Unicode, a `%`
+   and a `#`. Also create a malformed `.parquet` file and a directory with a
+   `.parquet` suffix.
+2. Quit Prisena. In Finder, Control-click the `.parquet` file and choose
+   **Open With → Prisena**. Verify one File Tab with 6,000 rows and 12 Row
+   Groups and confirm the existing default opener stays selected in Finder.
+   Repeat while Prisena is already running with the `.pq` copy.
+3. Open multiple valid files together. Check that their results each arrive
+   once. Try a valid file and the malformed file together and verify that
+   the valid file opens and an error reports the malformed one. An explicit
+   `open -a "$app" <path>` for the directory must never start inspection.
+4. Repeat with two Workspace Windows, an Editor Window and all Workspace
+   Windows closed. Check that each destination has a live Workbench and that
+   no Finder Open changes its Explorer Root. Repeat the same file and with
+   an Open already active. Check the original work finishes or can be
+   canceled and the next Finder item still runs.
+5. In the disposable account, use **Get Info → Open with → Prisena → Change
+   All**. Apply it to each extension if Finder uses separate types. Double-click
+   both extensions. Repeat after quitting Prisena
+   and confirm both resolve to Prisena with the expected File Tab.
+
+Record the commit, build selection, macOS version and observations for the
+actual bundle. The plist and Browser Mock checks alone provide no evidence
+of Finder delivery or default association.
+
 ## Credential Vault development smoke
 
 Use the macOS `loopback-development.json` selection with a unique app

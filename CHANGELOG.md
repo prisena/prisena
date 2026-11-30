@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open local `.parquet` and `.pq` files from Finder. The default macOS bundle
+  appears in **Open With** and can be chosen as the default for double-clicks.
+  [Finder usage](docs/USER_GUIDE.md#open-a-file)
+
 - Report vulnerabilities through GitHub's private vulnerability reporting.
   [SECURITY.md](SECURITY.md#reporting-a-vulnerability) describes the report,
   the best-effort response and disclosure; secret scanning and push
