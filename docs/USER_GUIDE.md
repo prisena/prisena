@@ -12,7 +12,7 @@ limits.
 Choose **Open File…** and select a Parquet file. You can also add a local
 Workspace folder and open Parquet files from Explorer.
 
-In a packaged build with Parquet support, use Finder's **Open With →
+With the default macOS bundle, use Finder's **Open With →
 Prisena** for `.parquet` or `.pq` files. To make double-clicking open them
 in Prisena, select one such file in Finder, press **⌘I**, choose **Prisena**
 under **Open with**, and click **Change All**. Prisena registers as an

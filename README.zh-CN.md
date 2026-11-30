@@ -93,7 +93,7 @@ Parquet 是默认产品，也是默认构建里唯一的格式。`bun run dev` �
 
 ### 从访达打开文件
 
-用当前源码执行 `bun run app:build` 构建 Prisena 后，在访达中右键点按 `.parquet` 或 `.pq` 文件，选择 **打开方式 → Prisena**。要让这类文件双击时都用 Prisena 打开，选中一个文件，按 **⌘I**，在**打开方式**中选择 **Prisena**，再点按**全部更改**。
+用默认配置执行 `bun run app:build` 构建 Prisena 后，在访达中右键点按 `.parquet` 或 `.pq` 文件，选择 **打开方式 → Prisena**。要让这类文件双击时都用 Prisena 打开，选中一个文件，按 **⌘I**，在**打开方式**中选择 **Prisena**，再点按**全部更改**。
 
 ### 环境要求
 

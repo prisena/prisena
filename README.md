@@ -144,7 +144,7 @@ from the same release.
 
 ### Open from Finder
 
-In a current source build (`bun run app:build`), Control-click a `.parquet`
+In the default macOS bundle (`bun run app:build`), Control-click a `.parquet`
 or `.pq` file in Finder and choose **Open With → Prisena**. To open this
 file type in Prisena by double-clicking, select a file, press **⌘I**, choose
 **Prisena** under **Open with**, then click **Change All**.

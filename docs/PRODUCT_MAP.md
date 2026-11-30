@@ -54,9 +54,9 @@ flowchart LR
 ```
 
 A native file picker or Explorer Open creates a File Tab and Inspection
-Session for the authorized source. A packaged build with local Parquet
-support can also open `.parquet` and `.pq` files from Finder as a read-only
-viewer. Selecting another local directory opens a Window or focuses that
+Session for the authorized source. The default macOS bundle can also open
+`.parquet` and `.pq` files from Finder as a read-only viewer. Selecting
+another local directory opens a Window or focuses that
 directory's owner. A Workspace Root scopes discovery. Closing or refreshing
 it leaves the resulting Tabs and their Sessions intact.
 [Finder usage](USER_GUIDE.md#open-a-file)
