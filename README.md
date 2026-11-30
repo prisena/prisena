@@ -18,10 +18,11 @@ executed.
 replays responses the Worker recorded for the demo file.</sub>
 
 > [!NOTE]
-> **Status: early development.** Prisena runs from source on macOS; there is
-> no packaged release yet. Parquet is the default product. The other formats
-> and the remote storage listed below are development builds. Prisena is an
-> independent project, not an official Apache Software Foundation project.
+> **Status: early development.** Each release provides an unsigned build for
+> Apple silicon Macs; you can also build from source. Parquet is the default
+> product. The other formats and the remote storage listed below are
+> development builds that you build from source. Prisena is an independent
+> project, not an official Apache Software Foundation project.
 
 ## Why Prisena
 
@@ -125,7 +126,21 @@ can protect with a master password. See
 
 ## Quick start
 
+### Install a release
+
+Download the Apple silicon `.dmg` from
+[Releases](https://github.com/prisena/prisena/releases), open it and drag
+Prisena to Applications. It needs macOS 26 or newer and contains the default
+product, Parquet only.
+
+The build is not signed with a Developer ID or notarized, so macOS blocks its
+first launch. Open it once, then choose **Open Anyway** in System Settings →
+Privacy & Security. Before that, check the download against `SHA256SUMS.txt`
+from the same release.
+
 ### Requirements
+
+To build from source you need:
 
 - macOS 26 or newer, with Xcode 26.4 or newer selected by `xcode-select`;
 - Rust and Cargo installed through `rustup`; the tested toolchain, 1.98.1, is
@@ -180,9 +195,10 @@ binary and every other command.
 
 ## Limitations
 
-- **No packaged release.** Version `0.1.0` is a development build: macOS
-  only and built from source. There is no signed or notarized build,
-  installer or updater, and no compatibility promise between versions.
+- **Unsigned preview builds.** Releases are early development builds for
+  Apple silicon Macs. They are not signed with a Developer ID or notarized,
+  have no installer or updater, and make no compatibility promise between
+  versions.
 - **One default format.** Parquet is the only format in the default product.
   The other eight are development plugins with limited profiles.
 - **Local by default.** The default build reads local files and directories.
