@@ -1,12 +1,12 @@
-> **Arrow 60 follow-up (2026-12-01, proposed):**
+> **Arrow 60 follow-up (2026-12-01):**
 > [ADR-0301](0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
-> proposes re-basing this snapshot on the published `arrow-avro-60.2.0.crate`,
+> re-bases this snapshot on the published `arrow-avro-60.2.0.crate`,
 > SHA-256 `ee843c3d6581309f43323ddb6a6e4a3a5e03b7318874128e3ab6eb6fda631ea3`.
 > That release assembles fragmented Header and Block sync markers and rejects
 > a mismatched repeated Block marker itself, so the recorded patch covers six
 > files and no longer changes `src/reader/header.rs`. The checked contract
-> below is otherwise unchanged. Until it is accepted, the body below remains
-> the selected snapshot.
+> below is otherwise unchanged; the archive identity and seven-file patch
+> below record the earlier selection.
 
 # ADR-0187: Adopt an inventoried checked Avro reader
 

@@ -19,7 +19,7 @@ This is a complete source snapshot of official `apache/iceberg-rust` at
 [the inventoried official provider](../datafusion-iceberg/README.prisena.md)
 0.12.0 at `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac`.
 
-## Arrow 60 re-base (2026-12-01, proposed)
+## Arrow 60 re-base (2026-12-01)
 
 [ADR-0301](../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
 moves this inventory from `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3`

@@ -1,8 +1,9 @@
 # ADR-0301: Upgrade the engine to DataFusion 56 and Arrow/Parquet 60
 
-- **Status:** Proposed. The owner requested the upgrade on 2026-12-01. This
-  record is accepted when the upgrade series merges, which waits for every
-  selected plugin to build and pass on the new cohort.
+- **Status:** Accepted on 2026-12-01 under the owner's instruction to
+  upgrade the engine and merge the series step by step, with Delta paused by
+  the owner's decision. The series merged once every selected plugin built and
+  passed on the new cohort.
 - **Date:** 2026-12-01
 - **Decision owner:** Repository owner, through the engine upgrade request
 - **Supersedes in part:** [ADR-0161](0161-upgrade-the-published-engine-and-toolchains.md)'s
@@ -79,16 +80,25 @@ lists every change found and its evidence.
    `arrow-avro` 60.2.0, which the root patch already replaces with the
    checked reader, and the P1 probe is re-run at the new revisions so the
    harness's cohort proof keeps an official baseline.
+7. Pause the Delta plugin until `deltalake-core` publishes a DataFusion 56
+   release. No published release supports DataFusion 56 (1.1.x requires 55;
+   2.0.0 is unreleased), and on 2026-12-01 the owner chose to wait for it
+   over pinning an unreleased revision. The plugin is parked under
+   `plugins/paused/delta`, outside `plugins/formats`, so generated
+   registration, Worker selections, the failure-code inventory and tests
+   omit it; its code, fixtures and recorded Documents are unchanged. The
+   root manifest no longer selects or patches `deltalake-core`, and the
+   Worker declares `plugin-delta` only as an expected `cfg` value, so its
+   Delta-gated tests compile out. Restoring Delta re-bases its inventoried
+   snapshot on that release; the plugin's README lists the steps.
 
 ## Consequences
 
-Until the series merges, the lockfile holds both cohorts: the 59.3/55.1 crates
-remain only for Delta. The new Iceberg core requires `url` 2.5.9, so the Delta
-plugin's exact `url` pin, which only keeps one `Url` type across the graph,
-moves from 2.5.8 to 2.5.9. Delta has no published release for
-DataFusion 56; the next `deltalake-core` (2.0.0 on its main branch) is
-unreleased, so the Delta step decides between waiting, a pinned upstream
-revision or a temporarily unselected Delta plugin, with the owner.
+With Delta paused, the lockfile carries one cohort: the DataFusion 55 /
+Arrow-Parquet 59.3 crates are gone. No build can open Delta tables until the
+plugin returns. The new Iceberg core requires `url` 2.5.9, so the parked
+Delta plugin's exact `url` pin, which only keeps one `Url` type across the
+graph, moves from 2.5.8 to 2.5.9.
 
 DataFusion 56 also changes query results the application exposes: an omitted
 Parquet null count is unknown rather than zero; session time zones apply to
@@ -103,12 +113,16 @@ Staying on DataFusion 55.3 with Arrow/Parquet 59.3.3 keeps today's cohort and
 picks up some patch fixes, but not the 60.x reader fixes, and leaves every
 derived ledger to age further. A Git or path override of the engine was
 rejected by ADR-0003. Patching the inventoried Delta snapshot onto DataFusion 56
-ourselves would abandon ADR-0209's exact inventory. Accepting sorted JSON
+ourselves would abandon ADR-0209's exact inventory. Pinning `deltalake-core`'s
+unreleased 2.0.0 revision would keep Delta available, but needs a source
+exception to ADR-0003 and a port of the recorded patch onto unreleased code;
+the owner chose to wait for the release. Holding the whole series until then
+would keep every other plugin on the old cohort. Accepting sorted JSON
 maps would change Worker output order for an engine-internal reason.
 
 ## Revisit conditions
 
 Revisit when DataFusion 56.1 or a later cohort is published, when
-`deltalake-core` publishes a DataFusion 56 release, when the ORC, Avro or
+`deltalake-core` publishes a DataFusion 56 release (restore Delta), when the ORC, Avro or
 Iceberg upstreams publish releases for Arrow 60, or when a reader change
 alters a derived ledger again.

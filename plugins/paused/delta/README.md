@@ -1,5 +1,43 @@
 # Delta Lake format plugin
 
+## Paused (2026-12-01)
+
+[ADR-0301](../../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+moves the engine to DataFusion 56, and no published `deltalake-core` release
+supports it yet (1.1.x requires DataFusion 55; 2.0.0 is unreleased). On the
+owner's decision the plugin is parked here, outside `plugins/formats`, until
+that release. No build, Worker selection or test compiles it, generated
+registration and the failure-code inventory omit it, and the application
+lock no longer carries the DataFusion 55 / Arrow 59 cohort. Its code, tests, fixtures and recorded
+Documents are unchanged. The leaf crate `prisena-delta` and the
+[inventoried 1.1.2 provider snapshot](../../../third_party/deltalake-core/README.prisena.md)
+stay in the tree.
+
+To restore it once `deltalake-core` publishes a DataFusion 56 release:
+
+1. Move this directory back to `plugins/formats/delta` and its
+   `build-configs/*.json` back to the repository's `build-configs/`.
+2. Re-base `third_party/deltalake-core` on that release and re-apply its
+   recorded patch, then restore the root `Cargo.toml` entries removed by the
+   pause: the workspace dependency
+   `deltalake-core = { version = "=<release>", default-features = false, features = ["datafusion", "rustls"] }`
+   and the `[patch.crates-io]` entry
+   `deltalake-core = { path = "third_party/deltalake-core" }`.
+3. Remove the `plugin-delta` `check-cfg` entry from
+   `crates/prisena-default-worker/Cargo.toml`, which keeps the Worker's
+   Delta-gated tests compiled out meanwhile.
+4. Move `frontend-parked/delta-recorded-document.parked.ts` back to the
+   repository's `tests/delta-recorded-document.test.ts` (parked under this
+   name because `bun test tests` matches any path containing `tests`), and
+   restore the Delta cases the pause commit removed from
+   `tests/{account-page-composition,document-icons,table-landing-columns,build-selection}.test.*`
+   and from the Host's directory-recognition descriptor test
+   (`crates/prisena-format-plugin-host/src/candidate_fs/root_handle.rs`);
+   `git log -- plugins/paused/delta` finds that commit.
+5. Port the native crate to DataFusion 56 / Arrow 60 as the other plugins
+   were, run `bun run format-plugins:write` and `bun run failure-codes:write`,
+   and re-run the Delta gates and native acceptance.
+
 Before changing local source recognition, dependencies, adapters or acceptance,
 read the [table format plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#required-reading-before-changing-delta-or-iceberg).
 The [Delta leaf guide](../../../crates/prisena-delta/README.md) owns checkpoint

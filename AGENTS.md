@@ -63,6 +63,10 @@ For format extension tooling, development diagnostics and the table memory pilot
   preserves earlier adapters, frontend code, fixtures and adoption decisions
   on `archive/v1-formats-20260926`. Use this material solely as historical
   reference and keep current work on the generic plugin path.
+- **Paused Delta (ADR-0301):** the Delta plugin is parked under
+  `plugins/paused/delta` until `deltalake-core` publishes a DataFusion 56
+  release; nothing builds it meanwhile. Restore it only by the steps in its
+  README, not piecemeal.
 - **Table-format Document presentation:** before changing the Inspection
   Document pages of `delta`, `paimon` or `hudi` (page kinds, figures, pictures,
   marks, `levels`, held data-file pages), read

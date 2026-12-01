@@ -65,7 +65,7 @@ Parquet 是默认产品，也是默认构建里唯一的格式。`bun run dev` �
 | [Avro](plugins/formats/avro/README.md) | `.avro` 对象容器文件（OCF） | 文件头、writer schema 与数据 Block、Block 字节、Preview、SQL | 开发 |
 | [CSV](plugins/formats/csv/README.md) | `.csv` 或 `.tsv` 文件 | 概览、推断出的 schema、样例行、SQL | 开发 |
 | [DuckDB](plugins/formats/duckdb/README.md) | `.duckdb` 或 `.ddb` 文件 | Catalog、表 Preview、多表 SQL | 开发 |
-| [Delta Lake](plugins/formats/delta/README.md) | 表目录 | 日志与 checkpoint 元数据、Preview、SQL、数据文件 footer | 开发 |
+| [Delta Lake](plugins/paused/delta/README.md) | 表目录 | 日志与 checkpoint 元数据、Preview、SQL、数据文件 footer | 暂停，待 `deltalake-core` 支持 DataFusion 56 |
 | [Iceberg](plugins/formats/iceberg/README.md) | 表目录 | 当前快照的元数据、Preview、SQL、数据文件 footer | 开发 |
 | [Hudi](plugins/formats/hudi/README.md) | 表目录 | 版本 6 的 Copy-on-Write 与 Merge-on-Read 表：Preview、SQL、base 文件 footer | 开发 |
 | [Paimon](plugins/formats/paimon/README.md) | 表目录 | 快照、schema 与 manifest 元数据、Preview、SQL | 开发 |

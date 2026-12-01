@@ -457,129 +457,6 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": false
     },
     {
-      "code": "deltaBudgetExceeded",
-      "occurrences": 7,
-      "subjects": [
-        "action",
-        "checkpoint",
-        "delta-physical-footer",
-        "log-entries",
-        "log-name",
-        "metadata",
-        "native-input-storage",
-        "whole-DV-file"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaCheckedQueryRefused",
-      "occurrences": 2,
-      "subjects": [],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaInvalidMetadata",
-      "occurrences": 13,
-      "subjects": [
-        "DV-source-descriptor",
-        "DV-source-index",
-        "action",
-        "active-source-index",
-        "checkpoint",
-        "checkpoint-hint-binding",
-        "log-listing",
-        "metadata",
-        "metadata-member-role",
-        "original-DV-path",
-        "selected-recipe"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaPhysicalFooterRefused",
-      "occurrences": 2,
-      "subjects": [],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaPreviewRefused",
-      "occurrences": 1,
-      "subjects": [],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaProjectionBudgetExceeded",
-      "occurrences": 1,
-      "subjects": [
-        "action-cdf-model"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaRowsUnsupported",
-      "occurrences": 2,
-      "subjects": [],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "deltaUnsupported",
-      "occurrences": 1,
-      "subjects": [
-        "action",
-        "checkpoint",
-        "metadata"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
       "code": "descriptionBoundsExceeded",
       "occurrences": 1,
       "subjects": [],
@@ -950,70 +827,12 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": false
     },
     {
-      "code": "fixtureDifferentRoot",
-      "occurrences": 1,
-      "subjects": [
-        "held-open"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "fixtureDuplicateOpen",
-      "occurrences": 1,
-      "subjects": [
-        "held-open"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "fixtureMissingOpen",
-      "occurrences": 1,
-      "subjects": [
-        "held-open"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "fixtureNoStrictClosure",
-      "occurrences": 2,
-      "subjects": [
-        "held-open",
-        "same-session-probe"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
       "code": "fixtureResultMemory",
-      "occurrences": 2,
+      "occurrences": 1,
       "subjects": [
         "fixture"
       ],
       "crates": [
-        "prisena-plugin-delta",
         "prisena-plugin-iceberg"
       ],
       "categories": [
@@ -1023,27 +842,12 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "fixtureResultWrite",
-      "occurrences": 2,
+      "occurrences": 1,
       "subjects": [
         "fixture"
       ],
       "crates": [
-        "prisena-plugin-delta",
         "prisena-plugin-iceberg"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
-    },
-    {
-      "code": "fixtureState",
-      "occurrences": 2,
-      "subjects": [
-        "held-open"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
       ],
       "categories": [
         "adapter"
@@ -1827,10 +1631,9 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidDocument",
-      "occurrences": 5,
+      "occurrences": 4,
       "subjects": [],
       "crates": [
-        "prisena-plugin-delta",
         "prisena-plugin-hudi",
         "prisena-plugin-paimon",
         "prisena-plugin-sdk"
@@ -2053,17 +1856,15 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidReadPolicy",
-      "occurrences": 21,
+      "occurrences": 18,
       "subjects": [
         "deadline",
-        "delta-listing",
         "remote",
         "retention",
         "source"
       ],
       "crates": [
         "prisena-plugin-avro",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -2107,7 +1908,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidRequest",
-      "occurrences": 21,
+      "occurrences": 19,
       "subjects": [
         "avro-block",
         "avro-block-detail",
@@ -2115,8 +1916,6 @@ export const FAILURE_CODE_INVENTORY = {
         "avro-header",
         "avro-schema",
         "avro-schema-json",
-        "delta-file",
-        "delta-files",
         "duckdb-catalog",
         "duckdb-open",
         "duckdb-preview",
@@ -2132,7 +1931,6 @@ export const FAILURE_CODE_INVENTORY = {
       "crates": [
         "prisena-generator",
         "prisena-plugin-avro",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-iceberg",
         "prisena-plugin-orc",
@@ -2218,7 +2016,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidWindow",
-      "occurrences": 21,
+      "occurrences": 19,
       "subjects": [
         "avro-schema-json",
         "duckdb-catalog",
@@ -2231,7 +2029,6 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "crates": [
         "prisena-plugin-avro",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-iceberg",
         "prisena-plugin-orc",
@@ -2307,17 +2104,14 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "localExecutionRequired",
-      "occurrences": 6,
+      "occurrences": 4,
       "subjects": [
-        "delta-physical-footer",
-        "delta-preview",
         "iceberg-footer",
         "iceberg-preview",
         "paimon-physical-footer",
         "paimon-preview"
       ],
       "crates": [
-        "prisena-plugin-delta",
         "prisena-plugin-iceberg",
         "prisena-plugin-paimon"
       ],
@@ -2415,13 +2209,12 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "missingOwner",
-      "occurrences": 11,
+      "occurrences": 10,
       "subjects": [
         "window"
       ],
       "crates": [
         "prisena-default-worker",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -2477,20 +2270,18 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "missingSession",
-      "occurrences": 10,
+      "occurrences": 9,
       "subjects": [
         "avro",
         "duckdb-preview",
         "iceberg-preview",
         "orc",
         "query",
-        "same-session-probe",
         "session"
       ],
       "crates": [
         "prisena-default-worker",
         "prisena-plugin-avro",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-iceberg",
         "prisena-plugin-orc",
@@ -2605,10 +2396,9 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "openDeadlineExceeded",
-      "occurrences": 17,
+      "occurrences": 15,
       "subjects": [
         "avro",
-        "delta",
         "duckdb",
         "hudi",
         "iceberg",
@@ -2622,7 +2412,6 @@ export const FAILURE_CODE_INVENTORY = {
         "prisena-core",
         "prisena-default-worker",
         "prisena-plugin-avro",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -2635,20 +2424,6 @@ export const FAILURE_CODE_INVENTORY = {
         "operation"
       ],
       "defaultProduct": true
-    },
-    {
-      "code": "openResultReceiverRequired",
-      "occurrences": 1,
-      "subjects": [
-        "delta-document"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
     },
     {
       "code": "openSourceByteLimit",
@@ -3346,7 +3121,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "privateSchemaMismatch",
-      "occurrences": 14,
+      "occurrences": 13,
       "subjects": [
         "generation",
         "hudi-open",
@@ -3358,7 +3133,6 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "crates": [
         "prisena-default-worker",
-        "prisena-plugin-delta",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
         "prisena-plugin-paimon",
@@ -3483,11 +3257,9 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "queryAccountInvalid",
-      "occurrences": 14,
+      "occurrences": 12,
       "subjects": [
         "binding",
-        "delta-physical-footer",
-        "delta-query",
         "hudi-physical-footer",
         "iceberg-query",
         "local-binding",
@@ -3496,7 +3268,6 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "crates": [
         "prisena-default-worker",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -3507,20 +3278,6 @@ export const FAILURE_CODE_INVENTORY = {
         "adapter"
       ],
       "defaultProduct": true
-    },
-    {
-      "code": "queryBudgetOverflow",
-      "occurrences": 1,
-      "subjects": [
-        "delta-query"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
     },
     {
       "code": "queryCatalogInvalid",
@@ -3641,13 +3398,8 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "queryMemoryExhausted",
-      "occurrences": 30,
+      "occurrences": 22,
       "subjects": [
-        "delta-physical-footer",
-        "delta-query-metadata",
-        "delta-query-planning",
-        "delta-query-provenance",
-        "delta-query-validation",
         "hudi-physical-footer",
         "hudi-query-metadata",
         "iceberg-footer",
@@ -3664,7 +3416,6 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "crates": [
         "prisena-default-worker",
-        "prisena-plugin-delta",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
         "prisena-plugin-paimon"
@@ -4039,10 +3790,8 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "resultTooLarge",
-      "occurrences": 27,
+      "occurrences": 25,
       "subjects": [
-        "delta-document",
-        "delta-page",
         "duckdb-document",
         "hudi-document",
         "hudi-physical-footer",
@@ -4061,7 +3810,6 @@ export const FAILURE_CODE_INVENTORY = {
       "crates": [
         "prisena-default-worker",
         "prisena-format-worker-runtime",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -4176,9 +3924,8 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sessionOwnerMismatch",
-      "occurrences": 7,
+      "occurrences": 6,
       "subjects": [
-        "delta-query",
         "duckdb-query",
         "iceberg-query",
         "paimon-query",
@@ -4186,7 +3933,6 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "crates": [
         "prisena-default-worker",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-iceberg",
         "prisena-plugin-paimon",
@@ -4255,11 +4001,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sessionRetentionLimit",
-      "occurrences": 10,
+      "occurrences": 9,
       "subjects": [
         "avro",
         "csv",
-        "delta",
         "duckdb",
         "open",
         "orc",
@@ -4269,7 +4014,6 @@ export const FAILURE_CODE_INVENTORY = {
         "prisena-default-worker",
         "prisena-plugin-avro",
         "prisena-plugin-csv",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-orc",
         "prisena-plugin-paimon",
@@ -4282,18 +4026,13 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sessionSourceMismatch",
-      "occurrences": 10,
+      "occurrences": 6,
       "subjects": [
-        "delta-physical-footer",
-        "delta-preview",
-        "delta-query",
         "paimon-physical-footer",
         "paimon-preview",
-        "paimon-query",
-        "same-session-probe"
+        "paimon-query"
       ],
       "crates": [
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-paimon",
         "prisena-plugin-sdk"
@@ -4366,15 +4105,9 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceChanged",
-      "occurrences": 56,
+      "occurrences": 44,
       "subjects": [
-        "checkpoint-hint",
         "copy-size",
-        "data-member",
-        "delta-physical-extent",
-        "delta-physical-footer",
-        "delta-physical-revision",
-        "delta-query",
         "duckdb",
         "hudi-cow",
         "hudi-cow-recipe",
@@ -4387,8 +4120,6 @@ export const FAILURE_CODE_INVENTORY = {
         "iceberg-footer-extent",
         "iceberg-footer-revision",
         "iceberg-query",
-        "log-member",
-        "metadata-member",
         "paimon-data-size",
         "paimon-metadata-member",
         "paimon-physical-extent",
@@ -4396,7 +4127,6 @@ export const FAILURE_CODE_INVENTORY = {
         "paimon-physical-revision",
         "paimon-query",
         "revision",
-        "selected-member",
         "source",
         "table-input"
       ],
@@ -4404,7 +4134,6 @@ export const FAILURE_CODE_INVENTORY = {
         "prisena-core",
         "prisena-format-plugin-contract",
         "prisena-format-worker-runtime",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -4476,20 +4205,14 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceOutsideScope",
-      "occurrences": 21,
+      "occurrences": 12,
       "subjects": [
-        "DV-source-role",
-        "checkpoint-member",
-        "delta-data-role",
-        "delta-input",
-        "delta-json-input",
         "paimon-query",
         "source",
         "table-input"
       ],
       "crates": [
         "prisena-format-worker-runtime",
-        "prisena-plugin-delta",
         "prisena-plugin-paimon",
         "prisena-plugin-sdk"
       ],
@@ -4601,20 +4324,6 @@ export const FAILURE_CODE_INVENTORY = {
         "adapter"
       ],
       "defaultProduct": true
-    },
-    {
-      "code": "sourceRootMismatch",
-      "occurrences": 1,
-      "subjects": [
-        "same-session-probe"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
     },
     {
       "code": "sourceTreeByteLimit",
@@ -4730,11 +4439,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 36,
+      "occurrences": 33,
       "subjects": [
         "avro",
         "capturedCopy",
-        "delta-query",
         "hudi-physical-footer",
         "iceberg-preview",
         "mtime",
@@ -4744,7 +4452,6 @@ export const FAILURE_CODE_INVENTORY = {
         "paimon-query",
         "range-channel",
         "range-supply",
-        "same-session-probe",
         "source",
         "storage-access",
         "table-input",
@@ -4758,7 +4465,6 @@ export const FAILURE_CODE_INVENTORY = {
         "prisena-format-worker-runtime",
         "prisena-plugin-avro",
         "prisena-plugin-csv",
-        "prisena-plugin-delta",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
         "prisena-plugin-orc",
@@ -4933,12 +4639,11 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "tableInputMemberLimit",
-      "occurrences": 2,
+      "occurrences": 1,
       "subjects": [
         "table-input"
       ],
       "crates": [
-        "prisena-plugin-delta",
         "prisena-plugin-sdk"
       ],
       "categories": [
@@ -5305,21 +5010,18 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "unsupported",
-      "occurrences": 15,
+      "occurrences": 11,
       "subjects": [
-        "delta-projection-memory",
         "iceberg-preview-encoding-profile",
         "local-live-read",
         "paimon-preview",
         "projection",
         "query",
         "rows-encoding-array",
-        "rows-encoding-profile",
-        "same-session-probe"
+        "rows-encoding-profile"
       ],
       "crates": [
         "prisena-format-worker-runtime",
-        "prisena-plugin-delta",
         "prisena-plugin-iceberg",
         "prisena-plugin-paimon",
         "prisena-plugin-sdk"
@@ -5356,20 +5058,6 @@ export const FAILURE_CODE_INVENTORY = {
         "operation"
       ],
       "defaultProduct": true
-    },
-    {
-      "code": "unsupportedOperation",
-      "occurrences": 1,
-      "subjects": [
-        "delta-local-read"
-      ],
-      "crates": [
-        "prisena-plugin-delta"
-      ],
-      "categories": [
-        "adapter"
-      ],
-      "defaultProduct": false
     },
     {
       "code": "unsupportedOutputMember",
@@ -5415,12 +5103,11 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "unsupportedSource",
-      "occurrences": 17,
+      "occurrences": 16,
       "subjects": [
         "avro-local-file",
         "captured-copy",
         "csv-local-file",
-        "delta-local-table-root",
         "duckdb-local-leased-file",
         "encryption-zone",
         "erasure-coded",
@@ -5439,7 +5126,6 @@ export const FAILURE_CODE_INVENTORY = {
         "prisena-format-plugin-host",
         "prisena-plugin-avro",
         "prisena-plugin-csv",
-        "prisena-plugin-delta",
         "prisena-plugin-duckdb",
         "prisena-plugin-hudi",
         "prisena-plugin-iceberg",
@@ -6265,170 +5951,6 @@ export const FAILURE_CODE_INVENTORY = {
         "subject"
       ],
       "expression": "AdapterFailure :: new (\"csvContractViolation\" , violation . rule)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/checked_query_binding.rs",
-      "symbol": "checked_rows::checked_query_binding::bind",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaRowsUnsupported\" , reason)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/checked_query_binding.rs",
-      "symbol": "checked_rows::checked_query_binding::binding_failure",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaCheckedQueryRefused\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/checked_query_binding.rs",
-      "symbol": "checked_rows::checked_query_binding::binding_failure",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaCheckedQueryRefused\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/document.rs",
-      "symbol": "document::failure",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"invalidWindow\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/document_actions.rs",
-      "symbol": "document_actions::invalid",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"invalidWindow\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/document_projection.rs",
-      "symbol": "document_projection::Model < 'a >::encode",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"invalidDocument\" , e . code)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/footer_document.rs",
-      "symbol": "checked_rows::footer_inspection::document::refused",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaPhysicalFooterRefused\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/footer_inspection.rs",
-      "symbol": "checked_rows::footer_inspection::refused",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaPhysicalFooterRefused\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/input.rs",
-      "symbol": "input::input_failure",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "code",
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (code , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/lib.rs",
-      "symbol": "budget_failure",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "diagnostic (\"deltaBudgetExceeded\" , subject , message)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/lib.rs",
-      "symbol": "diagnostic",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "code",
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (code , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/lib.rs",
-      "symbol": "leaf_failure",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "code",
-        "subject"
-      ],
-      "expression": "diagnostic (code , subject , & message)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/lib.rs",
-      "symbol": "request",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/preview.rs",
-      "symbol": "checked_rows::preview::execute",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaRowsUnsupported\" , reason)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/preview.rs",
-      "symbol": "checked_rows::preview::refused",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (\"deltaPreviewRefused\" , subject)"
-    },
-    {
-      "file": "plugins/formats/delta/native/src/query_execution.rs",
-      "symbol": "checked_rows::query_execution::Scope::failure_with_cause",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "code",
-        "subject"
-      ],
-      "expression": "AdapterFailure :: new (code , subject)"
     },
     {
       "file": "plugins/formats/duckdb/native/src/lib.rs",

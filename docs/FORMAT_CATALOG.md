@@ -17,8 +17,6 @@ Each plugin's guide owns its supported profiles and acceptance.
   [`avro-development.json`](../build-configs/avro-development.json),
   [`csv-development.json`](../build-configs/csv-development.json),
   [`default.json`](../build-configs/default.json),
-  [`delta-development.json`](../build-configs/delta-development.json),
-  [`delta-memory-ceiling-development.json`](../build-configs/delta-memory-ceiling-development.json),
   [`duckdb-development.json`](../build-configs/duckdb-development.json),
   [`format-development.json`](../build-configs/format-development.json),
   [`hudi-development.json`](../build-configs/hudi-development.json),
@@ -103,35 +101,6 @@ Each plugin's guide owns its supported profiles and acceptance.
 | `avro.query` | `engineExecution` |
 | `avro.recognize` | `control` |
 | `avro.schema` | `retainedProjection` |
-
-## delta
-
-[Declaration](../plugins/formats/delta/plugin.json) · [Plugin guide](../plugins/formats/delta/README.md)
-
-- Target `directory` (`deltaTable`)
-- Capabilities `open`, `metadataPreview`, `dataPreview`, `query`
-- Build selections [`all-formats-development.json`](../build-configs/all-formats-development.json),
-  [`delta-development.json`](../build-configs/delta-development.json),
-  [`delta-memory-ceiling-development.json`](../build-configs/delta-memory-ceiling-development.json)
-
-| Function | Class |
-| --- | --- |
-| `delta.actions` | `retainedProjection` |
-| `delta.bytes` | `retainedProjection` |
-| `delta.cdf` | `retainedProjection` |
-| `delta.checkpoint` | `retainedProjection` |
-| `delta.files` | `retainedProjection` |
-| `delta.history` | `retainedProjection` |
-| `delta.metadata` | `retainedProjection` |
-| `delta.open` | `open` |
-| `delta.physical` | `liveRead` |
-| `delta.preview` | `liveRead` |
-| `delta.query` | `engineExecution` |
-| `delta.raw` | `retainedProjection` |
-| `delta.recognize` | `control` |
-| `delta.schema` | `retainedProjection` |
-| `delta.state` | `retainedProjection` |
-| `delta.value` | `retainedProjection` |
 
 ## iceberg
 

@@ -1516,7 +1516,7 @@ held-footer, ordinary Rows and conformance tests. The Worker owns the
 post-seal cancellation probe, the confined Supervisor tests and the shared
 Snapshot tree. The two suites use the same disposable writers and Host
 helpers.
-[Delta Host-path tests](../plugins/formats/delta/native/host_tests/README.md)
+[Delta Host-path tests](../plugins/paused/delta/native/host_tests/README.md)
 
 Iceberg's generated entry owns its selected JSON, Complete capture, ordinary
 Rows, held-footer and conformance tests. The Worker keeps the private
@@ -1717,11 +1717,11 @@ This follow-up grants no native table-row authority.
 
 ## Historical integration checkpoints
 
-- [Historical whole-file source composition](../plugins/formats/delta/README.md#historical-whole-file-source-composition)
+- [Historical whole-file source composition](../plugins/paused/delta/README.md#historical-whole-file-source-composition)
 - [Historical pre-f985 evolution source checkpoint](../plugins/formats/iceberg/README.md#historical-pre-f985-evolution-source-checkpoint)
-- [Historical mapped source and encoding checkpoint](../plugins/formats/delta/README.md#historical-mapped-source-and-encoding-checkpoint)
+- [Historical mapped source and encoding checkpoint](../plugins/paused/delta/README.md#historical-mapped-source-and-encoding-checkpoint)
 - <a name="historical-ordinary-iceberg-rows-source-checkpoint--not-verified"></a> [Historical ordinary Iceberg rows source checkpoint — not verified](../plugins/formats/iceberg/README.md#historical-ordinary-iceberg-rows-source-checkpoint--not-verified)
-- <a name="delta-p7-a-retained-actioncdf-projections-source-only"></a> [Delta P7-A retained action/CDF projections (source only)](../plugins/formats/delta/README.md#delta-p7-a-retained-actioncdf-projections-source-only)
+- <a name="delta-p7-a-retained-actioncdf-projections-source-only"></a> [Delta P7-A retained action/CDF projections (source only)](../plugins/paused/delta/README.md#delta-p7-a-retained-actioncdf-projections-source-only)
 - [Historical held footer source checkpoint](../plugins/formats/iceberg/README.md#historical-held-footer-source-checkpoint)
 - <a name="shared-encoded-result-and-canonical-value-owner-source-candidate"></a> [Shared encoded-result and canonical value-owner source candidate](research/worker-resource-integration-checkpoints-20261027.md#shared-encoded-result-and-canonical-value-owner-source-candidate)
 - <a name="shared-original-account-encoding-companion-source-only"></a> [Shared original-account encoding companion (source-only)](research/worker-resource-integration-checkpoints-20261027.md#shared-original-account-encoding-companion-source-only)

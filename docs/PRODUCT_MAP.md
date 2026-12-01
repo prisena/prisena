@@ -26,6 +26,11 @@ switching between command-line tools:
 Parquet is the default product's only format. The default application uses
 the complete `parquet` plugin, the only Parquet plugin; explicit
 [build configurations](../build-configs) add development selections. The [format catalog](FORMAT_CATALOG.md) links the development profiles.
+The Delta Lake development plugin is paused under
+[`plugins/paused/delta`](../plugins/paused/delta/README.md) until
+`deltalake-core` publishes a DataFusion 56 release
+([ADR-0301](decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md));
+no build selects it meanwhile.
 
 The product assumes one trusted local user. In the opt-in
 `loopback-development.json` build, a SIMPLE or Kerberos Connection with

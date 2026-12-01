@@ -1153,7 +1153,8 @@ mod tests {
         }
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/formats");
         let mut declarations = Vec::new();
-        for id in ["delta", "iceberg", "hudi", "paimon"] {
+        // Delta is paused under plugins/paused (ADR-0301); add it back with it.
+        for id in ["iceberg", "hudi", "paimon"] {
             let source: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(base.join(id).join("plugin.json")).unwrap())
                     .unwrap();

@@ -8,7 +8,7 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 The Host test inventories map current ownership and feature gates.
 The source-bound records below retain the artifacts and test paths of their
 original verifications.
-[Delta Host test inventory](../plugins/formats/delta/native/host_tests/README.md) ·
+[Delta Host test inventory](../plugins/paused/delta/native/host_tests/README.md) ·
 [Iceberg Host test inventory](../plugins/formats/iceberg/native/host_tests/README.md)
 
 The table development Workers report classified failure details at local
@@ -91,7 +91,7 @@ retains the 8 MiB counting ceiling, the 2 MiB transport gate and original
 payment for its fixed Vec and Arc controls through the last framing alias.
 The existing Job and Session limits, Open CaptureRuntime payments and
 Query and Preview source and account contracts govern their own work.
-[Fixture and lifetime tests](../plugins/formats/delta/native/host_tests/cdf_pilot_tests.rs)
+[Fixture and lifetime tests](../plugins/paused/delta/native/host_tests/cdf_pilot_tests.rs)
 
 ### Confined pressure and paired cost
 
@@ -219,7 +219,7 @@ The encoded result retains the 8 MiB counter ceiling, the 2 MiB reply gate,
 original Vec and Arc control payment and last-alias lifetime. The existing
 four-callback admission, shared payload ledger, request bounds and owning
 Session persist.
-[Projection tests](../plugins/formats/delta/native/host_tests/cdf_pilot_tests.rs)
+[Projection tests](../plugins/paused/delta/native/host_tests/cdf_pilot_tests.rs)
 
 ### Paired and native verification
 
@@ -245,7 +245,7 @@ concurrent Query holding the soft threshold causes the Actions checkpoint
 to return `operationMemoryLimit (rust-requests)`. The same Session
 subsequently returns its strict bytes. Sudden Rust refusal and C
 footprint stop retire the pressured epoch and Retry restores work.
-[Native Actions timing probe](../plugins/formats/delta/native/host_tests/actions_paired_probe.rs)
+[Native Actions timing probe](../plugins/paused/delta/native/host_tests/actions_paired_probe.rs)
 
 Ten real C bursts on the strict and candidate Workers recorded maximum
 observed overshoots of 12.41 and 12.36 MiB. The independent pinned C
@@ -312,7 +312,7 @@ counter. [Codec inventory](research/macos-worker-memory-interfaces-20261121.md)
 ### Source, allocation and frames
 
 The strict Release source is `60cd900c055859c28bfcb03cd11baf62d8009d61`.
-The [strict probe](../plugins/formats/delta/native/host_tests/preview_pilot_tests.rs)
+The [strict probe](../plugins/paused/delta/native/host_tests/preview_pilot_tests.rs)
 was fixed at `e71d6b68727183daeb83d8e6d0f362f154b06f69` before replacing the
 payments. Both Release builds use the same lockfile and named selection,
 Build Identity `3f3b87f09d2bb980`, arm64 macOS 27.0.1 (26A434) and Rust
@@ -455,7 +455,7 @@ Layout calculation and the 16-invocation mechanism gate still run in
 their original order. The per-kind registry counts the invocation in
 both modes. The original allocation path reserves P before the vector
 in an unset epoch.
-[Delta provider wrapper](../plugins/formats/delta/native/src/query_execution.rs)
+[Delta provider wrapper](../plugins/paused/delta/native/src/query_execution.rs)
 
 The exception is within
 [ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md#owned-controls-payloads-and-runtime-boundary)

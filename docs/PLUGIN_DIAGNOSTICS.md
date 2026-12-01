@@ -49,7 +49,7 @@ read-budget failure takes precedence and carries the source-side origin.
 For `sourceChanged`, follow that location to the Revision check for the
 Session's held input.
 
-The plugin guides record scoped failures for [Delta](../plugins/formats/delta/README.md#development-failure-evidence), [Iceberg](../plugins/formats/iceberg/README.md#development-failure-evidence), [Paimon](../plugins/formats/paimon/README.md#development-failure-evidence), [Hudi](../plugins/formats/hudi/README.md#development-failure-evidence).
+The plugin guides record scoped failures for [Delta](../plugins/paused/delta/README.md#development-failure-evidence), [Iceberg](../plugins/formats/iceberg/README.md#development-failure-evidence), [Paimon](../plugins/formats/paimon/README.md#development-failure-evidence), [Hudi](../plugins/formats/hudi/README.md#development-failure-evidence).
 
 ### Preserve the cause at the mapping site
 
