@@ -97,7 +97,7 @@ For format extension tooling, development diagnostics and the table memory pilot
   Driver or Explorer projection, read the [Storage Browser guide](docs/STORAGE_BROWSER.md)
   and ADR-0235. The local work keeps the established observation contract and
   descriptor handoff.
-- DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
+- DataFusion is pinned at `56.0.0` (Parquet/Arrow `60.2.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
   application currently targets macOS only.

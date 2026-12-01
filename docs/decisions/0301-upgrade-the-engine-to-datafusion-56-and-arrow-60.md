@@ -1,0 +1,93 @@
+# ADR-0301: Upgrade the engine to DataFusion 56 and Arrow/Parquet 60
+
+- **Status:** Proposed. The owner requested the upgrade on 2026-12-01. This
+  record is accepted when the upgrade series merges, which waits for every
+  selected plugin to build and pass on the new cohort.
+- **Date:** 2026-12-01
+- **Decision owner:** Repository owner, through the engine upgrade request
+- **Supersedes in part:** [ADR-0161](0161-upgrade-the-published-engine-and-toolchains.md)'s
+  selected DataFusion, Arrow/Parquet and `object_store` releases, and
+  [ADR-0215](0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)'s
+  Zstandard package identities and runtime version. Their other decisions,
+  including ADR-0003's published-release and tracked-lockfile policy, remain.
+
+## Context
+
+DataFusion 56.0.0 (published 2026-11-18) is the newest published release. It
+requires Arrow/Parquet 60 and `object_store` 0.14 and declares Rust 1.95.
+ADR-0161 deferred Arrow/Parquet 60 until a published engine adopted it; that
+revisit condition is met. Parquet 60.1 and later also fix the malformed-file
+panics recorded in prisena/prisena#588.
+
+Several pieces of the application are derived from the exact 55.1 / 59.3
+sources: the Parquet footer preflight's field map, allocation quotes for Arrow
+schema and IPC construction, the local-execution check of DataFusion's default
+rules, and test censuses of session configuration. The third-party table
+providers (Delta, Iceberg, ORC, Avro) are inventoried snapshots pinned to the
+old cohort. A [research record](../research/datafusion-56-core-upgrade-20261201.md)
+lists every change found and its evidence.
+
+## Decision
+
+1. Select published crates.io DataFusion **56.0.0**, Arrow/Parquet **60.2.0**
+   and `object_store` **=0.14.2** once in the root manifest; `sqlparser` 0.63
+   follows. A later published 56.x on the same Arrow/Parquet 60 cohort may
+   replace 56.0.0 when the series merges, with the same gates.
+2. Parquet 60 needs `zstd-sys` 2.2.0+zstd.1.6.0, and `zstd-sys` links one native
+   library, so Paimon's static metadata decoder moves with it: `zstd-safe
+   =7.4.2`, `zstd =0.13.6`, runtime version 10600. Its bindings, frame header
+   layout, error codes, static-context functions and macOS trace policy are
+   unchanged; the 1.6.0 context estimate is 95,984 bytes, inside the 128 KiB
+   workspace. The core Worker graph builds the bundled C source with only
+   `std` and `experimental`; no `pkg-config` feature or environment selection
+   is admitted.
+3. Re-derive every 59.3/55.1-derived ledger against the new sources instead of
+   relabelling it: the footer field map follows the 60.2 reader (empty
+   `ColumnOrder` 2 and 3, `Statistics.nan_count`, the `FILE` logical type,
+   which the strict physical profile still refuses); quotes price Arrow 60's
+   ordered `Metadata` (no capacity, a copied B-tree node and its `Arc` for a
+   field ID, no sort scratch) and IPC's per-field dictionary slots; the local
+   origin check expects DataFusion 56's 26 default logical rules.
+4. Keep the read-only SQL surface unchanged. DataFusion 56 answers `SHOW`
+   statements from its virtual information schema even while that schema is
+   off; the Query planner keeps refusing them, as 55.1 did. `DESCRIBE`, which
+   both releases plan, stays accepted.
+5. Keep Worker JSON objects in insertion order. DataFusion 55.1 enabled
+   `serde_json/preserve_order` for every Worker build through
+   `datafusion-physical-plan`; 56 does not. The plugin SDK and Query crates now
+   declare it. The engine-free Host graph never had it and is unchanged.
+6. Land the upgrade as one series of reviewable steps that merges together:
+   the core cohort; then Avro, ORC and Iceberg, each re-based on an inventoried
+   source that supports the new cohort; then Delta. No step merges alone,
+   because every selected plugin shares the SDK's engine types.
+
+## Consequences
+
+Until the series merges, the lockfile holds both cohorts: the 59.3/55.1 crates
+remain only for the third-party providers. Delta has no published release for
+DataFusion 56; the next `deltalake-core` (2.0.0 on its main branch) is
+unreleased, so the Delta step decides between waiting, a pinned upstream
+revision or a temporarily unselected Delta plugin, with the owner.
+
+DataFusion 56 also changes query results the application exposes: an omitted
+Parquet null count is unknown rather than zero; session time zones apply to
+mixed timestamp comparisons; `map_extract`, `date_bin`, `log`, `floor` and
+`ceil` change; ASOF joins plan; new metrics appear (`output_rows_skew`,
+`bytes_processed`). Recorded Browser Mock Query responses remain historical
+responses from 55.1.
+
+## Alternatives
+
+Staying on DataFusion 55.3 with Arrow/Parquet 59.3.3 keeps today's cohort and
+picks up some patch fixes, but not the 60.x reader fixes, and leaves every
+derived ledger to age further. A Git or path override of the engine was
+rejected by ADR-0003. Patching the inventoried Delta snapshot onto DataFusion 56
+ourselves would abandon ADR-0209's exact inventory. Accepting sorted JSON
+maps would change Worker output order for an engine-internal reason.
+
+## Revisit conditions
+
+Revisit when DataFusion 56.1 or a later cohort is published, when
+`deltalake-core` publishes a DataFusion 56 release, when the ORC, Avro or
+Iceberg upstreams publish releases for Arrow 60, or when a reader change
+alters a derived ledger again.

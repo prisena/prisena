@@ -58,7 +58,7 @@ construction, and unexpected Arrow types refuse without materializing copies.
 
 ## Concrete copy call tree and allocation requests
 
-Sources are published Arrow/Parquet59.3.0 and pinned Rust1.98.1 on64-bit macOS.
+Sources are published Arrow/Parquet60.2.0 and pinned Rust1.98.1 on64-bit macOS.
 No dependency, inventory or upstream source is changed.
 
 - `arrow-array/src/builder/primitive_builder.rs::with_capacity` requests exactly
@@ -141,7 +141,7 @@ PLAIN walk. Exact `count*8` length checks apply to dictionary and data values,
 with unchanged overflow/work/checkpoint, CRC, header, dictionary index, codec,
 level and row-count checks. Every bit pattern is a valid f64 source value;
 there is no finite-only filter, NaN normalization, cast or new scalar decoder.
-The published Parquet59.3 primitive array reader already constructs Float64Array
+The published Parquet60.2 primitive array reader already constructs Float64Array
 for physical DOUBLE. The ordinary reader's closed scalar guard still refuses
 DOUBLE before reaching that payload or Arrow reader.
 

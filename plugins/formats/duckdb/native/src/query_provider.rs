@@ -322,8 +322,8 @@ struct Projection {
     len: usize,
 }
 impl Projection {
-    fn new(schema: &Schema, requested: Option<&Vec<usize>>) -> EngineResult<Self> {
-        let count = requested.map_or(schema.fields().len(), Vec::len);
+    fn new(schema: &Schema, requested: Option<&[usize]>) -> EngineResult<Self> {
+        let count = requested.map_or(schema.fields().len(), <[usize]>::len);
         if count > MAX_COLUMNS {
             return Err(budget_error());
         }
@@ -374,7 +374,7 @@ impl TableProvider for Provider {
     async fn scan(
         &self,
         state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         filters: &[Expr],
         limit: Option<usize>,
     ) -> EngineResult<Arc<dyn ExecutionPlan>> {
@@ -913,19 +913,19 @@ mod tests {
             Field::new("计数", DataType::Int64, true),
         ]);
         assert!(
-            Projection::new(&schema, Some(&vec![]))
+            Projection::new(&schema, Some(&[]))
                 .unwrap()
                 .as_slice()
                 .is_empty()
         );
         assert_eq!(
-            Projection::new(&schema, Some(&vec![1, 0, 1]))
+            Projection::new(&schema, Some(&[1, 0, 1]))
                 .unwrap()
                 .as_slice(),
             &[1, 0, 1]
         );
         assert_eq!(Projection::new(&schema, None).unwrap().as_slice(), &[0, 1]);
-        assert!(Projection::new(&schema, Some(&vec![2])).is_err());
-        assert!(Projection::new(&schema, Some(&vec![0; MAX_COLUMNS + 1])).is_err());
+        assert!(Projection::new(&schema, Some(&[2])).is_err());
+        assert!(Projection::new(&schema, Some(&[0; MAX_COLUMNS + 1])).is_err());
     }
 }

@@ -82,6 +82,81 @@ fn parse_shape(schema: NodeKind, body: &[u8]) -> Result<FooterStats, FooterError
     Ok(p.stats)
 }
 
+/// The same walk under the physical reader's closed strict profile.
+#[cfg(feature = "physical")]
+fn parse_strict_shape(
+    schema: NodeKind,
+    body: &[u8],
+) -> Result<FooterStats, FooterError<Infallible>> {
+    let limits = FooterLimits::default();
+    let mut p = Parser {
+        bytes: body,
+        at: 0,
+        limits: &limits,
+        checkpoint: || Ok(()),
+        next_check: CHECKPOINT_STEPS,
+        strict: true,
+        capture: None,
+        field_owner: NodeKind::Unknown,
+        field_id: 0,
+        field_boolean: false,
+        stats: FooterStats::default(),
+    };
+    p.structure(schema, 0)?;
+    assert_eq!(p.at, body.len());
+    Ok(p.stats)
+}
+
+#[test]
+fn parquet_60_orders_nan_counts_and_the_file_marker_have_exact_shape() {
+    // IEEE 754 total order (2) and INT96 timestamp order (3) are empty markers.
+    for header in [0x2c, 0x3c] {
+        assert!(parse_shape(NodeKind::ColumnOrder, &[header, 0, 0]).is_ok());
+        assert!(matches!(
+            parse_shape(NodeKind::ColumnOrder, &[header, 0x13, 5, 0, 0]),
+            Err(FooterError::Syntax {
+                kind: FooterSyntax::NonEmptyMarker,
+                ..
+            })
+        ));
+    }
+    // The FILE logical type (19) is an empty marker after a long-form header.
+    assert!(parse_shape(NodeKind::LogicalType, &[0x0c, 0x26, 0, 0]).is_ok());
+    assert!(matches!(
+        parse_shape(NodeKind::LogicalType, &[0x0c, 0x26, 0x13, 5, 0, 0]),
+        Err(FooterError::Syntax {
+            kind: FooterSyntax::NonEmptyMarker,
+            ..
+        })
+    ));
+    // Statistics.nan_count (9) is a non-negative i64.
+    assert!(parse_shape(NodeKind::Statistics, &[0x96, 2, 0]).is_ok());
+    assert!(matches!(
+        parse_shape(NodeKind::Statistics, &[0x96, 1, 0]),
+        Err(FooterError::Syntax {
+            kind: FooterSyntax::NegativeValue,
+            ..
+        })
+    ));
+}
+
+/// Parquet 60 writes these orders and NaN counts for every floating-point or
+/// INT96 column, so the strict profile admits them; FILE stays unadmitted.
+#[cfg(feature = "physical")]
+#[test]
+fn the_strict_profile_admits_parquet_60_orders_and_nan_counts_but_not_file() {
+    assert!(parse_strict_shape(NodeKind::ColumnOrder, &[0x2c, 0, 0]).is_ok());
+    assert!(parse_strict_shape(NodeKind::ColumnOrder, &[0x3c, 0, 0]).is_ok());
+    assert!(parse_strict_shape(NodeKind::Statistics, &[0x96, 2, 0]).is_ok());
+    assert!(matches!(
+        parse_strict_shape(NodeKind::LogicalType, &[0x0c, 0x26, 0, 0]),
+        Err(FooterError::Syntax {
+            kind: FooterSyntax::UnadmittedField,
+            ..
+        })
+    ));
+}
+
 #[test]
 fn current_logical_and_crypto_shapes_preserve_known_text_and_binary_distinction() {
     // LogicalType.Variant{specification_version:i8}; payload byte, not varint.

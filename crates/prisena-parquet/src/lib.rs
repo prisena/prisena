@@ -1446,9 +1446,8 @@ fn capture_structure_arena(
                 let offset_index_loaded = column.offset_index_offset().is_some()
                     && subject
                         .metadata
-                        .offset_index()
-                        .and_then(|groups| groups.get(row_group_ordinal))
-                        .and_then(|columns| columns.get(ordinal))
+                        .page_index()
+                        .and_then(|index| index.offset_index(row_group_ordinal, ordinal))
                         .is_some();
                 let summary =
                     column_chunk_summary(row_group_ordinal, ordinal, column, offset_index_loaded);
@@ -1510,9 +1509,8 @@ where
                     let offset_index_loaded = column.offset_index_offset().is_some()
                         && subject
                             .metadata
-                            .offset_index()
-                            .and_then(|groups| groups.get(row_group_ordinal))
-                            .and_then(|columns| columns.get(ordinal))
+                            .page_index()
+                            .and_then(|index| index.offset_index(row_group_ordinal, ordinal))
                             .is_some();
                     column_chunk_summary(row_group_ordinal, ordinal, column, offset_index_loaded)
                 })
@@ -1771,6 +1769,7 @@ pub fn logical_type_label(logical: &LogicalType) -> String {
                 None => format!("GEOGRAPHY({algorithm})"),
             }
         }
+        LogicalType::File => "FILE".into(),
         LogicalType::Unknown => "UNKNOWN".into(),
         LogicalType::_Unknown { field_id } => format!("UNKNOWN({field_id})"),
     }

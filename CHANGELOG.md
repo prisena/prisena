@@ -12,6 +12,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move the engine to DataFusion 56.0.0 with Arrow/Parquet 60.2.0 and
+  `object_store` 0.14.2 (core step; the series merges once Avro, ORC, Iceberg
+  and Delta follow). Parquet Open reads files the 60.x writer marks with
+  IEEE 754 column orders, NaN counts or the `FILE` logical type. Query keeps
+  refusing `SHOW` statements, which DataFusion 56 would otherwise answer, and
+  newly plans ASOF joins. Paimon's metadata decoder uses Zstandard 1.6.0.
+  [ADR-0301](docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+
 - Show the dictionary index each value was looked up by on a
   dictionary-encoded Parquet Page. The **Physical entries** Tool gains a
   **Dictionary index** column beside the physical-value ordinal, the value

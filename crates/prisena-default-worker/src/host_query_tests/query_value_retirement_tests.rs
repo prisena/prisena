@@ -267,7 +267,7 @@ impl TableProvider for Table {
     fn scan<'a, 'b, 'c, 'd, 'e>(
         &'a self,
         state: &'b dyn Session,
-        projection: Option<&'c Vec<usize>>,
+        projection: Option<&'c [usize]>,
         filters: &'d [Expr],
         limit: Option<usize>,
     ) -> Pin<Box<dyn Future<Output = EngineResult<Arc<dyn ExecutionPlan>>> + Send + 'e>>

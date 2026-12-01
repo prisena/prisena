@@ -25,6 +25,24 @@ pub(super) fn arc_bytes<T, E>() -> std::result::Result<u64, PhysicalError<E>> {
         .ok_or(PhysicalError::Limit("owned-control-storage"))?;
     u64::try_from(size).map_err(|_| PhysicalError::Limit("owned-control-storage"))
 }
+/// Arrow 60 keeps a Field's metadata as an ordered map behind an Arc.
+/// Parquet still builds a one-entry HashMap for a field ID, which
+/// `From<HashMap>` copies through `BTreeMap::from_iter`: a pair Vec of at
+/// least four slots, then one B-tree node, charged as internal (a parent
+/// pointer and two u16 counters, eleven keys and values and twelve edges,
+/// rounded to eight plus eight), then the Metadata's Arc. The caller prices
+/// the HashMap and its Strings.
+pub(super) fn field_id_metadata_bytes<E>() -> std::result::Result<u64, PhysicalError<E>> {
+    let node = (size_of::<usize>() + 4 + 22 * size_of::<String>() + 12 * size_of::<usize>())
+        .next_multiple_of(8)
+        + 8;
+    let copy = u64::try_from(4 * size_of::<(String, String)>() + node)
+        .map_err(|_| PhysicalError::Limit("owned-control-storage"))?;
+    add(
+        copy,
+        arc_bytes::<std::collections::BTreeMap<String, String>, E>()?,
+    )
+}
 pub(super) struct PreparedOwner<S, P, O> {
     // Actual objects precede their guards in drop order.
     pub(super) source: S,

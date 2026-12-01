@@ -56,7 +56,7 @@ debug = 1
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
 # engine-facing versions once so the concern crates cannot drift independently.
-datafusion = "55.1.0"
+datafusion = "56.0.0"
 # ADR-0209/0211: exact inventoried provider selection; metadata capabilities remain unchanged.
 deltalake-core = { version = "=1.1.2", default-features = false, features = ["datafusion", "rustls"] }
 # ADR-0212: exact official Iceberg source identities and inventoried patches.
@@ -66,10 +66,10 @@ iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg", rev
 krb5 = { version = "=1.0.0", default-features = false }
 # The S3 transport is a feature of the crate that reads remote sources
 # (`prisena-plugin-sdk/remote` enables `aws`), not of every user.
-object_store = { version = "=0.13.2", default-features = false }
-arrow-array = "59.3.0"
-arrow-schema = "59.3.0"
-parquet = "59.3.0"
+object_store = { version = "=0.14.2", default-features = false }
+arrow-array = "60.2.0"
+arrow-schema = "60.2.0"
+parquet = "60.2.0"
 futures-util = "=0.3.33"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 prost = "=0.14.4"

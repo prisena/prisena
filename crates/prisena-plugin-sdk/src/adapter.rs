@@ -289,15 +289,17 @@ impl TableProvider for RetainedTable {
     async fn scan(
         &self,
         state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         _filters: &[Expr],
         _limit: Option<usize>,
     ) -> datafusion::error::Result<Arc<dyn ExecutionPlan>> {
         let (batch, schema, projection) = match &self.build {
-            RetainedBuild::Whole(build) => (build()?, self.schema(), projection.cloned()),
+            RetainedBuild::Whole(build) => {
+                (build()?, self.schema(), projection.map(<[usize]>::to_vec))
+            }
             RetainedBuild::Projected(build) => {
                 let indices = projection
-                    .cloned()
+                    .map(<[usize]>::to_vec)
                     .unwrap_or_else(|| (0..self.schema.fields().len()).collect());
                 // An index past the schema fails here, as Arrow's projection
                 // fails it, before anything is built.
@@ -587,7 +589,7 @@ mod tests {
     async fn read_scan(
         table: &RetainedTable,
         context: &SessionContext,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
     ) -> (SchemaRef, Vec<RecordBatch>) {
         let state = context.state();
         let plan = table.scan(&state, projection, &[], None).await.unwrap();
@@ -737,8 +739,8 @@ mod tests {
         current_thread_runtime("test").unwrap().block_on(async {
             for projection in [None, Some(vec![]), Some(vec![1, 0]), Some(vec![1, 1, 0])] {
                 assert_eq!(
-                    read_scan(&by_column, &context, projection.as_ref()).await,
-                    read_scan(&whole, &context, projection.as_ref()).await,
+                    read_scan(&by_column, &context, projection.as_deref()).await,
+                    read_scan(&whole, &context, projection.as_deref()).await,
                     "{projection:?}"
                 );
             }

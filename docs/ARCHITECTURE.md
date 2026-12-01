@@ -172,7 +172,7 @@ holds the schema export (`prisena-schemas`) to the same rule, allowing it only
 the plugins' wire crates besides the Host's packages.
 `bun run default-worker:check` verifies the Worker's feature surface and each
 per-selection build. The root [Cargo manifest](../Cargo.toml) selects
-published DataFusion `55.1.0` (Parquet/Arrow `59.3.0`); the root
+published DataFusion `56.0.0` (Parquet/Arrow `60.2.0`); the root
 [lockfile](../Cargo.lock) fixes the resolved graph. The credential-vault
 native pin ([ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md))
 is a deliberate dependency policy with its own validation gate. Frontend
@@ -291,7 +291,7 @@ compression codec without inventing a writer compression level. See
 
 The same helper has a separate allocation-free Compact footer walk over one
 complete immutable FileMetaData body. It counts bounded protocol declarations,
-checks the published 59.3 reader's known field/list wire shapes and preserves
+checks the published 60.2 reader's known field/list wire shapes and preserves
 caller interruption. It supplies no metadata tree, source reader, decompressor
 or row iterator. Its conservative table-metadata profile is not the existing
 Parquet product's file policy. Wire depth/count bounds do not prove flattened
@@ -945,7 +945,7 @@ Plan metrics come from the exact executed and drained physical-plan `Arc`.
 multi-partition root. The Planned artifact still draws the planned root;
 Executed evidence and spill readings use the actual execution root. A
 zero-partition root keeps DataFusion's empty-stream behavior. DataFusion
-55.1.0's `ScalarSubqueryExec` would likewise merge a multi-partition subquery
+56.0.0's `ScalarSubqueryExec` would likewise merge a multi-partition subquery
 input (a child after its first) through a temporary `CoalescePartitionsExec`
 whose metrics no plan reaches. Preparation therefore places that
 `CoalescePartitionsExec` over each such input itself
@@ -954,7 +954,7 @@ wrapper) before the Planned artifact is drawn. The wrapper is what executes,
 so it is visible in the Planned phase too, both physical phases draw the same
 instance, and the freezer marks its operator record `implicit`. Subquery
 inputs with one partition are left exactly as planned.
-DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
+DataFusion 56's named peak-memory metrics retain their byte unit; arbitrary
 operator gauges retain their native unit. A plan phase's nodes optionally
 retain up to eight producer-measured shortfall kinds, each referencing at most
 sixteen retained projection warnings; every kind names the projection's own

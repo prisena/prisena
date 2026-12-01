@@ -16,7 +16,7 @@ pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_WORKSPACE_BYTES: usize = 128 * 1024;
 pub const MAX_WINDOW_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_INTERNAL_BLOCKS: usize = 256;
-const VERSION_NUMBER: u32 = 10507;
+const VERSION_NUMBER: u32 = 10600;
 // The generated C macro bindings are signed; safe's typed constants preserve
 // the unsigned 64-bit ABI sentinel values used by frameContentSize.
 const CONTENT_SIZE_UNKNOWN: u64 = zstd_safe::CONTENTSIZE_UNKNOWN;
@@ -52,7 +52,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::RuntimeVersion => "Zstandard runtime is outside the selected 1.5.7 cohort",
+            Self::RuntimeVersion => "Zstandard runtime is outside the selected 1.6.0 cohort",
             Self::WorkspaceEstimate => {
                 "Zstandard context estimate exceeds its fixed workspace ceiling"
             }
@@ -117,7 +117,7 @@ impl<E: std::error::Error + 'static> std::error::Error for ZstdError<E> {
 /// Native context bytes only. It excludes caller buffers, Rust values, C stack,
 /// errors and allocator overhead, and is not a complete working reservation.
 pub fn workspace_bytes() -> Result<usize, Error> {
-    // SAFETY: Both queries take no pointers and allocate no storage in 1.5.7.
+    // SAFETY: Both queries take no pointers and allocate no storage in 1.6.0.
     let (version, bytes) = unsafe { (sys::ZSTD_versionNumber(), sys::ZSTD_estimateDCtxSize()) };
     if version != VERSION_NUMBER {
         return Err(Error::RuntimeVersion);

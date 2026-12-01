@@ -104,7 +104,7 @@ impl TableProvider for JoinTable {
     fn scan<'life0, 'life1, 'life2, 'life3, 'async_trait>(
         &'life0 self,
         state: &'life1 dyn Session,
-        _projection: Option<&'life2 Vec<usize>>,
+        _projection: Option<&'life2 [usize]>,
         _filters: &'life3 [Expr],
         _limit: Option<usize>,
     ) -> Pin<

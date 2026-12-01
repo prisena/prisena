@@ -173,7 +173,8 @@ impl<'a> FooterRowGroup<'a> {
     }
 
     /// Preserve the optional source ordinal, without substituting this index.
-    pub fn ordinal(&self) -> Option<i16> {
+    /// Parquet 60 states it as an `i32`, which admits more than 32,767 groups.
+    pub fn ordinal(&self) -> Option<i32> {
         self.group.ordinal()
     }
 

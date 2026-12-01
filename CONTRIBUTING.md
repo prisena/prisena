@@ -27,7 +27,7 @@ For plugin authoring, testing or diagnosis, start with the CSV walkthrough.
 
 ## Development environment
 
-The project builds as a standalone repository. DataFusion `55.1.0` is a
+The project builds as a standalone repository. DataFusion `56.0.0` is a
 published crates.io dependency, and the application `Cargo.lock` at the
 repository root fixes the exact resolved dependency graph.
 

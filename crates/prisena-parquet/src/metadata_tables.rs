@@ -1076,7 +1076,8 @@ mod tests {
             let subject = open(&path);
             let footer = footer(&path);
             let offset_index = footer
-                .offset_index()
+                .page_index()
+                .filter(|index| index.has_offset_indexes())
                 .expect("both files carry an offset index");
             let pages = pages_batch(&subject).unwrap();
             let row_group = uint64s(&pages, "row_group");
@@ -1171,7 +1172,10 @@ mod tests {
                             );
                         }
                     }
-                    let locations = offset_index[group_index][column_index].page_locations();
+                    let locations = offset_index
+                        .offset_index(group_index, column_index)
+                        .expect("every Column Chunk has its offset index")
+                        .page_locations();
                     assert_eq!(data.len(), locations.len());
                     for (&page, location) in data.iter().zip(locations) {
                         assert_eq!(file_offset[page], Some(location.offset as u64));

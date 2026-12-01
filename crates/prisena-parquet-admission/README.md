@@ -66,8 +66,9 @@ and allocates no heap of its own. A caller's checkpoint can allocate separately.
 
 The footer checks these [Apache Compact encodings](https://github.com/apache/thrift/blob/master/doc/specs/thrift-compact-protocol.md#boolean-encoding):
 collection booleans accept only `1`/`2`, empty Lists/Sets retain a valid element
-type, and extended List/Set form declares at least 15 elements. Parquet 59.3's
-permissive zero-boolean and zero-List-header reader compatibility is excluded.
+type, and extended List/Set form declares at least 15 elements. Parquet 60.2's
+permissive zero-boolean and zero-List-header reader compatibility is excluded,
+as is its acceptance of an empty known list with any declared element type.
 Empty Map's special `0` encoding remains valid. These checks do not establish
 every Compact canonicalization rule. They apply to the new footer preflight;
 the extracted existing Page-header protocol keeps its published behavior.
@@ -97,8 +98,12 @@ caller within 1024 charged steps, plus entry/exit. `FooterError::Interrupted(E)`
 and `into_interrupted` preserve the original failure; limit/syntax errors carry
 fixed classifications and offsets, not source excerpts.
 
-The field map follows the published Parquet **59.3.0** reader, including its
-conditional crypto structures and newer logical/geo/size fields. Revalidate it
+The field map follows the published Parquet **60.2.0** reader, including its
+conditional crypto structures and newer logical/geo/size fields: the 60.x
+`ColumnOrder` IEEE 754 total order (2) and INT96 timestamp order (3) markers
+that its writer emits for floating-point and INT96 columns,
+`Statistics.nan_count` (9) and the `FILE` logical type (19). The strict
+physical profile admits the two orders and NaN counts and refuses `FILE`. Revalidate it
 against actual readers and macros on a cohort upgrade, not only an older
 Thrift IDL or the header parser's format schema. The
 [independent source audit](../../docs/research/parquet-footer-schema-20261022.md)
@@ -114,11 +119,11 @@ embedded Arrow hints, codecs, Page levels/dictionaries, expanded scalar output,
 batches and complete checkpoint recipes need separate admission and resource
 reservations before their constructors/readers run.
 
-Exact interpretation compatibility is also required. Parquet 59.3's generic
-unknown-field skip does not consume collection boolean bytes the same way as
-the actual Compact grammar. The preflight accepts valid bounded grammar; it
-makes no promise that this reader will consume every unknown extension at the
-same offsets. A later materializer handoff must reject unadmitted cases or use
+Exact interpretation compatibility is also required. Parquet 60.2's generic
+unknown-field skip consumes one byte per collection boolean, as the Compact
+grammar does, but accepts any byte value where the preflight accepts only
+`1`/`2`. The preflight accepts valid bounded grammar; it makes no promise that
+this reader will interpret every unknown extension the same way. A later materializer handoff must reject unadmitted cases or use
 a reviewed checked implementation, rather than treating preflight success as
 its authority. No new upstream source patch is selected here.
 
@@ -545,7 +550,7 @@ value, null, type or source-order position. An accepted batch must have exactly
 `min(requested_batch_rows, group_rows_remaining)` rows; unexpected short units
 refuse before a copy, so the admitted number of copies is `ceil(group_rows /
 batch_rows)`. Every copy is covered before builders or payload allocation.
-[The explicit source ledger](FLAT_OWNED_LAYOUT.md) records the published Arrow59.3 and pinned Rust1.98.1
+[The explicit source ledger](FLAT_OWNED_LAYOUT.md) records the published Arrow60.2 and pinned Rust1.98.1
 requests; this is an accounted requested-Layout bound, not allocator metadata
 or RSS. Extra copying work shares the existing cumulative work ceiling and
 cooperative checkpoints. Native P/W, actual ordinary Query/default-settings,
@@ -645,7 +650,7 @@ The named method adds only a flat selected INT32 leaf with logical
 nested INT8, unsigned8, signed16 and legacy-only `INT_8` remain refused before
 column delivery/Arrow. Existing nested shapes for the original scalar types
 are unchanged. Tests inspect actual logical-only, matching dual and legacy-only
-footer bytes: pinned Parquet 59.3 preserves a legacy-only logical absence,
+footer bytes: pinned Parquet 60.2 preserves a legacy-only logical absence,
 while a logical annotation can populate its matching converted annotation.
 Conflicting annotations and a wrong physical type still fail footer preflight.
 
@@ -729,7 +734,7 @@ the closed consumer's separate original-P obligation. This utility is a caller
 adaptation on the same ledger, not a broader decoder profile or whole W bound.
 
 The optional physical graph adds only the already-locked exact
-`arrow-buffer =59.3.0` direct edge with default features disabled; no pool feature
+`arrow-buffer =60.2.0` direct edge with default features disabled; no pool feature
 is requested. The internal Arrow Bytes source upper covers the selected feature
 union and native mutex term, without invoking a user pool. Only the selected
 64-bit macOS source profile is admitted. New tests cover all six types,

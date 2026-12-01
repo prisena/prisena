@@ -1,6 +1,6 @@
 //! A zero-tree Compact walk of FileMetaData and its known nested shapes.
 //!
-//! The field table follows parquet 59.3.0's file/metadata/thrift module,
+//! The field table follows parquet 60.2.0's file/metadata/thrift module,
 //! basic logical-type declarations and optional encryption declarations.
 //! Successful protocol/shape preflight does NOT admit metadata materialization,
 //! schema conversion, Page decompression, Arrow rows or checkpoint semantics.
@@ -359,7 +359,7 @@ fn bits(ids: &[u32]) -> u32 {
     ids.iter().fold(0, |mask, id| mask | (1 << id))
 }
 
-// Schema-directed wire shapes from the exact parquet 59.3.0 reader/IDL mirrors.
+// Schema-directed wire shapes from the exact parquet 60.2.0 reader/IDL mirrors.
 // Unknown IDs still receive the full generic Compact walk, never raw skipping.
 fn known(schema: NodeKind, id: i16) -> Option<Spec> {
     use Element::{NonNegativeI64 as ENonNegativeI64, Text as EText};
@@ -405,7 +405,7 @@ fn known(schema: NodeKind, id: i16) -> Option<Spec> {
         (ColumnMetadata, 17) => Struct(GeoStatistics),
         (KeyValue, 1 | 2) => Text,
         (Statistics, 1 | 2 | 5 | 6) => Binary,
-        (Statistics, 3 | 4) => NonNegativeI64,
+        (Statistics, 3 | 4 | 9) => NonNegativeI64,
         (Statistics, 7 | 8) => Bool,
         (SizeStatistics, 1) => NonNegativeI64,
         (SizeStatistics, 2 | 3) => List(ENonNegativeI64, General),
@@ -414,8 +414,8 @@ fn known(schema: NodeKind, id: i16) -> Option<Spec> {
         (BoundingBox, 1..=8) => Double,
         (SortingColumn, 1) | (PageEncodingStats, 1..=3) => NonNegativeI32,
         (SortingColumn, 2 | 3) => Bool,
-        (ColumnOrder, 1) | (TimeUnit, 1..=3) => Struct(Empty),
-        (LogicalType, 1..=4 | 6 | 11..=15) => Struct(Empty),
+        (ColumnOrder, 1..=3) | (TimeUnit, 1..=3) => Struct(Empty),
+        (LogicalType, 1..=4 | 6 | 11..=15 | 19) => Struct(Empty),
         (LogicalType, 5) => Struct(Decimal),
         (LogicalType, 7 | 8) => Struct(Timestamp),
         (LogicalType, 10) => Struct(Integer),
@@ -662,7 +662,7 @@ where
                         (NodeKind::File, 8 | 9)
                             | (NodeKind::ColumnChunk, 1 | 8 | 9)
                             | (NodeKind::ColumnMetadata, 17)
-                            | (NodeKind::LogicalType, 16..=18)
+                            | (NodeKind::LogicalType, 16..=19)
                     ))
             {
                 return Err(self.syntax(FooterSyntax::UnadmittedField));

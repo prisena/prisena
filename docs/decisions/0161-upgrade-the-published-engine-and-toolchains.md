@@ -1,3 +1,9 @@
+> **Engine follow-up (2026-12-01, proposed):**
+> [ADR-0301](0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> proposes DataFusion 56 with Arrow/Parquet 60 and `object_store` 0.14 in
+> place of the releases selected below. Until it is accepted, the body below
+> remains the selected cohort.
+
 > **Parser ownership follow-up (2026-10-22):**
 > [ADR-0192](0192-share-bounded-parquet-protocol-primitives.md) permits the
 > unchanged pinned bounded Page-header protocol in the source-neutral

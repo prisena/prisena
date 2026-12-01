@@ -110,7 +110,7 @@ impl TableProvider for PayloadProvider {
     fn scan<'a, 'b, 'c, 'd, 'e>(
         &'a self,
         state: &'b dyn Session,
-        projection: Option<&'c Vec<usize>>,
+        projection: Option<&'c [usize]>,
         filters: &'d [Expr],
         limit: Option<usize>,
     ) -> std::pin::Pin<

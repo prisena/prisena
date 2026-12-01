@@ -13,11 +13,12 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and affected
-engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query, DuckDB leaf and the native plugin crates. Unaffected leaf/Host
-packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
-Arrow/Parquet 60 is a separate, incompatible engine migration. See
+DataFusion 56.0.0 with Arrow/Parquet 60.2.0. Whole-app builds and affected
+engine-dependent packages require Rust 1.95, DataFusion 56's own minimum:
+default Worker, Parquet leaf, plugin SDK, Query, DuckDB leaf and the native
+plugin crates. Unaffected leaf/Host packages retain their declared floors;
+checks use the pinned 1.98.1 toolchain. See
+[ADR-0301](decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md),
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
 [ADR-0209](decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md).
 
