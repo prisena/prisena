@@ -24,7 +24,7 @@ reads; `total_rows` is declared framing, never actual decoded records.
 `checked-records` additionally exposes `arrow_schema`, `read_batches`,
 `decode_block_payload`, `OcfReadBudget` and `OcfBatchReader`. It uses the
 existing inventoried synchronous
-`arrow-avro =59.3.0` through the unchanged root source patch, with dependency
+`arrow-avro =60.2.0` through the unchanged root source patch, with dependency
 default features disabled. Passthrough `deflate` / `snappy` / `zstd` / `bzip2` /
 `xz` enable that same selected checked codec; uncompressed OCF needs none.
 The capture whitelist remains the existing six codecs even in a light build;

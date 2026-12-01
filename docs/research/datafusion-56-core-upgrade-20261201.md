@@ -43,6 +43,34 @@ regenerated with the verifier's own diff format (`verify-source.py` passes).
 The `checks/` crate pins Arrow 60.2.0: 26 tests pass, and its Clippy gates and
 the ORC leaf and plugin (67 tests) pass without code changes.
 
+## Step 2: Avro
+
+The inventoried `arrow-avro` snapshot is re-based on the published 60.2.0
+archive (SHA-256 `ee843c3d…6eb6fda631ea3`). Each 59.3.0 checked-reader hunk
+was re-applied to the 60.2.0 sources; the patch and inventory were regenerated
+in the verifier's own diff format. Published 60.2.0 assembles fragmented
+Header and Block sync markers and rejects a mismatched repeated Block marker
+before decompression, so those fixes leave the patch together with
+`src/reader/header.rs` (six files, 1,316 lines). A mismatch now reports
+upstream's message; the leaf and `checks` tests match on "sync marker" and are
+unchanged. Arrow Buffer's `Bytes` layout is unchanged, so the OCF flat-cost
+quote keeps its 56-byte buffer control.
+
+The snapshot moves to `zstd` 0.14 and `rand` 0.10, which the core cohort
+already locks: the application lock gains no package and still links one
+`zstd-sys`. The `checks/` crate pins Arrow 60.2.0 and `zstd` 0.14.
+
+Tests: `checks` 26; the OCF feature matrix (10 without features and per codec,
+44 `complete-records`, 47 `complete-native-deflate` and all features);
+`prisena-avro` 21, `prisena-plugin-avro` 15 and `prisena-paimon` 163; the
+Worker with the Avro plugin 74. Clippy with `-D warnings` is clean for each.
+
+The documented `checks -p arrow-avro --lib` Clippy command never linted the
+snapshot: Clippy lints only workspace members, and the snapshot is a path
+dependency. Linted as its own package with its published lockfile and the five
+application codecs, the checked 60.2.0 crate is clean, and the README now
+documents that command.
+
 ## API changes fixed in the core
 
 - `TableProvider::scan` takes `Option<&[usize]>`: the SDK's three providers,

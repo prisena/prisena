@@ -337,24 +337,24 @@ dependencies = [
 
 [[package]]
 name = "arrow-avro"
-version = "59.3.0"
+version = "60.2.0"
 dependencies = [
- "arrow-array 59.3.0",
- "arrow-buffer 59.3.0",
- "arrow-schema 59.3.0",
+ "arrow-array 60.2.0",
+ "arrow-buffer 60.2.0",
+ "arrow-schema 60.2.0",
  "bytes",
  "bzip2",
  "crc",
  "flate2",
  "indexmap 2.14.0",
  "liblzma",
- "rand 0.9.5",
+ "rand 0.10.2",
  "serde",
  "serde_json",
  "snap",
  "strum_macros 0.28.0",
  "uuid",
- "zstd 0.13.6",
+ "zstd 0.14.5",
 ]
 
 [[package]]
@@ -6825,9 +6825,9 @@ dependencies = [
 name = "prisena-avro"
 version = "0.1.0"
 dependencies = [
- "arrow-array 59.3.0",
+ "arrow-array 60.2.0",
  "arrow-avro",
- "arrow-schema 59.3.0",
+ "arrow-schema 60.2.0",
  "flate2",
  "prisena-ocf",
  "serde_json",
@@ -7131,9 +7131,9 @@ dependencies = [
 name = "prisena-ocf"
 version = "0.1.0"
 dependencies = [
- "arrow-array 59.3.0",
+ "arrow-array 60.2.0",
  "arrow-avro",
- "arrow-schema 59.3.0",
+ "arrow-schema 60.2.0",
  "flate2",
  "prisena-json",
  "serde_json",

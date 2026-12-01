@@ -8,12 +8,12 @@ publish = false
 
 [dependencies]
 arrow-avro = { path = "..", default-features = false, features = ["deflate", "snappy", "zstd", "bzip2", "xz"] }
-arrow-array = "=59.3.0"
-arrow-schema = "=59.3.0"
-arrow-buffer = "=59.3.0"
-arrow-data = "=59.3.0"
+arrow-array = "=60.2.0"
+arrow-schema = "=60.2.0"
+arrow-buffer = "=60.2.0"
+arrow-data = "=60.2.0"
 
-zstd = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }
 xz = { package = "liblzma", version = "0.4", default-features = false }
 crc = "3"
 
