@@ -51,8 +51,9 @@ it.
 
 Opening a Page of a local file reads its Page detail onto its page: bounded
 decoded-position evidence and a preview of its bytes. Its decoded entries are
-in the **Physical entries** Tool. A remote file's Page reads its detail when
-you ask.
+in the **Physical entries** Tool. On a dictionary-encoded Page each entry also
+shows the dictionary index its value was looked up by. A remote file's Page
+reads its detail when you ask.
 
 Open the bytes whole on the Page's Bytes page. It shows them on disk, header
 first, at Page and file offsets, and for a compressed Page its decompressed

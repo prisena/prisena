@@ -7,6 +7,8 @@
 mod capture;
 mod column_storage;
 mod contained;
+#[cfg(test)]
+mod dictionary_index_tests;
 mod inspection;
 #[cfg(test)]
 mod metadata_probes;
@@ -28,11 +30,11 @@ pub use page_header::{
 
 pub use inspection::{
     PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, PageDecodedEntries, PageDecodedEntry,
-    PageDecodedPayload, PageDetailHeader, PagePayloadLayout, PagePayloadSection,
-    PagePayloadSectionKind, PageStorageEvidence, ParquetDataPreview, ParquetPage,
-    ParquetPageByteView, ParquetPageDetail, ParquetPageKind, ParquetPagePage, ParquetPageWindow,
-    ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource, get_parquet_pages,
-    inspect_parquet_page_detail, inspect_parquet_page_detail_from_random_access,
+    PageDecodedPayload, PageDetailHeader, PageDictionaryIndices, PagePayloadLayout,
+    PagePayloadSection, PagePayloadSectionKind, PageStorageEvidence, ParquetDataPreview,
+    ParquetPage, ParquetPageByteView, ParquetPageDetail, ParquetPageKind, ParquetPagePage,
+    ParquetPageWindow, ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource,
+    get_parquet_pages, inspect_parquet_page_detail, inspect_parquet_page_detail_from_random_access,
     parquet_arrow_schema, parquet_page_stored_extent, preview_parquet_data,
     preview_parquet_data_from_random_access, random_access_async_file_reader,
     read_parquet_page_window_from_random_access,

@@ -6,6 +6,7 @@
 //! Plan artifact.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::convert::Infallible;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use datafusion::parquet::arrow::arrow_reader::{
     ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
 };
 use datafusion::parquet::arrow::async_reader::{AsyncFileReader, ParquetRecordBatchStreamBuilder};
-use datafusion::parquet::basic::CompressionCodec;
+use datafusion::parquet::basic::{CompressionCodec, Encoding};
 use datafusion::parquet::column::page::{Page, PageMetadata, PageReader};
 use datafusion::parquet::column::reader::{ColumnReader, get_column_reader};
 use datafusion::parquet::errors::Result as ParquetResult;
@@ -28,6 +29,7 @@ use datafusion::parquet::file::serialized_reader::SerializedPageReader;
 use futures::future::BoxFuture;
 use futures::{FutureExt, StreamExt, TryStreamExt};
 use polars_parquet_format::{PageHeader, PageType};
+use prisena_parquet_admission::{HybridError, walk_dictionary_indices};
 use serde::{Deserialize, Serialize};
 
 use prisena_model::document::{BYTE_WINDOW_BYTES, byte_window_length, hex_of};
@@ -338,11 +340,35 @@ pub enum PageDecodedEntries {
         items: Vec<PageDecodedEntry>,
         truncated: bool,
         byte_limited: bool,
+        /// Whether the Page's value stream holds dictionary indices and, if
+        /// it does, whether they were decoded onto `items`.
+        dictionary_indices: PageDictionaryIndices,
     },
     Unavailable {
         code: &'static str,
         message: String,
     },
+}
+
+/// The dictionary indices a Data Page's own value stream encodes. Only a
+/// `PLAIN_DICTIONARY` or `RLE_DICTIONARY` value encoding has them: one index
+/// per present physical value, into its Column Chunk's dictionary Page.
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PageDictionaryIndices {
+    /// The Page's value encoding uses no dictionary, so no entry has an
+    /// index, whatever earlier Pages of its Column Chunk used.
+    NotEncoded,
+    /// The value stream decoded as exactly one index below the dictionary's
+    /// entry count for each present value, at this bit width.
+    Decoded { bit_width: u8 },
+    /// The value encoding names a dictionary, but its index stream was not
+    /// decoded; no entry has an index.
+    Unavailable { code: &'static str, message: String },
 }
 
 #[derive(Debug, Serialize)]
@@ -355,6 +381,11 @@ pub struct PageDecodedEntry {
     pub definition_level: Option<i16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub physical_value_ordinal: Option<u64>,
+    /// The dictionary index this position's physical value consumed, decoded
+    /// from the Page's value stream; never inferred from the decoded value or
+    /// from `physical_value_ordinal`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dictionary_index: Option<u32>,
     pub physical_value_present: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decoded_physical_value: Option<String>,
@@ -1058,6 +1089,7 @@ fn finish_page_detail_payload(
             ));
         }
     };
+    let index_source = dictionary_index_source(&target, &layout, dictionary.as_ref());
     let evidence = |entries| PayloadEvidence {
         layout,
         decoded,
@@ -1085,12 +1117,124 @@ fn finish_page_detail_payload(
             message,
         }));
     }
-    let decoded_entries = decode_page_entries(descriptor, dictionary, target, total)
+    let decoded_entries = decode_page_entries(descriptor, dictionary, target, total, &index_source)
         .unwrap_or_else(|message| PageDecodedEntries::Unavailable {
             code: "pageDetailDecodeUnavailable",
             message,
         });
     Ok(evidence(decoded_entries))
+}
+
+/// Where a selected Data Page's dictionary indices are, before its levels are
+/// decoded: nowhere for a value encoding without a dictionary, or its own
+/// codec-decoded values section beside its dictionary's entry count.
+enum DictionaryIndexSource {
+    NotEncoded,
+    Encoded {
+        values: bytes::Bytes,
+        dictionary_entries: Option<u32>,
+    },
+    Unlocated(String),
+}
+
+fn dictionary_index_source(
+    target: &Page,
+    layout: &PagePayloadLayout,
+    dictionary: Option<&Page>,
+) -> DictionaryIndexSource {
+    let encoding = match target {
+        Page::DataPage { encoding, .. } | Page::DataPageV2 { encoding, .. } => *encoding,
+        Page::DictionaryPage { .. } => return DictionaryIndexSource::NotEncoded,
+    };
+    if !matches!(
+        encoding,
+        Encoding::PLAIN_DICTIONARY | Encoding::RLE_DICTIONARY
+    ) {
+        return DictionaryIndexSource::NotEncoded;
+    }
+    let payload = target.buffer();
+    let values = layout
+        .sections
+        .iter()
+        .find(|section| matches!(section.kind, PagePayloadSectionKind::EncodedValues))
+        .and_then(|section| {
+            let start = usize::try_from(section.decompressed_offset).ok()?;
+            let end = start.checked_add(usize::try_from(section.byte_length).ok()?)?;
+            (end <= payload.len()).then(|| payload.slice(start..end))
+        });
+    let Some(values) = values else {
+        return DictionaryIndexSource::Unlocated(
+            "The Page's value stream is not a section of its decoded payload layout".to_string(),
+        );
+    };
+    let dictionary_entries = dictionary.and_then(|page| match page {
+        Page::DictionaryPage { num_values, .. } => Some(*num_values),
+        _ => None,
+    });
+    DictionaryIndexSource::Encoded {
+        values,
+        dictionary_entries,
+    }
+}
+
+/// Decode the index each present physical value consumes from a
+/// dictionary-encoded value stream: a one-byte bit width, then exactly
+/// `present` indices, each below the dictionary's entry count, as one checked
+/// RLE/bit-packed hybrid stream (`prisena-parquet-admission`). Only the
+/// indices of the first `MAX_PAGE_DETAIL_ENTRIES` values are kept, which
+/// covers every retained entry; the whole stream is still checked.
+fn page_dictionary_indices(
+    source: &DictionaryIndexSource,
+    present: usize,
+) -> (PageDictionaryIndices, Vec<u32>) {
+    let unavailable = |code, message| {
+        (
+            PageDictionaryIndices::Unavailable { code, message },
+            Vec::new(),
+        )
+    };
+    let (values, dictionary_entries) = match source {
+        DictionaryIndexSource::NotEncoded => {
+            return (PageDictionaryIndices::NotEncoded, Vec::new());
+        }
+        DictionaryIndexSource::Unlocated(message) => {
+            return unavailable("pageDictionaryIndicesUnavailable", message.clone());
+        }
+        DictionaryIndexSource::Encoded {
+            values,
+            dictionary_entries,
+        } => (values, dictionary_entries),
+    };
+    let Some(entries) = dictionary_entries.and_then(|entries| usize::try_from(entries).ok()) else {
+        return unavailable(
+            "pageDictionaryIndicesUnavailable",
+            "The Column Chunk's dictionary Page was not decoded, so its entry count is unknown"
+                .to_string(),
+        );
+    };
+    let mut retained = Vec::with_capacity(present.min(MAX_PAGE_DETAIL_ENTRIES));
+    let walked = walk_dictionary_indices(
+        values,
+        present,
+        entries,
+        |_| Ok::<(), Infallible>(()),
+        |position, index| {
+            if position < MAX_PAGE_DETAIL_ENTRIES {
+                retained.push(index);
+            }
+            Ok(())
+        },
+    );
+    match walked {
+        Ok(bit_width) => (PageDictionaryIndices::Decoded { bit_width }, retained),
+        Err(HybridError::Invalid(reason)) => unavailable(
+            "pageDictionaryIndicesInvalid",
+            format!(
+                "The Page's value stream does not hold exactly one dictionary index below the dictionary's {entries} entries for each of its {present} present values ({reason})"
+            ),
+        ),
+        Err(HybridError::Caller(never)) => match never {},
+    }
 }
 
 fn read_supported_page(
@@ -1653,6 +1797,7 @@ fn decode_page_entries(
     dictionary: Option<Page>,
     target: Page,
     total: u64,
+    index_source: &DictionaryIndexSource,
 ) -> CommandResult<PageDecodedEntries> {
     let total_usize = usize::try_from(total)
         .map_err(|_| "Page Detail value count is too large for this platform".to_string())?;
@@ -1688,6 +1833,7 @@ fn decode_page_entries(
                         .to_string(),
                 );
             }
+            let (dictionary_indices, indices) = page_dictionary_indices(index_source, values_read);
             decoded_entries_from_values(
                 total,
                 max_definition_level,
@@ -1695,6 +1841,7 @@ fn decode_page_entries(
                 &definition_levels,
                 &repetition_levels,
                 &values,
+                (dictionary_indices, &indices),
                 $format,
             )
         }};
@@ -1732,6 +1879,7 @@ fn decode_page_entries(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn decoded_entries_from_values<T, F>(
     total: u64,
     max_definition_level: i16,
@@ -1739,6 +1887,7 @@ fn decoded_entries_from_values<T, F>(
     definition_levels: &[i16],
     repetition_levels: &[i16],
     values: &[T],
+    (dictionary_indices, indices): (PageDictionaryIndices, &[u32]),
     mut format_value: F,
 ) -> CommandResult<PageDecodedEntries>
 where
@@ -1776,6 +1925,12 @@ where
         } else {
             None
         };
+        // The index the value at this ordinal consumed, only where the value
+        // stream's indices were decoded.
+        let dictionary_index = (physical_value_present
+            && matches!(dictionary_indices, PageDictionaryIndices::Decoded { .. }))
+        .then(|| indices.get(value_cursor).copied())
+        .flatten();
         let (decoded_physical_value, display_truncated) = if physical_value_present {
             let value = values.get(value_cursor).ok_or_else(|| {
                 "Parquet Page definition levels refer to more physical values than were decoded"
@@ -1795,6 +1950,7 @@ where
                 repetition_level,
                 definition_level,
                 physical_value_ordinal,
+                dictionary_index,
                 physical_value_present,
                 decoded_physical_value,
                 display_truncated,
@@ -1813,6 +1969,7 @@ where
         truncated: total_usize > items.len(),
         items,
         byte_limited,
+        dictionary_indices,
     })
 }
 
@@ -4337,5 +4494,95 @@ mod tests {
             MAX_PAGE_DETAIL_PREFIX_BYTES * 2
         );
         assert!(section.sample_truncated);
+    }
+
+    fn encoded(values: &'static [u8], dictionary_entries: Option<u32>) -> DictionaryIndexSource {
+        DictionaryIndexSource::Encoded {
+            values: bytes::Bytes::from_static(values),
+            dictionary_entries,
+        }
+    }
+
+    #[test]
+    fn a_dictionary_index_stream_decodes_only_as_one_valid_index_per_present_value() {
+        // Width 1, an RLE run of two 1s, into a two-entry dictionary.
+        let (indices, kept) = page_dictionary_indices(&encoded(&[1, 4, 1], Some(2)), 2);
+        assert!(matches!(
+            indices,
+            PageDictionaryIndices::Decoded { bit_width: 1 }
+        ));
+        assert_eq!(kept, [1, 1]);
+
+        let (indices, kept) = page_dictionary_indices(&DictionaryIndexSource::NotEncoded, 2);
+        assert!(matches!(indices, PageDictionaryIndices::NotEncoded));
+        assert!(kept.is_empty());
+
+        // An index past the dictionary, fewer indices than present values, a
+        // stream without its width, a dictionary whose size is unknown and a
+        // value stream the layout does not place are all stated, never guessed.
+        for (source, present, code, reason) in [
+            (
+                encoded(&[2, 4, 2], Some(2)),
+                2,
+                "pageDictionaryIndicesInvalid",
+                "dictionary-index-range",
+            ),
+            (
+                encoded(&[1, 2, 1], Some(2)),
+                2,
+                "pageDictionaryIndicesInvalid",
+                "hybrid-value-count",
+            ),
+            (
+                encoded(&[1, 4, 1, 2, 1], Some(2)),
+                2,
+                "pageDictionaryIndicesInvalid",
+                "hybrid-extra-run",
+            ),
+            (
+                encoded(&[], Some(1)),
+                0,
+                "pageDictionaryIndicesInvalid",
+                "dictionary-index-prefix",
+            ),
+            (
+                encoded(&[1, 4, 1], None),
+                2,
+                "pageDictionaryIndicesUnavailable",
+                "dictionary Page",
+            ),
+            (
+                DictionaryIndexSource::Unlocated("not a section".to_string()),
+                2,
+                "pageDictionaryIndicesUnavailable",
+                "not a section",
+            ),
+        ] {
+            let (indices, kept) = page_dictionary_indices(&source, present);
+            let PageDictionaryIndices::Unavailable {
+                code: stated,
+                message,
+            } = indices
+            else {
+                panic!("{reason}: the index stream is refused");
+            };
+            assert_eq!(stated, code);
+            assert!(message.contains(reason), "{message}");
+            assert!(kept.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_dictionary_index_stream_keeps_only_the_indices_retained_entries_need() {
+        // Width 0, one RLE run of 300 zeros: varint 600 is 0xd8 0x04.
+        let (indices, kept) = page_dictionary_indices(&encoded(&[0, 0xd8, 0x04], Some(1)), 300);
+        assert!(matches!(
+            indices,
+            PageDictionaryIndices::Decoded { bit_width: 0 }
+        ));
+        assert_eq!(kept.len(), MAX_PAGE_DETAIL_ENTRIES);
+        // The whole stream is checked even past the kept indices.
+        let (indices, _) = page_dictionary_indices(&encoded(&[0, 0xd8, 0x04], Some(1)), 301);
+        assert!(matches!(indices, PageDictionaryIndices::Unavailable { .. }));
     }
 }

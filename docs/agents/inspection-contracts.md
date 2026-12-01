@@ -558,12 +558,21 @@ The plugin guide states what every adapter owes; these rules are Parquet's own.
 - Encoded provenance is stream- or payload-section-level evidence. A Page's
   completed page may name definition-level, repetition-level, and value-stream
   encodings once, while decoded rows may report position, levels,
-  physical-value consumption, and decoded value. Never infer or display a
-  per-entry encoded byte offset or span from shared stream membership.
-  `physicalValueOrdinal` is the Page-local order among present decoded
-  physical-value occurrences, not a Dictionary index, unique-value ID, logical
-  row, or byte offset; any future Dictionary index must be separate typed
-  native evidence.
+  physical-value consumption, dictionary index, and decoded value. Never infer
+  or display a per-entry encoded byte offset or span from shared stream
+  membership. `physicalValueOrdinal` is the Page-local order among present
+  decoded physical-value occurrences, not a Dictionary index, unique-value ID,
+  logical row, or byte offset.
+- `dictionaryIndex` is separate typed native evidence: the index into its
+  Column Chunk's Dictionary Page that a present value consumed, decoded from
+  the Page's own `PLAIN_DICTIONARY` or `RLE_DICTIONARY` value stream by the
+  admission crate's checked hybrid walker: a bit-width byte, then exactly one
+  index per present value, each below the dictionary's entry count, with every
+  byte consumed. Never infer it from a decoded value or an ordinal. A Page
+  whose value encoding has no dictionary, a `PLAIN` fallback Page included,
+  has no index. A dictionary-encoded stream that does not decode states why
+  and keeps its decoded values, with no index on any entry. The stream's index
+  bit width is a fact of the whole value stream.
 - A Page's completed page states its bytes whole as a `bytes` block
   (ADR-0178): **On disk**, from the header's first byte through the stored
   payload's last, in Page offsets and file offsets, and, only where a codec

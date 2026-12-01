@@ -127,141 +127,13 @@
       "file": "projection-021.json"
     },
     {
-      "functionId": "parquet.schema",
-      "request": {
-        "fieldPath": "pickup_at"
-      },
-      "file": "projection-023.json"
-    },
-    {
-      "functionId": "parquet.schema",
-      "request": {
-        "fieldPath": "payment"
-      },
-      "file": "projection-025.json"
-    },
-    {
-      "functionId": "parquet.schema",
-      "request": {
-        "fieldPath": "payment.type"
-      },
-      "file": "projection-027.json"
-    },
-    {
-      "functionId": "parquet.pages",
-      "request": {
-        "rowGroup": 0,
-        "column": 7,
-        "offset": 0,
-        "limit": 100
-      },
-      "file": "projection-029.json"
-    },
-    {
-      "functionId": "parquet.pages",
-      "request": {
-        "rowGroup": 0,
-        "column": 7,
-        "page": 0
-      },
-      "file": "projection-031.json"
-    },
-    {
-      "functionId": "parquet.page-introspect",
-      "request": {
-        "rowGroup": 0,
-        "column": 7,
-        "page": 0
-      },
-      "file": "projection-032.json"
-    },
-    {
-      "functionId": "parquet.pages",
-      "request": {
-        "rowGroup": 0,
-        "column": 7,
-        "page": 1
-      },
-      "file": "projection-033.json"
-    },
-    {
-      "functionId": "parquet.page-introspect",
-      "request": {
-        "rowGroup": 0,
-        "column": 7,
-        "page": 1
-      },
-      "file": "projection-034.json"
-    },
-    {
-      "functionId": "parquet.schema",
-      "request": {
-        "fieldPath": "payment.tip_amount"
-      },
-      "file": "projection-036.json"
-    },
-    {
-      "functionId": "parquet.pages",
-      "request": {
-        "rowGroup": 0,
-        "column": 8,
-        "offset": 0,
-        "limit": 100
-      },
-      "file": "projection-038.json"
-    },
-    {
-      "functionId": "parquet.pages",
-      "request": {
-        "rowGroup": 0,
-        "column": 8,
-        "page": 0
-      },
-      "file": "projection-040.json"
-    },
-    {
-      "functionId": "parquet.page-introspect",
-      "request": {
-        "rowGroup": 0,
-        "column": 8,
-        "page": 0
-      },
-      "file": "projection-041.json"
-    },
-    {
-      "functionId": "parquet.pages",
-      "request": {
-        "rowGroup": 0,
-        "column": 8,
-        "page": 1
-      },
-      "file": "projection-042.json"
-    },
-    {
-      "functionId": "parquet.page-introspect",
-      "request": {
-        "rowGroup": 0,
-        "column": 8,
-        "page": 1
-      },
-      "file": "projection-043.json"
-    },
-    {
-      "functionId": "parquet.row-groups",
-      "request": {
-        "offset": 0,
-        "limit": 100
-      },
-      "file": "projection-045.json"
-    },
-    {
       "functionId": "parquet.column-chunks",
       "request": {
         "rowGroup": 1,
         "offset": 0,
         "limit": 100
       },
-      "file": "projection-046.json"
+      "file": "projection-023.json"
     },
     {
       "functionId": "parquet.pages",
@@ -271,7 +143,7 @@
         "offset": 0,
         "limit": 100
       },
-      "file": "projection-048.json"
+      "file": "projection-025.json"
     },
     {
       "functionId": "parquet.pages",
@@ -280,7 +152,7 @@
         "column": 0,
         "page": 0
       },
-      "file": "projection-050.json"
+      "file": "projection-027.json"
     },
     {
       "functionId": "parquet.page-introspect",
@@ -289,7 +161,7 @@
         "column": 0,
         "page": 0
       },
-      "file": "projection-051.json"
+      "file": "projection-028.json"
     },
     {
       "functionId": "parquet.pages",
@@ -298,7 +170,7 @@
         "column": 0,
         "page": 1
       },
-      "file": "projection-052.json"
+      "file": "projection-029.json"
     },
     {
       "functionId": "parquet.page-introspect",
@@ -307,7 +179,7 @@
         "column": 0,
         "page": 1
       },
-      "file": "projection-053.json"
+      "file": "projection-030.json"
     },
     {
       "functionId": "parquet.pages",
@@ -316,6 +188,137 @@
         "column": 1,
         "offset": 0,
         "limit": 100
+      },
+      "file": "projection-032.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 1,
+        "column": 1,
+        "page": 0
+      },
+      "file": "projection-034.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 1,
+        "column": 1,
+        "page": 0
+      },
+      "file": "projection-035.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 1,
+        "column": 1,
+        "page": 1
+      },
+      "file": "projection-036.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 1,
+        "column": 1,
+        "page": 1
+      },
+      "file": "projection-037.json"
+    },
+    {
+      "functionId": "parquet.schema",
+      "request": {
+        "fieldPath": "pickup_at"
+      },
+      "file": "projection-039.json"
+    },
+    {
+      "functionId": "parquet.schema",
+      "request": {
+        "fieldPath": "payment"
+      },
+      "file": "projection-041.json"
+    },
+    {
+      "functionId": "parquet.schema",
+      "request": {
+        "fieldPath": "payment.type"
+      },
+      "file": "projection-043.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 0,
+        "column": 7,
+        "offset": 0,
+        "limit": 100
+      },
+      "file": "projection-045.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 0,
+        "column": 7,
+        "page": 0
+      },
+      "file": "projection-047.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 0,
+        "column": 7,
+        "page": 0
+      },
+      "file": "projection-048.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 0,
+        "column": 7,
+        "page": 1
+      },
+      "file": "projection-049.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 0,
+        "column": 7,
+        "page": 1
+      },
+      "file": "projection-050.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 1,
+        "column": 7,
+        "offset": 0,
+        "limit": 100
+      },
+      "file": "projection-052.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 1,
+        "column": 7,
+        "page": 0
+      },
+      "file": "projection-054.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 1,
+        "column": 7,
+        "page": 0
       },
       "file": "projection-055.json"
     },
@@ -323,37 +326,126 @@
       "functionId": "parquet.pages",
       "request": {
         "rowGroup": 1,
-        "column": 1,
-        "page": 0
+        "column": 7,
+        "page": 1
       },
-      "file": "projection-057.json"
+      "file": "projection-056.json"
     },
     {
       "functionId": "parquet.page-introspect",
       "request": {
         "rowGroup": 1,
-        "column": 1,
+        "column": 7,
+        "page": 1
+      },
+      "file": "projection-057.json"
+    },
+    {
+      "functionId": "parquet.schema",
+      "request": {
+        "fieldPath": "payment.tip_amount"
+      },
+      "file": "projection-059.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 0,
+        "column": 8,
+        "offset": 0,
+        "limit": 100
+      },
+      "file": "projection-061.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 0,
+        "column": 8,
         "page": 0
       },
-      "file": "projection-058.json"
+      "file": "projection-063.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 0,
+        "column": 8,
+        "page": 0
+      },
+      "file": "projection-064.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 0,
+        "column": 8,
+        "page": 1
+      },
+      "file": "projection-065.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 0,
+        "column": 8,
+        "page": 1
+      },
+      "file": "projection-066.json"
     },
     {
       "functionId": "parquet.pages",
       "request": {
         "rowGroup": 1,
-        "column": 1,
-        "page": 1
+        "column": 8,
+        "offset": 0,
+        "limit": 100
       },
-      "file": "projection-059.json"
+      "file": "projection-068.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 1,
+        "column": 8,
+        "page": 0
+      },
+      "file": "projection-070.json"
     },
     {
       "functionId": "parquet.page-introspect",
       "request": {
         "rowGroup": 1,
-        "column": 1,
+        "column": 8,
+        "page": 0
+      },
+      "file": "projection-071.json"
+    },
+    {
+      "functionId": "parquet.pages",
+      "request": {
+        "rowGroup": 1,
+        "column": 8,
         "page": 1
       },
-      "file": "projection-060.json"
+      "file": "projection-072.json"
+    },
+    {
+      "functionId": "parquet.page-introspect",
+      "request": {
+        "rowGroup": 1,
+        "column": 8,
+        "page": 1
+      },
+      "file": "projection-073.json"
+    },
+    {
+      "functionId": "parquet.row-groups",
+      "request": {
+        "offset": 0,
+        "limit": 100
+      },
+      "file": "projection-075.json"
     },
     {
       "functionId": "parquet.schema",
@@ -363,7 +455,7 @@
           "limit": 100
         }
       },
-      "file": "projection-062.json"
+      "file": "projection-076.json"
     },
     {
       "functionId": "parquet.row-groups",
@@ -372,7 +464,7 @@
         "limit": 100,
         "outline": true
       },
-      "file": "projection-063.json"
+      "file": "projection-077.json"
     },
     {
       "functionId": "parquet.column-chunks",
@@ -382,7 +474,7 @@
         "limit": 100,
         "outline": true
       },
-      "file": "projection-064.json"
+      "file": "projection-078.json"
     },
     {
       "functionId": "parquet.pages",
@@ -393,7 +485,7 @@
         "limit": 100,
         "outline": true
       },
-      "file": "projection-065.json"
+      "file": "projection-079.json"
     },
     {
       "functionId": "parquet.quick-look",
@@ -403,7 +495,7 @@
         },
         "detail": "folded"
       },
-      "file": "projection-066.json"
+      "file": "projection-080.json"
     },
     {
       "functionId": "parquet.quick-look",
@@ -413,7 +505,7 @@
         },
         "detail": "all"
       },
-      "file": "projection-067.json"
+      "file": "projection-081.json"
     },
     {
       "functionId": "parquet.quick-look",
@@ -424,7 +516,7 @@
         },
         "detail": "folded"
       },
-      "file": "projection-068.json"
+      "file": "projection-082.json"
     },
     {
       "functionId": "parquet.quick-look",
@@ -435,7 +527,7 @@
         },
         "detail": "all"
       },
-      "file": "projection-069.json"
+      "file": "projection-083.json"
     },
     {
       "functionId": "parquet.quick-look",
@@ -447,7 +539,7 @@
         },
         "detail": "folded"
       },
-      "file": "projection-070.json"
+      "file": "projection-084.json"
     },
     {
       "functionId": "parquet.quick-look",
@@ -459,7 +551,7 @@
         },
         "detail": "all"
       },
-      "file": "projection-071.json"
+      "file": "projection-085.json"
     }
   ],
   "rows": [
@@ -598,115 +690,13 @@
       "functionId": "parquet.preview",
       "request": {
         "scope": {
-          "kind": "schemaField",
-          "fieldPath": "pickup_at"
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-024.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "schemaField",
-          "fieldPath": "payment"
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-026.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "schemaField",
-          "fieldPath": "payment.type"
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-028.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "columnChunk",
-          "rowGroup": 0,
-          "column": 7
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-030.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "page",
-          "rowGroup": 0,
-          "column": 7,
-          "page": 1
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-035.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "schemaField",
-          "fieldPath": "payment.tip_amount"
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-037.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "columnChunk",
-          "rowGroup": 0,
-          "column": 8
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-039.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
-          "kind": "page",
-          "rowGroup": 0,
-          "column": 8,
-          "page": 1
-        }
-      },
-      "offset": 0,
-      "limit": 50,
-      "file": "rows-044.bin"
-    },
-    {
-      "functionId": "parquet.preview",
-      "request": {
-        "scope": {
           "kind": "rowGroup",
           "rowGroup": 1
         }
       },
       "offset": 0,
       "limit": 50,
-      "file": "rows-047.bin"
+      "file": "rows-024.bin"
     },
     {
       "functionId": "parquet.preview",
@@ -719,7 +709,7 @@
       },
       "offset": 0,
       "limit": 50,
-      "file": "rows-049.bin"
+      "file": "rows-026.bin"
     },
     {
       "functionId": "parquet.preview",
@@ -733,7 +723,7 @@
       },
       "offset": 0,
       "limit": 50,
-      "file": "rows-054.bin"
+      "file": "rows-031.bin"
     },
     {
       "functionId": "parquet.preview",
@@ -746,7 +736,7 @@
       },
       "offset": 0,
       "limit": 50,
-      "file": "rows-056.bin"
+      "file": "rows-033.bin"
     },
     {
       "functionId": "parquet.preview",
@@ -760,7 +750,163 @@
       },
       "offset": 0,
       "limit": 50,
-      "file": "rows-061.bin"
+      "file": "rows-038.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "schemaField",
+          "fieldPath": "pickup_at"
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-040.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "schemaField",
+          "fieldPath": "payment"
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-042.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "schemaField",
+          "fieldPath": "payment.type"
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-044.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "columnChunk",
+          "rowGroup": 0,
+          "column": 7
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-046.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "page",
+          "rowGroup": 0,
+          "column": 7,
+          "page": 1
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-051.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "columnChunk",
+          "rowGroup": 1,
+          "column": 7
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-053.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "page",
+          "rowGroup": 1,
+          "column": 7,
+          "page": 1
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-058.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "schemaField",
+          "fieldPath": "payment.tip_amount"
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-060.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "columnChunk",
+          "rowGroup": 0,
+          "column": 8
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-062.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "page",
+          "rowGroup": 0,
+          "column": 8,
+          "page": 1
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-067.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "columnChunk",
+          "rowGroup": 1,
+          "column": 8
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-069.bin"
+    },
+    {
+      "functionId": "parquet.preview",
+      "request": {
+        "scope": {
+          "kind": "page",
+          "rowGroup": 1,
+          "column": 8,
+          "page": 1
+        }
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-074.bin"
     }
   ],
   "query": {

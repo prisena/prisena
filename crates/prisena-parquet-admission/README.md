@@ -1,7 +1,8 @@
 # Bounded Parquet protocols and selected physical reading
 
-This source-neutral crate owns the shared Page-header protocol and a separate
-Compact footer-shape/count preflight. It owns no path, descriptor, source grant,
+This source-neutral crate owns the shared Page-header protocol, a separate
+Compact footer-shape/count preflight and the checked RLE/bit-packed hybrid
+walk. It owns no path, descriptor, source grant,
 Job runtime, Session, DataFusion provider or presentation. The default feature
 set stays protocol-only. The optional physical helper below serves bounded
 Delta checkpoint metadata, an owned captured-source reader and an explicit
@@ -28,6 +29,28 @@ accounting, not I/O. Neither this formula nor parser consumption is RSS.
 `prisena-parquet/src/page_header.rs` stays the private inspection/field-recording
 facade. Scanning, inline decoding, detail reads and captured evidence stay in
 that leaf; its existing field recorder and original tests remain there.
+
+## Hybrid streams
+
+`walk_hybrid(bytes, width, expected, step, emit)` walks one exact
+RLE/bit-packed hybrid stream with no length prefix, the encoding of level
+streams and of dictionary indices. Every byte is consumed, no run is empty, an
+RLE run may not hold more values than remain, a run value must fit its width,
+and only the final bit-packed run may pad, by at most seven values.
+`walk_dictionary_indices(bytes, count, entries, step, emit)` walks a
+dictionary-encoded values section: a bit-width byte of at most 32, then exactly
+`count` indices, each below `entries`; it returns the width. Refusals are
+`HybridError::Invalid` with a fixed classification such as `hybrid-padding` or
+`dictionary-index-range`, never source bytes; a callback's own error survives
+as `HybridError::Caller`.
+
+The walk allocates nothing. It calls `step(1)` before each run header and
+before each value, then `emit(position, value)`, so its work is bounded by
+the stream's bytes plus the expected values. The caller owns accounting,
+cancellation and meaning: the physical reader's level, Boolean and
+dictionary-index walks charge their work units and checkpoints through it
+unchanged, and Parquet Page Detail decodes a dictionary-encoded Page's indices
+with it. Both are default-feature functions with no dependency.
 
 ## Footer preflight
 
