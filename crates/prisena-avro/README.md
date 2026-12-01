@@ -10,7 +10,7 @@
 This shell-free crate takes delivered `Read + Seek` sources. It does not open
 paths, own Sessions, manufacture source revisions or run a Query executor.
 The Worker/Host must schedule blocking work and retain authority/revision guards.
-It requires the checked published-59.3.0 Arrow Avro snapshot selected by the root
+It requires the checked published-60.2.0 Arrow Avro snapshot selected by the root
 Cargo source policy; the unmodified registry reader lacks the required APIs.
 
 `inspect(reader, file_size, budget, checkpoint)` returns a complete

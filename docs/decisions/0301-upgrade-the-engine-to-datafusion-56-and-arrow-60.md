@@ -8,8 +8,12 @@
 - **Supersedes in part:** [ADR-0161](0161-upgrade-the-published-engine-and-toolchains.md)'s
   selected DataFusion, Arrow/Parquet and `object_store` releases, and
   [ADR-0215](0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)'s
-  Zstandard package identities and runtime version. Their other decisions,
-  including ADR-0003's published-release and tracked-lockfile policy, remain.
+  Zstandard package identities and runtime version,
+  [ADR-0186](0186-adopt-an-inventoried-checked-orc-reader.md)'s unchanged
+  published dependency requirements, and
+  [ADR-0187](0187-adopt-an-inventoried-checked-avro-reader.md)'s 59.3.0
+  archive and seven-file patch. Their other decisions, including ADR-0003's
+  published-release and tracked-lockfile policy, remain.
 
 ## Context
 
@@ -57,9 +61,16 @@ lists every change found and its evidence.
    `datafusion-physical-plan`; 56 does not. The plugin SDK and Query crates now
    declare it. The engine-free Host graph never had it and is unchanged.
 6. Land the upgrade as one series of reviewable steps that merges together:
-   the core cohort; then Avro, ORC and Iceberg, each re-based on an inventoried
-   source that supports the new cohort; then Delta. No step merges alone,
-   because every selected plugin shares the SDK's engine types.
+   the core cohort; then ORC, Avro and Iceberg, each on an inventoried source
+   that supports the new cohort; then Delta. No step merges alone, because
+   every selected plugin shares the SDK's engine types. ORC keeps its
+   published 0.9.0 snapshot: no orc-rust release requires Arrow 60 yet, so its
+   maintained manifests raise `arrow` from 59.0 to 60.0 (dev-only `arrow-ipc` /
+   `arrow-json` from 58.0), as the open upstream upgrade does, and its sources
+   compile unchanged. Avro re-bases on the published `arrow-avro` 60.2.0,
+   which already assembles fragmented sync markers and validates repeated
+   ones, so its recorded patch drops `src/reader/header.rs` and covers six
+   files.
 
 ## Consequences
 

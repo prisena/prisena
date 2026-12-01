@@ -26,7 +26,7 @@ default-features = false
 features = ["rust_backend"]
 
 [dev-dependencies]
-arrow-avro = { version = "=59.3.0", default-features = false, features = ["deflate", "snappy", "zstd", "bzip2", "xz"] }
-arrow-array = "=59.3.0"
-arrow-schema = "=59.3.0"
+arrow-avro = { version = "=60.2.0", default-features = false, features = ["deflate", "snappy", "zstd", "bzip2", "xz"] }
+arrow-array = "=60.2.0"
+arrow-schema = "=60.2.0"
 serde_json = "1"

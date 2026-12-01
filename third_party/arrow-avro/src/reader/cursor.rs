@@ -1,22 +1,9 @@
-// Licensed to the Apache Software Foundation (ASF) under one
-// or more contributor license agreements.  See the NOTICE file
-// distributed with this work for additional information
-// regarding copyright ownership.  The ASF licenses this file
-// to you under the Apache License, Version 2.0 (the
-// "License"); you may not use this file except in compliance
-// with the License.  You may obtain a copy of the License at
-//
-//   http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing,
-// software distributed under the License is distributed on an
-// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-// KIND, either express or implied.  See the License for the
-// specific language governing permissions and limitations
-// under the License.
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+// SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 
 use crate::errors::AvroError;
-use crate::reader::{vlq, DecodeCheckpoint};
+use crate::reader::{DecodeCheckpoint, vlq};
 
 /// A wrapper around a byte slice, providing low-level decoding for Avro
 ///
@@ -103,10 +90,10 @@ impl<'a> AvroCursor<'a> {
 
     pub(crate) fn claim_value(&mut self) -> Result<(), AvroError> {
         self.claim_batch_bytes(64)?;
-        if let Some(checkpoint) = &self.decode_checkpoint {
-            if self.remaining_values % 1024 == 0 {
-                checkpoint.check()?;
-            }
+        if let Some(checkpoint) = &self.decode_checkpoint
+            && self.remaining_values.is_multiple_of(1024)
+        {
+            checkpoint.check()?;
         }
         self.remaining_values = self.remaining_values.checked_sub(1).ok_or_else(|| {
             AvroError::ParseError("Avro decoded value work exceeds caller limit".to_string())

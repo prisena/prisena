@@ -1,29 +1,38 @@
 --- a/src/codec.rs
 +++ b/src/codec.rs
-@@ -217,7 +217,7 @@
+@@ -204,7 +204,7 @@
  
      /// Returns an arrow [`Field`] with the given name
      pub(crate) fn field_with_name(&self, name: &str) -> Field {
 -        let mut nullable = self.nullability.is_some();
 +        let mut nullable = self.nullability.is_some() || matches!(self.codec(), Codec::Null);
-         if !nullable {
-             if let Codec::Union(children, _, _) = self.codec() {
-                 // If any encoded branch is `null`, mark field as nullable
+         if !nullable && let Codec::Union(children, _, _) = self.codec() {
+             // If any encoded branch is `null`, mark field as nullable
+             if children.iter().any(|c| matches!(c.codec(), Codec::Null)) {
 --- a/src/compression.rs
 +++ b/src/compression.rs
-@@ -16,6 +16,7 @@
- // under the License.
+@@ -3,6 +3,7 @@
+ // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
  
  use crate::errors::AvroError;
 +use crate::reader::DecodeCheckpoint;
  use arrow_schema::ArrowError;
  #[cfg(any(
      feature = "deflate",
-@@ -47,34 +48,66 @@
+@@ -34,25 +35,43 @@
  }
  
  impl CompressionCodec {
--    #[allow(unused_variables)]
+-    #[cfg_attr(
+-        not(any(
+-            feature = "deflate",
+-            feature = "snappy",
+-            feature = "zstd",
+-            feature = "bzip2",
+-            feature = "xz"
+-        )),
+-        expect(unused_variables)
+-    )]
 -    pub(crate) fn decompress(&self, block: &[u8]) -> Result<Vec<u8>, AvroError> {
 -        match self {
 +    /// Decode one already admitted OCF payload under the same output/workspace
@@ -72,14 +81,10 @@
              #[cfg(not(feature = "deflate"))]
              CompressionCodec::Deflate => Err(AvroError::ParseError(
                  "Deflate codec requires deflate feature".to_string(),
-             )),
-             #[cfg(feature = "snappy")]
-             CompressionCodec::Snappy => {
--                // Each compressed block is followed by the 4-byte, big-endian CRC32
--                // checksum of the uncompressed data in the block.
+@@ -64,13 +83,22 @@
                  let crc = &block[block.len() - 4..];
                  let block = &block[..block.len() - 4];
--
+ 
 -                let mut decoder = snap::raw::Decoder::new();
 -                let decoded = decoder
 +                let decoded_len = snap::raw::decompress_len(block)
@@ -92,7 +97,7 @@
 +                let decoded = snap::raw::Decoder::new()
                      .decompress_vec(block)
                      .map_err(|e| AvroError::External(Box::new(e)))?;
--
+ 
                  let checksum = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC).checksum(&decoded);
 -                if checksum != u32::from_be_bytes(crc.try_into().unwrap()) {
 +                let expected: [u8; 4] = crc.try_into().map_err(|_| {
@@ -102,11 +107,8 @@
                      return Err(AvroError::ParseError("Snappy CRC mismatch".to_string()));
                  }
                  Ok(decoded)
-@@ -83,47 +116,55 @@
-             CompressionCodec::Snappy => Err(AvroError::ParseError(
-                 "Snappy codec requires snappy feature".to_string(),
-             )),
--
+@@ -82,44 +110,53 @@
+ 
              #[cfg(feature = "zstd")]
              CompressionCodec::ZStandard => {
 -                let mut decoder = zstd::Decoder::new(block)?;
@@ -178,8 +180,8 @@
 +        self.decompress_with_limit(block, usize::MAX, None)
      }
  
-     #[allow(unused_variables)]
-@@ -200,3 +241,47 @@
+     #[cfg_attr(
+@@ -205,3 +242,47 @@
          }
      }
  }
@@ -229,7 +231,7 @@
 +}
 --- a/src/reader/block.rs
 +++ b/src/reader/block.rs
-@@ -40,6 +40,9 @@
+@@ -27,6 +27,9 @@
      in_progress: Block,
      vlq_decoder: VLQDecoder,
      bytes_remaining: usize,
@@ -239,7 +241,7 @@
  }
  
  #[derive(Debug)]
-@@ -58,11 +61,22 @@
+@@ -45,11 +48,22 @@
              in_progress: Default::default(),
              vlq_decoder: Default::default(),
              bytes_remaining: 0,
@@ -262,7 +264,7 @@
      /// Parse [`Block`] from `buf`, returning the number of bytes read
      ///
      /// This method can be called multiple times with consecutive chunks of data, allowing
-@@ -77,6 +91,7 @@
+@@ -64,6 +78,7 @@
      /// [`BufRead::fill_buf`]: std::io::BufRead::fill_buf
      pub fn decode(&mut self, mut buf: &[u8]) -> Result<usize, AvroError> {
          let max_read = buf.len();
@@ -270,7 +272,7 @@
          while !buf.is_empty() {
              match self.state {
                  BlockDecoderState::Count => {
-@@ -87,6 +102,11 @@
+@@ -74,6 +89,11 @@
                              ))
                          })?;
  
@@ -282,7 +284,7 @@
                          self.state = BlockDecoderState::Size;
                      }
                  }
-@@ -95,6 +115,12 @@
+@@ -82,6 +102,12 @@
                          self.bytes_remaining = c.try_into().map_err(|_| {
                              AvroError::ParseError(format!("Block size cannot be negative, got {c}"))
                          })?;
@@ -295,16 +297,7 @@
  
                          // Only reserve what the current input backs: the block size is
                          // input specified so could be an extreme value (e.g. i64::MAX)
-@@ -118,7 +144,7 @@
-                 }
-                 BlockDecoderState::Sync => {
-                     let to_decode = buf.len().min(self.bytes_remaining);
--                    let write = &mut self.in_progress.sync[16 - to_decode..];
-+                    let write = &mut self.in_progress.sync[16 - self.bytes_remaining..];
-                     write[..to_decode].copy_from_slice(&buf[..to_decode]);
-                     self.bytes_remaining -= to_decode;
-                     buf = &buf[to_decode..];
-@@ -132,11 +158,16 @@
+@@ -121,11 +147,16 @@
          Ok(max_read)
      }
  
@@ -323,16 +316,16 @@
              _ => None,
 --- a/src/reader/cursor.rs
 +++ b/src/reader/cursor.rs
-@@ -16,7 +16,7 @@
- // under the License.
+@@ -3,7 +3,7 @@
+ // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
  
  use crate::errors::AvroError;
 -use crate::reader::vlq;
-+use crate::reader::{vlq, DecodeCheckpoint};
++use crate::reader::{DecodeCheckpoint, vlq};
  
  /// A wrapper around a byte slice, providing low-level decoding for Avro
  ///
-@@ -25,6 +25,12 @@
+@@ -12,6 +12,12 @@
  pub(crate) struct AvroCursor<'a> {
      buf: &'a [u8],
      start_len: usize,
@@ -345,7 +338,7 @@
  }
  
  impl<'a> AvroCursor<'a> {
-@@ -32,7 +38,110 @@
+@@ -19,7 +25,110 @@
          Self {
              buf,
              start_len: buf.len(),
@@ -415,10 +408,10 @@
 +
 +    pub(crate) fn claim_value(&mut self) -> Result<(), AvroError> {
 +        self.claim_batch_bytes(64)?;
-+        if let Some(checkpoint) = &self.decode_checkpoint {
-+            if self.remaining_values % 1024 == 0 {
-+                checkpoint.check()?;
-+            }
++        if let Some(checkpoint) = &self.decode_checkpoint
++            && self.remaining_values.is_multiple_of(1024)
++        {
++            checkpoint.check()?;
 +        }
 +        self.remaining_values = self.remaining_values.checked_sub(1).ok_or_else(|| {
 +            AvroError::ParseError("Avro decoded value work exceeds caller limit".to_string())
@@ -457,7 +450,7 @@
      }
  
      /// Returns the current cursor position
-@@ -55,7 +164,13 @@
+@@ -42,7 +151,13 @@
  
      #[inline]
      pub(crate) fn get_bool(&mut self) -> Result<bool, AvroError> {
@@ -472,7 +465,7 @@
      }
  
      pub(crate) fn read_vlq(&mut self) -> Result<u64, AvroError> {
-@@ -86,6 +201,8 @@
+@@ -73,6 +188,8 @@
              .try_into()
              .map_err(|_| AvroError::ParseError("offset overflow reading avro bytes".to_string()))?;
  
@@ -481,7 +474,7 @@
          if self.buf.len() < len {
              return Err(AvroError::EOF("Unexpected EOF reading bytes".to_string()));
          }
-@@ -116,6 +233,8 @@
+@@ -103,6 +220,8 @@
  
      /// Read exactly `n` bytes from the buffer (e.g. for Avro `fixed`).
      pub(crate) fn get_fixed(&mut self, n: usize) -> Result<&'a [u8], AvroError> {
@@ -490,20 +483,9 @@
          if self.buf.len() < n {
              return Err(AvroError::EOF("Unexpected EOF reading fixed".to_string()));
          }
---- a/src/reader/header.rs
-+++ b/src/reader/header.rs
-@@ -314,7 +314,7 @@
-                 }
-                 HeaderDecoderState::Sync => {
-                     let to_decode = buf.len().min(self.bytes_remaining);
--                    let write = &mut self.sync_marker[16 - to_decode..];
-+                    let write = &mut self.sync_marker[16 - self.bytes_remaining..];
-                     write[..to_decode].copy_from_slice(&buf[..to_decode]);
-                     self.bytes_remaining -= to_decode;
-                     buf = &buf[to_decode..];
 --- a/src/reader/mod.rs
 +++ b/src/reader/mod.rs
-@@ -492,6 +492,7 @@
+@@ -486,6 +486,7 @@
  use indexmap::IndexMap;
  use record::RecordDecoder;
  use std::io::BufRead;
@@ -511,7 +493,7 @@
  
  mod block;
  mod cursor;
-@@ -903,6 +904,26 @@
+@@ -928,6 +929,26 @@
      }
  }
  
@@ -538,10 +520,10 @@
  /// A builder that configures and constructs Avro readers and decoders.
  ///
  /// `ReaderBuilder` is the primary entry point for this module. It supports:
-@@ -975,6 +996,15 @@
-     projection: Option<Vec<usize>>,
+@@ -1002,6 +1023,15 @@
      writer_schema_store: Option<SchemaStore>,
      active_fingerprint: Option<Fingerprint>,
+     decoder_mode: DecoderMode,
 +    max_stored_block_bytes: usize,
 +    max_decompressed_block_bytes: usize,
 +    max_records_per_block: usize,
@@ -554,10 +536,10 @@
  }
  
  impl Default for ReaderBuilder {
-@@ -988,6 +1018,15 @@
-             projection: None,
+@@ -1016,6 +1046,15 @@
              writer_schema_store: None,
              active_fingerprint: None,
+             decoder_mode: DecoderMode::default(),
 +            max_stored_block_bytes: 64 * 1024 * 1024,
 +            max_decompressed_block_bytes: 64 * 1024 * 1024,
 +            max_records_per_block: 1_000_000,
@@ -570,7 +552,7 @@
          }
      }
  }
-@@ -1007,6 +1046,73 @@
+@@ -1036,6 +1075,73 @@
          Self::default()
      }
  
@@ -644,7 +626,7 @@
      fn make_record_decoder(
          &self,
          writer_schema: &Schema,
-@@ -1021,7 +1127,19 @@
+@@ -1050,7 +1156,19 @@
              .with_strict_mode(self.strict_mode)
              .with_tz(self.tz)
              .build()?;
@@ -665,7 +647,7 @@
      }
  
      fn make_record_decoder_from_schemas(
-@@ -1294,11 +1412,16 @@
+@@ -1332,11 +1450,16 @@
              reader,
              header,
              decoder,
@@ -683,7 +665,7 @@
          })
      }
  
-@@ -1340,6 +1463,8 @@
+@@ -1378,6 +1501,8 @@
      block_count: usize,
      block_cursor: usize,
      finished: bool,
@@ -692,7 +674,7 @@
  }
  
  impl<R: BufRead> Reader<R> {
-@@ -1359,40 +1484,75 @@
+@@ -1397,10 +1522,21 @@
      /// Batches are bounded by `batch_size`; a single OCF block may yield multiple batches,
      /// and a batch may also span multiple blocks.
      fn read(&mut self) -> Result<Option<RecordBatch>, AvroError> {
@@ -716,17 +698,9 @@
                      self.finished = true;
                      break 'outer;
                  }
--                // Try to decode another block from the buffered reader.
-                 let consumed = self.block_decoder.decode(buf)?;
-                 self.reader.consume(consumed);
-                 if let Some(block) = self.block_decoder.flush() {
--                    // Successfully decoded a block.
-+                    // Validate all 16 framing bytes before decompressing or decoding.
-+                    if block.sync != self.header.sync() {
-+                        return Err(AvroError::ParseError(
-+                            "Avro block sync marker does not match the Header".to_string(),
-+                        ));
-+                    }
+@@ -1415,13 +1551,24 @@
+                         ));
+                     }
                      self.block_data = if let Some(ref codec) = self.header.compression()? {
 -                        let decompressed: Vec<u8> = codec.decompress(&block.data)?;
 -                        decompressed
@@ -749,9 +723,9 @@
 +                        self.max_decompressed_block_bytes - self.block_data.len(),
 +                    );
                  } else if consumed == 0 {
--                    // The block decoder made no progress on a non-empty buffer.
+                     // The block decoder made no progress on a non-empty buffer.
                      return Err(AvroError::ParseError(
-                         "Could not decode next Avro block from partial data".to_string(),
+@@ -1429,13 +1576,23 @@
                      ));
                  }
              }
@@ -782,7 +756,7 @@
              }
          }
          self.decoder.flush_block()
-@@ -1403,7 +1563,17 @@
+@@ -1446,7 +1603,17 @@
      type Item = Result<RecordBatch, ArrowError>;
  
      fn next(&mut self) -> Option<Self::Item> {
@@ -803,49 +777,28 @@
  
 --- a/src/reader/record.rs
 +++ b/src/reader/record.rs
-@@ -23,21 +23,22 @@
+@@ -9,6 +9,7 @@
+     ResolvedRecord, ResolvedUnion, Tz,
  };
  use crate::errors::AvroError;
- use crate::reader::cursor::AvroCursor;
 +use crate::reader::DecodeCheckpoint;
+ use crate::reader::cursor::AvroCursor;
  use crate::schema::Nullability;
-+use arrow_array::builder::{Decimal128Builder, Decimal256Builder, IntervalMonthDayNanoBuilder};
  #[cfg(feature = "small_decimals")]
- use arrow_array::builder::{Decimal32Builder, Decimal64Builder};
--use arrow_array::builder::{Decimal128Builder, Decimal256Builder, IntervalMonthDayNanoBuilder};
- use arrow_array::types::*;
- use arrow_array::*;
- use arrow_buffer::*;
-+use arrow_schema::{
-+    DataType, Field as ArrowField, FieldRef, Fields, Schema as ArrowSchema, SchemaRef, UnionFields,
-+    UnionMode, DECIMAL128_MAX_PRECISION, DECIMAL256_MAX_PRECISION,
-+};
- #[cfg(feature = "small_decimals")]
- use arrow_schema::{DECIMAL32_MAX_PRECISION, DECIMAL64_MAX_PRECISION};
--use arrow_schema::{
--    DECIMAL128_MAX_PRECISION, DECIMAL256_MAX_PRECISION, DataType, Field as ArrowField, FieldRef,
--    Fields, Schema as ArrowSchema, SchemaRef, UnionFields, UnionMode,
--};
- #[cfg(feature = "avro_custom_types")]
--use arrow_select::take::{TakeOptions, take};
-+use arrow_select::take::{take, TakeOptions};
- use strum_macros::AsRefStr;
- use uuid::Uuid;
- 
-@@ -49,9 +50,10 @@
+@@ -36,9 +37,10 @@
  
  /// Macro to decode a decimal payload for a given width and integer type.
  macro_rules! decode_decimal {
 -    ($size:expr, $buf:expr, $builder:expr, $N:expr, $Int:ty) => {{
 +    ($precision:expr, $size:expr, $buf:expr, $builder:expr, $N:expr, $Int:ty, $Decimal:ty) => {{
-         let bytes = read_decimal_bytes_be::<{ $N }>($buf, $size)?;
+         let bytes = read_decimal_bytes_be::<{ $N }>($buf, *$size)?;
 -        $builder.append_value(<$Int>::from_be_bytes(bytes));
 +        let value = validate_decimal_value::<$Decimal>(<$Int>::from_be_bytes(bytes), *$precision)?;
 +        $builder.append_value(value);
      }};
  }
  
-@@ -68,11 +70,12 @@
+@@ -55,11 +57,12 @@
  /// Macro to append a default decimal value from two's-complement big-endian bytes
  /// into the corresponding decimal builder, with compile-time constructed error text.
  macro_rules! append_decimal_default {
@@ -860,7 +813,7 @@
                  $builder.append_value(val);
                  Ok(())
              }
-@@ -95,6 +98,15 @@
+@@ -82,6 +85,15 @@
      fields: Vec<Decoder>,
      projector: Option<Projector>,
      row_count: usize,
@@ -876,7 +829,7 @@
  }
  
  impl RecordDecoder {
-@@ -138,6 +150,15 @@
+@@ -125,6 +137,15 @@
                      fields: encodings,
                      projector,
                      row_count: 0,
@@ -892,7 +845,7 @@
                  })
              }
              other => Err(AvroError::ParseError(format!(
-@@ -146,6 +167,44 @@
+@@ -133,6 +154,44 @@
          }
      }
  
@@ -937,7 +890,7 @@
      /// Returns the decoder's `SchemaRef`
      pub(crate) fn schema(&self) -> &SchemaRef {
          &self.schema
-@@ -153,21 +212,38 @@
+@@ -140,21 +199,38 @@
  
      /// Decode `count` records from `buf`
      pub(crate) fn decode(&mut self, buf: &[u8], count: usize) -> Result<usize, AvroError> {
@@ -977,7 +930,7 @@
          self.row_count += count;
          Ok(cursor.position())
      }
-@@ -181,6 +257,7 @@
+@@ -168,6 +244,7 @@
              .collect::<Result<Vec<_>, _>>()?;
          let batch_options = RecordBatchOptions::new().with_row_count(Some(self.row_count));
          self.row_count = 0;
@@ -985,52 +938,26 @@
          RecordBatch::try_new_with_options(self.schema.clone(), arrays, &batch_options)
              .map_err(Into::into)
      }
-@@ -250,6 +327,8 @@
-     /// String data encoded as UTF-8 bytes, but mapped to Arrow's StringViewArray
-     StringView(OffsetBufferBuilder<i32>, Vec<u8>),
-     Array(FieldRef, OffsetBufferBuilder<i32>, Box<Decoder>),
-+    /// Zero-width records still carry a logical length in nested Arrow arrays.
-+    EmptyRecord(usize),
-     Record(
-         Fields,
-         Vec<Decoder>,
-@@ -478,6 +557,9 @@
-                     _ => None,
-                 };
-                 Self::Enum(Vec::with_capacity(DEFAULT_CAPACITY), symbols.clone(), res)
-+            }
-+            (Codec::Struct(fields), _) if fields.is_empty() && data_type.resolution.is_none() => {
-+                Self::EmptyRecord(0)
-             }
-             (Codec::Struct(fields), _) => {
-                 let mut arrow_fields = Vec::with_capacity(fields.len());
-@@ -631,10 +713,48 @@
+@@ -660,6 +737,36 @@
          })
      }
  
-+    /// Null children are decoded values too; check before each expansion and
-+    /// before allocating fixed padding that has no corresponding input bytes.
-+    fn append_null_checked(&mut self, buf: &mut AvroCursor<'_>) -> Result<(), AvroError> {
++    /// Null children are decoded values too. A decoded null defers its expansion to
++    /// [`Self::append_nulls`], so admit every value it will append, and fixed padding that
++    /// has no corresponding input bytes, when the null is decoded and before expansion.
++    fn claim_null(&self, buf: &mut AvroCursor<'_>) -> Result<(), AvroError> {
 +        buf.claim_value()?;
 +        match self {
-+            Self::Record(_, children, _, _) => {
-+                for child in children {
-+                    child.append_null_checked(buf)?;
++            Self::Record { decoders, .. } => {
++                for child in decoders {
++                    child.claim_null(buf)?;
 +                }
 +                Ok(())
 +            }
-+            Self::Nullable(_, nulls, child) => {
-+                nulls.append(false);
-+                child.append_null_checked(buf)
-+            }
-+            Self::Union(union) => {
-+                union.on_decoder(union.null_emit_idx, |child| child.append_null_checked(buf))
-+            }
++            Self::Nullable(nullable) => nullable.values.claim_null(buf),
++            Self::Union(union) => union.null_target()?.claim_null(buf),
 +            #[cfg(feature = "avro_custom_types")]
-+            Self::RunEndEncoded(_, length, child) => {
-+                *length += 1;
-+                child.append_null_checked(buf)
-+            }
++            Self::RunEndEncoded(_, _, child) => child.claim_null(buf),
 +            Self::Fixed(size, _) => {
 +                let size = usize::try_from(*size)
 +                    .map_err(|_| AvroError::ParseError("Invalid fixed value size".to_string()))?;
@@ -1039,38 +966,16 @@
 +                        "Avro value size exceeds caller limit".to_string(),
 +                    ));
 +                }
-+                buf.claim_padding_bytes(size)?;
-+                self.append_null()
++                buf.claim_padding_bytes(size)
 +            }
-+            _ => self.append_null(),
++            _ => Ok(()),
 +        }
 +    }
 +
      /// Append a null record
      fn append_null(&mut self) -> Result<(), AvroError> {
-         match self {
--            Self::Null(count) => *count += 1,
-+            Self::Null(count) | Self::EmptyRecord(count) => *count += 1,
-             Self::Boolean(b) => b.append(false),
-             Self::Int32(v) | Self::Date32(v) | Self::TimeMillis(v) => v.push(0),
-             Self::Int64(v)
-@@ -733,6 +853,15 @@
-                     inner.append_default(lit)
-                 }
-             }
-+            Self::EmptyRecord(count) => match lit {
-+                AvroLiteral::Map(_) | AvroLiteral::Null => {
-+                    *count += 1;
-+                    Ok(())
-+                }
-+                _ => Err(AvroError::InvalidArgument(
-+                    "Default for empty record must be a map/object or null".to_string(),
-+                )),
-+            },
-             Self::Null(count) => match lit {
-                 AvroLiteral::Null => {
-                     *count += 1;
-@@ -1046,18 +1175,34 @@
+         self.append_nulls(1)
+@@ -1097,18 +1204,34 @@
                  )),
              },
              #[cfg(feature = "small_decimals")]
@@ -1115,7 +1020,7 @@
              }
              Self::Duration(builder) => match lit {
                  AvroLiteral::Bytes(b) => {
-@@ -1067,15 +1212,7 @@
+@@ -1118,15 +1241,7 @@
                              b.len()
                          )));
                      }
@@ -1132,18 +1037,15 @@
                      Ok(())
                  }
                  _ => Err(AvroError::InvalidArgument(
-@@ -1163,8 +1300,9 @@
+@@ -1222,6 +1337,7 @@
  
      /// Decode a single record from `buf`
      fn decode(&mut self, buf: &mut AvroCursor<'_>) -> Result<(), AvroError> {
 +        buf.claim_value()?;
          match self {
--            Self::Null(x) => *x += 1,
-+            Self::Null(x) | Self::EmptyRecord(x) => *x += 1,
+             Self::Null(x) => *x += 1,
              Self::Boolean(values) => values.append(buf.get_bool()?),
-             Self::Int32(values) | Self::Date32(values) | Self::TimeMillis(values) => {
-                 values.push(buf.get_int()?)
-@@ -1311,18 +1449,18 @@
+@@ -1382,18 +1498,18 @@
                  accum.extend_from_slice(fx);
              }
              #[cfg(feature = "small_decimals")]
@@ -1172,7 +1074,7 @@
              }
              Self::Enum(indices, _, None) => {
                  indices.push(buf.get_int()?);
-@@ -1334,11 +1472,7 @@
+@@ -1405,11 +1521,7 @@
              }
              Self::Duration(builder) => {
                  let b = buf.get_fixed(12)?;
@@ -1185,48 +1087,52 @@
              }
              #[cfg(feature = "avro_custom_types")]
              Self::RunEndEncoded(_, len, inner) => {
-@@ -1357,6 +1491,11 @@
-                         resolution,
-                     } => {
+@@ -1422,6 +1534,11 @@
+                     NullablePlan::FromSingle { .. } => true,
+                     NullablePlan::ReadTag { nullability, .. } => {
                          let branch = buf.read_vlq()?;
 +                        if !matches!(branch, 0 | 2) {
 +                            return Err(AvroError::ParseError(
 +                                "Invalid nullable union branch index".to_string(),
 +                            ));
 +                        }
-                         let is_not_null = match *nullability {
+                         match *nullability {
                              Nullability::NullFirst => branch != 0,
                              Nullability::NullSecond => branch == 0,
-@@ -1365,7 +1504,7 @@
-                             // It is important to decode before appending to null buffer in case of decode error
-                             encoding.decode_with_resolution(buf, resolution)?;
-                         } else {
--                            encoding.append_null()?;
-+                            encoding.append_null_checked(buf)?;
-                         }
-                         nb.append(is_not_null);
-                     }
-@@ -1609,6 +1748,9 @@
-                 let values = values.flush(None)?;
-                 let offsets = flush_offsets(offsets);
-                 Arc::new(ListArray::try_new(field.clone(), offsets, values, nulls)?)
-+            }
-+            Self::EmptyRecord(count) => {
-+                Arc::new(StructArray::new_empty_fields(std::mem::take(count), nulls))
+@@ -1439,6 +1556,8 @@
+                     nullable.values.decode_with_resolution(buf, resolution)?;
+                     nullable.validity.append_non_null();
+                 } else {
++                    // Admit the deferred null children before they are expanded.
++                    nullable.values.claim_null(buf)?;
+                     nullable.pending_nulls += 1;
+                 }
              }
-             Self::Record(fields, encodings, _, _) => {
-                 let arrays = encodings
-@@ -2159,6 +2301,9 @@
-             .iter_mut()
-             .map(|d| d.flush(None))
-             .collect::<Result<Vec<_>, _>>()?;
-+        // Child arrays and offsets are batch-local. Branch counters must be
-+        // reset with them, including when one OCF Block spans several batches.
-+        self.branches.counts.fill(0);
-         let arr = UnionArray::try_new(
-             self.fields.clone(),
-             flush_values(&mut self.branches.type_ids)
-@@ -2229,22 +2374,14 @@
+@@ -2189,6 +2308,23 @@
+ 
+     fn append_null(&mut self) -> Result<(), AvroError> {
+         self.on_decoder(self.null_emit_idx, |decoder| decoder.append_null())
++    }
++
++    /// The decoder [`Self::append_null`] emits to, resolved without emitting a type id.
++    fn null_target(&self) -> Result<&Decoder, AvroError> {
++        if let UnionReadPlan::ToSingle { target, .. } = &self.plan {
++            return Ok(target);
++        }
++        let reader_idx = match &self.plan {
++            UnionReadPlan::FromSingle { reader_idx, .. } => *reader_idx,
++            _ => self.null_emit_idx,
++        };
++        let branches_len = self.branches.decoders.len();
++        self.branches.decoders.get(reader_idx).ok_or_else(|| {
++            AvroError::ParseError(format!(
++                "Union branch index {reader_idx} out of range ({branches_len} branches)"
++            ))
++        })
+     }
+ 
+     fn append_default(&mut self, lit: &AvroLiteral) -> Result<(), AvroError> {
+@@ -2320,22 +2456,14 @@
      }
  }
  
@@ -1253,7 +1159,7 @@
  }
  
  #[inline]
-@@ -2267,14 +2404,13 @@
+@@ -2358,14 +2486,13 @@
      buf: &mut AvroCursor,
      decode_entry: impl FnMut(&mut AvroCursor) -> Result<(), AvroError>,
  ) -> Result<usize, AvroError> {
@@ -1269,7 +1175,7 @@
  ) -> Result<usize, AvroError> {
      let mut total = 0usize;
      loop {
-@@ -2293,16 +2429,12 @@
+@@ -2384,16 +2511,12 @@
                  let size_in_bytes = usize::try_from(raw_size).map_err(|_| {
                      AvroError::ParseError(format!("Block size cannot be negative, got {raw_size}"))
                  })?;
@@ -1292,7 +1198,7 @@
                  }
              }
              Ordering::Greater => {
-@@ -2330,6 +2462,7 @@
+@@ -2424,6 +2547,7 @@
              "Capacity overflow when decoding array/map item blocks".to_string(),
          ));
      };
@@ -1300,7 +1206,7 @@
      for _ in 0..count {
          on_item(buf)?;
      }
-@@ -2352,6 +2485,44 @@
+@@ -2446,6 +2570,44 @@
      nulls: Option<NullBuffer>,
  ) -> PrimitiveArray<T> {
      PrimitiveArray::new(flush_values(values).into(), nulls)
@@ -1345,7 +1251,7 @@
  }
  
  #[inline]
-@@ -2539,7 +2710,7 @@
+@@ -2631,7 +2793,7 @@
      TimestampMicros,
      TimestampNanos,
      Fixed(usize),
@@ -1354,7 +1260,7 @@
      UuidString,
      Enum,
      DurationFixed12,
-@@ -2591,7 +2762,7 @@
+@@ -2683,7 +2845,7 @@
              Codec::Binary => Self::Bytes,
              Codec::Utf8 | Codec::Utf8View => Self::String,
              Codec::Fixed(sz) => Self::Fixed(*sz as usize),
@@ -1363,7 +1269,7 @@
              Codec::Uuid => Self::UuidString, // encoded as string
              Codec::Enum(_) => Self::Enum,
              Codec::List(item) => Self::List(Box::new(Skipper::from_avro(item)?)),
-@@ -2647,6 +2818,7 @@
+@@ -2739,6 +2901,7 @@
      }
  
      fn skip(&self, buf: &mut AvroCursor<'_>) -> Result<(), AvroError> {
@@ -1371,7 +1277,7 @@
          match self {
              Self::Null => Ok(()),
              Self::Boolean => {
-@@ -2681,12 +2853,9 @@
+@@ -2773,12 +2936,9 @@
                  buf.get_fixed(*sz)?;
                  Ok(())
              }
@@ -1382,12 +1288,12 @@
 -                    buf.get_bytes()
 -                }?;
 +            Self::Decimal(precision, size) => {
-+                let raw = read_decimal_bytes_be::<32>(buf, size)?;
++                let raw = read_decimal_bytes_be::<32>(buf, *size)?;
 +                validate_decimal_value::<Decimal256Type>(i256::from_be_bytes(raw), *precision)?;
                  Ok(())
              }
              Self::Enum => {
-@@ -2694,7 +2863,7 @@
+@@ -2786,7 +2946,7 @@
                  Ok(())
              }
              Self::DurationFixed12 => {
@@ -1396,7 +1302,7 @@
                  Ok(())
              }
              Self::List(item) => {
-@@ -2738,6 +2907,11 @@
+@@ -2830,6 +2990,11 @@
              }
              Self::Nullable(order, inner) => {
                  let branch = buf.read_vlq()?;
@@ -1408,14 +1314,3 @@
                  let is_not_null = match *order {
                      Nullability::NullFirst => branch != 0,
                      Nullability::NullSecond => branch == 0,
-@@ -5122,8 +5296,8 @@
-     }
- 
-     #[test]
--    fn test_record_append_default_missing_fields_without_projector_defaults_yields_type_nulls_or_empties()
--     {
-+    fn test_record_append_default_missing_fields_without_projector_defaults_yields_type_nulls_or_empties(
-+    ) {
-         let fields = vec![("a", DataType::Int32, true), ("b", DataType::Utf8, true)];
-         let mut field_refs: Vec<FieldRef> = Vec::new();
-         let mut encoders: Vec<Decoder> = Vec::new();
