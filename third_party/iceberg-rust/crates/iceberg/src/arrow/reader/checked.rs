@@ -36,7 +36,9 @@ use super::{
 };
 use crate::arrow::ScanMetrics;
 use crate::arrow::caching_delete_file_loader::CachingDeleteFileLoader;
-use crate::arrow::record_batch_transformer::RecordBatchTransformerBuilder;
+use crate::arrow::record_batch_transformer::{
+    RecordBatchTransformer, RecordBatchTransformerBuilder,
+};
 use crate::expr::Bind;
 use crate::metadata_columns::is_metadata_field;
 use crate::scan::{ArrowRecordBatchStream, FileScanTask};
@@ -116,6 +118,7 @@ pub struct CheckedReaderLayouts {
     identity_constant_entry: Layout,
     accessor: Layout,
     accessor_entry: Layout,
+    transformer: Layout,
 }
 impl CheckedReaderLayouts {
     /// One real Arc payload, including its actual private optional index field.
@@ -143,6 +146,11 @@ impl CheckedReaderLayouts {
     pub fn accessor_entry(self) -> Layout {
         self.accessor_entry
     }
+    /// Actual official transformer that the row filter's predicate closure
+    /// captures beside its boxed predicate. Its lazy state is a separate cost.
+    pub fn transformer(self) -> Layout {
+        self.transformer
+    }
 }
 /// Pure typed reflection; no constructor, cache lookup or allocation occurs.
 pub fn checked_reader_layouts() -> CheckedReaderLayouts {
@@ -156,6 +164,7 @@ pub fn checked_reader_layouts() -> CheckedReaderLayouts {
         )>(),
         accessor: Layout::new::<crate::expr::accessor::StructAccessor>(),
         accessor_entry: Layout::new::<(i32, Arc<crate::expr::accessor::StructAccessor>)>(),
+        transformer: Layout::new::<RecordBatchTransformer>(),
     }
 }
 /// Exact intermediate positive family. This is allocation-free qualification,
@@ -873,8 +882,30 @@ pub(super) async fn process(
                     predicate,
                     position_fallback,
                 )?;
-                ArrowReader::get_row_filter(predicate, &file.parquet_schema, &ids, &map)?
-                    .into_predicates()
+                // The stock reader's residual for fields missing from this file. A
+                // predicate on present fields only is borrowed unchanged, uncloned.
+                let residual;
+                let predicate = if ids.iter().all(|id| map.contains_key(id)) {
+                    predicate
+                } else {
+                    residual = super::predicate_visitor::residual_for_missing_fields(
+                        predicate.clone(),
+                        &ids,
+                        &map,
+                        task.schema(),
+                        task.partition_spec().map(Arc::as_ref),
+                        task.partition(),
+                    )?;
+                    &residual
+                };
+                ArrowReader::get_row_filter(
+                    predicate,
+                    &file.parquet_schema,
+                    &ids,
+                    &map,
+                    task.schema(),
+                )?
+                .into_predicates()
             } else {
                 Vec::new()
             };

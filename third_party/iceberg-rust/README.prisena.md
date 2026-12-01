@@ -15,9 +15,33 @@ do not describe the current Some factory; its finite native scope is recorded
 above. Unsupported families retain their explicit refusal boundaries.
 
 This is a complete source snapshot of official `apache/iceberg-rust` at
-`5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` (`iceberg` 0.10.1), paired with
+`90e454aa51863afd0ad70dd92cf0a2aed1995e07` (`iceberg` 0.10.1), paired with
 [the inventoried official provider](../datafusion-iceberg/README.prisena.md)
-0.12.0 at `b641e5ebe9e92967499ae7e440ba10d7797712df`.
+0.12.0 at `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac`.
+
+## Arrow 60 re-base (2026-12-01, proposed)
+
+[ADR-0301](../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+moves this inventory from `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3`
+(DataFusion 55.1 / Arrow 59.3) to the revision above, which builds on
+DataFusion 56.0.0 / Arrow-Parquet 60.2.0. Every checked-patch hunk was
+re-applied to the new sources; no refusal is dropped and no limit widened.
+Where upstream now does the same thing, the patch's copy is gone: upstream's
+lazily built Moka cache replaces the patch's optional cache. New upstream
+paths gained checks: a delete task with an unknown size is refused on the
+checked route, equality evolution and the row filter follow upstream's new
+code under paid Layouts, and the retained-storage audit counts the CRS
+`String` of the Geometry and Geography types, which adds
+`crates/iceberg/src/spec/geospatial.rs` to the patched set. The patch covers
+38 files (33 changed, five added) in 6,082 lines.
+
+The official core now reads Avro through the published `arrow-avro` 60.2.0,
+which the application's root patch replaces with its checked reader
+([ADR-0187](../../docs/decisions/0187-adopt-an-inventoried-checked-avro-reader.md)).
+Its new standalone Arrow manifest reader (`iceberg::arrow::read_manifest_entries`)
+is on no scan path. Statements below dated before 2026-12-01 describe the
+previous revision. The [upgrade record](../../docs/research/datafusion-56-core-upgrade-20261201.md#step-2-iceberg)
+lists every port and re-derived quote.
 
 ## Current application dependency selection
 
@@ -88,9 +112,9 @@ native admission; current dependency selection is recorded above.
 The upstream workspace is retained in full: the core inherits its workspace
 manifest and depends on the sibling property macro. Every original manifest,
 license, fixture and inward license symlink is preserved. The exact Git archive
-contains 456 non-directory entries / 7,405,367 bytes. `source-origin.json`
+contains 475 non-directory entries / 8,606,866 bytes. `source-origin.json`
 records its revision and raw `git archive --format=tar` SHA-256
-`ab092d9cfb607508a0cab373c9f105de8887338259045f72711e5205a553f080`.
+`21a68ef95b8fa5845b394558ffba454cd36bcb038c1fddb0046da990640dd169`.
 The archive is a Git revision archive, not a published crate release or a
 reconstructed tarball. Keep the original supplied archive for verification.
 
@@ -432,8 +456,8 @@ fetch, extract, build or modify Cargo caches.
 
 ```sh
 python3 third_party/iceberg-rust/verify-source.py \
-  --core-archive /tmp/prisena-iceberg-rust-5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3.tar \
-  --provider-archive /tmp/prisena-datafusion-iceberg-b641e5ebe9e92967499ae7e440ba10d7797712df.tar
+  --core-archive /tmp/prisena-iceberg-rust-90e454aa51863afd0ad70dd92cf0a2aed1995e07.tar \
+  --provider-archive /tmp/prisena-datafusion-iceberg-ef8b51f958f66cd62ca939cb9fe4328e6abdbfac.tar
 python3 third_party/iceberg-rust/checks/verify-cohort.py
 ```
 
@@ -442,14 +466,18 @@ Git objects with `git -C <official-checkout> archive --format=tar <revision>`.
 Do not modify the checkout, delete upstream source or use a replacement archive
 whose hash differs. No network is required if the exact objects are cached.
 
-The independent harness lock has 421 complete package records: the exact P1
-resolved graph, the three original local source substitutions, and exactly the
-local inventoried ArrowAvro 59.3.0, prisena-ocf and prisena-json bridge records.
-Only two harness edges are added; no existing package version/checksum or old
-dependency edge changes. Apache Avro 0.22.0 remains an explicit direct test
-oracle already present in P1. `verify-cohort.py` compares every full record,
-checks the exact direct paths/features/reader patch, and preserves all 46
-application engine identities. Actual Cargo metadata/compiler events also
+The independent harness lock has 444 complete package records: the exact
+442-record P1 resolved graph, whose three official Git packages and published
+ArrowAvro 60.2.0 are replaced by local inventoried sources, plus the
+prisena-ocf and prisena-json bridge records. The official core selects the
+published ArrowAvro itself since `90e454aa`; `verify-cohort.py` requires that
+P1 record to be the exact published crate (checksum `ee843c3d…`) with the
+same edges as the checked reader that replaces it. Only two harness edges are
+added; no existing package version/checksum or old dependency edge changes.
+Apache Avro 0.22.0 remains an explicit direct test oracle already present in
+P1. `verify-cohort.py` compares every full record, checks the exact direct
+paths/features/reader patch, and preserves all 47 application engine
+identities. Actual Cargo metadata/compiler events also
 prove their compiled unit features match the previously verified 22-test
 source slice. Upstream manifests/locks and the application graph remain
 original. The source floor stays Rust 1.95. ADR-0212 now owns root dependency
@@ -458,14 +486,17 @@ selection; actual application constructor/artifact/native gates remain separate.
 The Complete source/artifact gate admits this one exact accepting manifest;
 its direct Header preflight JSON and OCF dependency must select the same exact
 local prisena-json identity with no features, whose manifest and sources are
-included in the source stamp. For this cohort the package-level metadata JSON
-features are alloc/default/indexmap/preserve_order/std and IndexMap features
-are default/serde/std; the actual normal compiled JSON unit instead has
-exactly default/indexmap/preserve_order/std and IndexMap exactly default/std.
+included in the source stamp. For the DataFusion 56 cohort, measured on
+2026-12-01 in both modes, the package-level metadata JSON features are
+alloc/default/std and IndexMap 2.14.0 features are default/serde/std; the
+actual normal compiled JSON unit has exactly default/std and IndexMap exactly
+default/std. DataFusion 56 no longer enables `serde_json/preserve_order`, so
+JSON has no IndexMap edge; the checked reader links IndexMap directly.
 Metadata's package-level resolved graph is not substituted for compiled units.
-The real OCF and final reader link the same JSON artifact, and that JSON and
-the reader link the same IndexMap artifact, as proved by dependency
-fingerprints and same-round compiler events. No second host JSON unit is
+For the previous cohort (JSON with indexmap/preserve_order), the real OCF and
+final reader linked the same JSON artifact, and that JSON and the reader
+linked the same IndexMap artifact, as proved by dependency fingerprints and
+same-round compiler events. No second host JSON unit is
 claimed. Exact source-reviewed metadata/compiled profiles are checked
 separately; old callers' feature policies and artifact binding are unchanged.
 

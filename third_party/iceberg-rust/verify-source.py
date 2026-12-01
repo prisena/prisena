@@ -16,9 +16,9 @@ import tarfile
 ROOT = Path(__file__).resolve().parent
 SOURCES = {
     "iceberg-rust": {
-        "revision": "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3",
-        "archive": "ab092d9cfb607508a0cab373c9f105de8887338259045f72711e5205a553f080",
-        "files": 456, "bytes": 7405367,
+        "revision": "90e454aa51863afd0ad70dd92cf0a2aed1995e07",
+        "archive": "21a68ef95b8fa5845b394558ffba454cd36bcb038c1fddb0046da990640dd169",
+        "files": 475, "bytes": 8606866,
         "patched": {
             "crates/iceberg/src/error.rs",
             "crates/iceberg/src/io/file_io.rs",
@@ -39,6 +39,7 @@ SOURCES = {
             "crates/iceberg/src/expr/accessor.rs",
             "crates/iceberg/src/expr/visitors/expression_evaluator.rs",
             "crates/iceberg/src/spec/datatypes.rs",
+            "crates/iceberg/src/spec/geospatial.rs",
             "crates/iceberg/src/spec/manifest/_serde.rs",
             "crates/iceberg/src/spec/manifest/mod.rs",
             "crates/iceberg/src/spec/manifest/data_file.rs",
@@ -62,10 +63,11 @@ SOURCES = {
         },
     },
     "datafusion-iceberg": {
-        "revision": "b641e5ebe9e92967499ae7e440ba10d7797712df",
-        "archive": "7142896ca727112370254c4058e88be94d1fe0346ee5ac1b9e17f59feb3219e5",
-        "files": 106, "bytes": 710212,
+        "revision": "ef8b51f958f66cd62ca939cb9fe4328e6abdbfac",
+        "archive": "bdb0c94411deb8f815d1abbc6f35cf50c819bbbc0d77247dd398fca603799494",
+        "files": 115, "bytes": 848896,
         "patched": {
+            "crates/datafusion/src/read/file_scan_task_provider/lazy.rs",
             "crates/datafusion/src/read/mod.rs",
             "crates/datafusion/src/read/scan.rs",
             "crates/datafusion/src/table_provider/static_table_provider.rs",

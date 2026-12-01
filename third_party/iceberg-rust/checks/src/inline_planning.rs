@@ -344,7 +344,7 @@ fn public_checked_reader_resolves_same_width_fields_by_id_before_fast_paths() {
             Field::new(name, data_type, true).with_metadata(
                 [("PARQUET:field_id".to_owned(), id.to_string())]
                     .into_iter()
-                    .collect(),
+                    .collect::<std::collections::HashMap<_, _>>(),
             )
         };
         let physical_schema = Arc::new(ArrowSchema::new(vec![

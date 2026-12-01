@@ -55,7 +55,7 @@ fn oracle(existing_sequence: i64) -> Vec<i64> {
 }
 fn field(name: &str, datatype: DataType, id: i32) -> Field {
     Field::new(name, datatype, true)
-        .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), id.to_string())].into())
+        .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), id.to_string())])
 }
 fn body(batch: RecordBatch, row_group_rows: usize) -> Vec<u8> {
     let options = ArrowWriterOptions::new()

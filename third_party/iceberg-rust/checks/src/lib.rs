@@ -5,13 +5,12 @@ use iceberg::table::Table;
 use iceberg_datafusion::IcebergStaticTableProvider;
 
 /// Compile-time proof that the official successor exposes a snapshot-pinned
-/// provider in the application's DataFusion 55.1.0 trait family.
+/// provider in the application's DataFusion 56.0.0 trait family.
 pub async fn exact_snapshot_provider(
     table: Table,
     snapshot_id: i64,
 ) -> datafusion::error::Result<Arc<dyn TableProvider>> {
-    let provider =
-        IcebergStaticTableProvider::try_new_from_table_snapshot(table, snapshot_id).await?;
+    let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, snapshot_id)?;
     Ok(Arc::new(provider))
 }
 

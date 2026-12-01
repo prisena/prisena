@@ -16,6 +16,11 @@ def packages(path):
 def main():
     old = packages(P1 / "Cargo.lock")
     actual = packages(CHECKS / "Cargo.lock")
+    reader = {"name": "arrow-avro", "version": "60.2.0", "dependencies": [
+        "arrow-array", "arrow-buffer", "arrow-schema", "bytes", "crc", "flate2",
+        "indexmap 2.14.0", "rand 0.10.2", "serde", "serde_json", "snap",
+        "strum_macros 0.28.0", "uuid", "zstd 0.14.5",
+    ]}
     expected = []
     for package in old:
         package = dict(package)
@@ -26,13 +31,18 @@ def main():
             package["dependencies"] = sorted([
                 "apache-avro", "prisena-json", "prisena-ocf", *package["dependencies"]
             ])
+        elif package["name"] == "arrow-avro":
+            # The official core selects the published reader; the checked
+            # reader patch replaces exactly this record with the bridge record.
+            if (package.pop("source", None), package.pop("checksum", None)) != (
+                "registry+https://github.com/rust-lang/crates.io-index",
+                "ee843c3d6581309f43323ddb6a6e4a3a5e03b7318874128e3ab6eb6fda631ea3",
+            ) or package != reader:
+                raise SystemExit("official core's ArrowAvro differs from the exact published reader the patch replaces")
+            continue
         expected.append(package)
     expected.extend([
-        {"name": "arrow-avro", "version": "59.3.0", "dependencies": [
-            "arrow-array", "arrow-buffer", "arrow-schema", "bytes", "flate2",
-            "indexmap 2.14.0", "rand 0.9.5", "serde", "serde_json",
-            "strum_macros 0.28.0", "uuid",
-        ]},
+        reader,
         {"name": "prisena-json", "version": "0.1.0"},
         {"name": "prisena-ocf", "version": "0.1.0", "dependencies": [
             "arrow-array", "arrow-avro", "arrow-schema", "flate2", "prisena-json", "serde_json",
@@ -73,7 +83,7 @@ def main():
     engine = [p for p in actual if (
         p["name"].startswith(("datafusion", "arrow")) or p["name"] == "parquet"
     ) and p["name"] != "arrow-avro"]
-    if len(engine) != 46:
+    if len(engine) != 47:
         raise SystemExit("original P1 engine package count differs")
     for p in engine:
         if key(p) not in application or p.get("checksum") != application[key(p)].get("checksum"):
@@ -87,7 +97,7 @@ def main():
         "0.22.0", "312c1ea69e5fe9966e0029fb95aca8790100b85aff4f0d3b00a9337c74069a9c"
     ):
         raise SystemExit("Apache Avro oracle identity differs")
-    print(f"Iceberg checked-source proof: complete P1 graph preserved; {len(engine)} exact application engine packages; only core/property-macro/provider sources replaced; exact checked reader/OCF/JSON bridge records added")
+    print(f"Iceberg checked-source proof: complete P1 graph preserved; {len(engine)} exact application engine packages; only core/property-macro/provider sources and the core's published ArrowAvro replaced; exact checked reader/OCF/JSON bridge records added")
 
 
 if __name__ == "__main__":

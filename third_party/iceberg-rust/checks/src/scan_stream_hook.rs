@@ -15,10 +15,20 @@ use datafusion::prelude::SessionContext;
 use iceberg::TableIdent;
 use iceberg::scan::ScanMetadataReader;
 use iceberg_datafusion::IcebergStaticTableProvider;
-use iceberg_datafusion::read::{IcebergDataSource, QueryScanStream, QueryScanStreamFactory};
+use iceberg_datafusion::read::{
+    IcebergDataSource, LazyFileScanTaskProvider, QueryScanStream, QueryScanStreamFactory,
+};
 
 use super::exact_snapshot_query::{SNAPSHOT_ID, build_fixture, cache_disabled_static_table};
 use crate::frozen_storage::FrozenInventory;
+
+/// Opt-in scans keep their snapshot, projection and predicate in lazy discovery.
+fn lazy_discovery(source: &IcebergDataSource) -> &LazyFileScanTaskProvider {
+    let provider: &dyn std::any::Any = source.file_scan_task_provider();
+    provider
+        .downcast_ref::<LazyFileScanTaskProvider>()
+        .expect("opt-in scans discover files lazily")
+}
 
 #[derive(Debug)]
 struct Hook {
@@ -56,8 +66,9 @@ impl QueryScanStream for Scan {
         metadata_reader: Option<Arc<dyn ScanMetadataReader>>,
     ) -> Result<SendableRecordBatchStream> {
         assert!(std::ptr::eq(self.task.as_ptr(), task.as_ref()));
-        assert_eq!(source.snapshot_id(), Some(SNAPSHOT_ID));
-        assert_eq!(source.projection(), &["id".to_owned()]);
+        let discovery = lazy_discovery(source);
+        assert_eq!(discovery.snapshot_id(), Some(SNAPSHOT_ID));
+        assert_eq!(discovery.projection(), &["id".to_owned()]);
         assert_eq!(source.fetch(), Some(1));
         assert!(metadata_reader.is_none());
         self.calls.fetch_add(1, Ordering::Relaxed);
@@ -96,11 +107,10 @@ async fn real_static_provider_keeps_exact_task_original_plan_metrics_and_fetch_o
         refuse: false,
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_scan_stream_factory(hook.clone());
     let plan = provider
-        .scan(&context.state(), Some(&vec![0]), &[], Some(1))
+        .scan(&context.state(), Some(&[0][..]), &[], Some(1))
         .await
         .unwrap();
     let executed = plan.clone();
@@ -146,11 +156,10 @@ async fn checked_stream_refusal_has_no_legacy_fileio_or_second_execution_fallbac
         refuse: true,
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_scan_stream_factory(hook.clone());
     let plan = provider
-        .scan(&context.state(), Some(&vec![0]), &[], Some(1))
+        .scan(&context.state(), Some(&[0][..]), &[], Some(1))
         .await
         .unwrap();
     assert!(
@@ -182,15 +191,14 @@ async fn two_scans_from_one_provider_keep_distinct_original_plan_metrics() {
         refuse: false,
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_scan_stream_factory(hook.clone());
     let a = provider
-        .scan(&context.state(), Some(&vec![0]), &[], Some(1))
+        .scan(&context.state(), Some(&[0][..]), &[], Some(1))
         .await
         .unwrap();
     let b = provider
-        .scan(&context.state(), Some(&vec![0]), &[], Some(1))
+        .scan(&context.state(), Some(&[0][..]), &[], Some(1))
         .await
         .unwrap();
     assert!(!Arc::ptr_eq(&a, &b));
@@ -243,15 +251,16 @@ impl QueryScanStream for ResidualScan {
         metrics: &ExecutionPlanMetricsSet,
         metadata_reader: Option<Arc<dyn ScanMetadataReader>>,
     ) -> Result<SendableRecordBatchStream> {
+        let discovery = lazy_discovery(source);
         assert!(
-            source.predicate().is_none(),
+            discovery.predicate().is_none(),
             "WHERE remains a real DataFusion residual"
         );
         assert!(
             source.fetch().is_none(),
             "LIMIT must not precede an unapplied residual WHERE"
         );
-        assert_eq!(source.snapshot_id(), Some(SNAPSHOT_ID));
+        assert_eq!(discovery.snapshot_id(), Some(SNAPSHOT_ID));
         assert!(metadata_reader.is_none());
         self.calls.fetch_add(1, Ordering::SeqCst);
         MetricBuilder::new(metrics)
@@ -281,7 +290,7 @@ async fn residual_only_filter_policy_keeps_where_before_limit_on_the_original_pl
         inventory.file_io(),
     );
     let ordinary =
-        IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, SNAPSHOT_ID).unwrap();
+        IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID).unwrap();
     let filter = col("id").eq(lit(4i64));
     assert_eq!(
         ordinary.supports_filters_pushdown(&[&filter]).unwrap(),
@@ -341,7 +350,7 @@ async fn residual_only_provider_refuses_a_direct_pushed_filter_without_open_or_f
         inventory.file_io(),
     );
     let calls = Arc::new(AtomicUsize::new(0));
-    let provider = IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, SNAPSHOT_ID)
+    let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
         .unwrap()
         .with_residual_filters()
         .with_scan_stream_factory(Arc::new(ResidualHook {
@@ -351,7 +360,7 @@ async fn residual_only_provider_refuses_a_direct_pushed_filter_without_open_or_f
     let filter = col("id").eq(lit(4i64));
     assert!(
         provider
-            .scan(&context.state(), Some(&vec![0]), &[filter], Some(1))
+            .scan(&context.state(), Some(&[0][..]), &[filter], Some(1))
             .await
             .is_err()
     );

@@ -33,7 +33,7 @@ sha2 = "0.10.9"
 # Existing selected identity; get_current fails closed on reentrant/TLS refusal.
 tracing-core = { version = "=0.1.36", default-features = false, features = ["std"] }
 # Existing resolved identity; the checked native ReadContext names Url.
-url = { version = "=2.5.8", default-features = false }
+url = { version = "=2.5.9", default-features = false }
 
 [dev-dependencies]
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }

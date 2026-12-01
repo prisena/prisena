@@ -12,8 +12,11 @@
   [ADR-0186](0186-adopt-an-inventoried-checked-orc-reader.md)'s unchanged
   published dependency requirements, and
   [ADR-0187](0187-adopt-an-inventoried-checked-avro-reader.md)'s 59.3.0
-  archive and seven-file patch. Their other decisions, including ADR-0003's
-  published-release and tracked-lockfile policy, remain.
+  archive and seven-file patch, and the Iceberg core and provider revisions
+  of [ADR-0208](0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
+  and [ADR-0212](0212-adopt-inventoried-iceberg-core-and-provider.md).
+  Their other decisions, including ADR-0003's published-release and
+  tracked-lockfile policy, remain.
 
 ## Context
 
@@ -70,12 +73,19 @@ lists every change found and its evidence.
    compile unchanged. Avro re-bases on the published `arrow-avro` 60.2.0,
    which already assembles fragmented sync markers and validates repeated
    ones, so its recorded patch drops `src/reader/header.rs` and covers six
-   files.
+   files. Iceberg re-bases both complete inventories on official revisions
+   that build on the new cohort (core `90e454aa…`, provider `ef8b51f9…`) and
+   re-applies their checked patches. That core reads through the published
+   `arrow-avro` 60.2.0, which the root patch already replaces with the
+   checked reader, and the P1 probe is re-run at the new revisions so the
+   harness's cohort proof keeps an official baseline.
 
 ## Consequences
 
 Until the series merges, the lockfile holds both cohorts: the 59.3/55.1 crates
-remain only for the third-party providers. Delta has no published release for
+remain only for Delta. The new Iceberg core requires `url` 2.5.9, so the Delta
+plugin's exact `url` pin, which only keeps one `Url` type across the graph,
+moves from 2.5.8 to 2.5.9. Delta has no published release for
 DataFusion 56; the next `deltalake-core` (2.0.0 on its main branch) is
 unreleased, so the Delta step decides between waiting, a pinned upstream
 revision or a temporarily unselected Delta plugin, with the owner.

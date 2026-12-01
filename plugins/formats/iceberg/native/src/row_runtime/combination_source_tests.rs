@@ -64,8 +64,10 @@ fn actual_data_ids_allow_optional_missing_eq_key_and_original_physical_domain_bi
         let predicate = Reference::new("i")
             .is_null()
             .or(Reference::new("i").not_equal_to(Datum::long(value)));
+        // The row filter promotes the physical Int32 column to Int64 and casts
+        // this leaf's bound Int32 literal to it on every filter batch.
         let (answer, sample) = observed(|| eq::scalar_cast_count(&predicate, &task, &file));
-        assert_eq!(answer, Ok(0));
+        assert_eq!(answer, Ok(1));
         assert_eq!((sample.count, sample.requested), (0, 0));
     }
     for value in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
@@ -89,10 +91,10 @@ fn actual_data_ids_allow_optional_missing_eq_key_and_original_physical_domain_bi
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn original_w_scalar_cast_prior_q_and_one_less_cover_fresh_values_validity_array_and_scalar_arc()
  {
-    for value in [i64::from(i32::MIN), -1, 0, i64::from(i32::MAX)] {
+    for value in [i32::MIN, -1, 0, i32::MAX] {
         let quote = eq::scalar_cast_bytes().unwrap();
         for short in [true, false] {
-            let source = Int64Array::from(vec![value]);
+            let source = datafusion::arrow::array::Int32Array::from(vec![value]);
             let ((refused, sample), pool, _) =
                 in_original_w(quote - usize::from(short), move |original| {
                     let (fee, sample) = observed(|| original.reserve(quote));
@@ -102,9 +104,19 @@ async fn original_w_scalar_cast_prior_q_and_one_less_cover_fresh_values_validity
                         Err(FundingError::Capacity) => return (true, sample),
                         Err(other) => panic!("{other:?}"),
                     };
+                    // try_cast_literal's actual cast of a bound Int32 literal to
+                    // the promoted Int64 filter column.
                     let (scalar, sample) = observed(|| {
-                        let array =
-                            datafusion::arrow::compute::cast(&source, &DataType::Int32).unwrap();
+                        let options = datafusion::arrow::compute::CastOptions {
+                            safe: false,
+                            ..Default::default()
+                        };
+                        let array = datafusion::arrow::compute::cast_with_options(
+                            &source,
+                            &DataType::Int64,
+                            &options,
+                        )
+                        .unwrap();
                         Arc::new(datafusion::arrow::array::Scalar::new(array))
                     });
                     assert!(sample.requested <= quote, "{} > {quote}", sample.requested);
@@ -132,9 +144,8 @@ async fn original_w_delete_side_evolution_casts_real_old_key_before_original_par
     let (task, _, _) = data_task();
     let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
     let schema = Arc::new(Schema::new(vec![
-        Field::new("i", DataType::Int32, true).with_metadata([(key.into(), "2".into())].into()),
-        Field::new("missing_key", DataType::Utf8, true)
-            .with_metadata([(key.into(), "6".into())].into()),
+        Field::new("i", DataType::Int32, true).with_metadata([(key, "2")]),
+        Field::new("missing_key", DataType::Utf8, true).with_metadata([(key, "6")]),
     ]));
     let batch = RecordBatch::try_new(
         schema,

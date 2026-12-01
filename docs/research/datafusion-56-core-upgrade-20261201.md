@@ -71,6 +71,87 @@ dependency. Linted as its own package with its published lockfile and the five
 application codecs, the checked 60.2.0 crate is clean, and the README now
 documents that command.
 
+## Step 2: Iceberg
+
+Both inventories are re-based on official revisions that build on the new
+cohort. The recorded archive identities were first reproduced exactly with
+`git archive --format=tar`.
+
+| Workspace | Revision | Archive SHA-256 | Files / bytes |
+| --- | --- | --- | --- |
+| iceberg-rust | `90e454aa51863afd0ad70dd92cf0a2aed1995e07` | `21a68ef9…0dd169` | 475 / 8,606,866 |
+| datafusion-iceberg | `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac` | `bdb0c944…799494` | 115 / 848,896 |
+
+**Core patch.** 27 hunks in eight files conflicted; each was ported onto the
+restructured code with its check intact:
+- Upstream now builds the Moka cache lazily and never for capacity 0, so the
+  patch's own optional cache is dropped; `enabled()` stays "capacity ≠ 0".
+- Partition promotion, the dead-entry skip and the no-live-files manifest skip
+  apply to the checked route through the shared entry and manifest selection.
+- Reader settings moved into `ArrowReaderOptions`. The checked dispatch sits
+  after upstream's zero-record skip and before any open; checked reads stay
+  serial.
+- Delete loading follows upstream's guarded positional loads and
+  `evolve_equality_delete_stream`.
+
+New upstream code needed new checks. A delete task with an unknown size is
+refused on the checked route, so it never stats the file. Equality evolution
+uses upstream's nested evolution, still paying the Layout first. The checked
+row filter applies `residual_for_missing_fields` and the task schema. The
+retained-storage audit counts the CRS `String` of the new Geometry and
+Geography types, which adds `spec/geospatial.rs` to the patch. Two Layout
+reflections expose the disabled cache cell and the row filter's captured
+transformer. The patch covers 38 files (33 changed, five added) in 6,082
+lines (was 5,904).
+
+**Provider patch.** Upstream replaced its data source with lazy and eager
+`FileScanTaskProvider`s, so both conflicted files (23 hunks) were rebuilt on
+the new code. The checked metadata route plans through the lazy provider,
+which shares one scan builder with `build()`; the opt-in routes always stay
+lazy and build no task context. `scan_now` takes the session and a slice. A
+scan-stream source refuses a task provider. The `_now` constructors are gone
+because upstream's constructors are synchronous. The patch covers six files
+(four changed, two added) in 729 lines (was 741).
+
+**Native plugin.** It uses the synchronous constructors, opens through the
+lazy provider (any other provider gets the origin refusal), and refuses at
+planning the three profiles its planner already refused at open: a default
+name mapping, `_`-prefixed projected names and non-empty FileIO properties.
+Arrow 60 metadata refusals test `is_empty()`: an empty `Metadata` is `None`
+and never allocates. Quotes re-derived from the new sources, checked against
+test-allocator measurements on the five-field bootstrap table:
+
+| Quote | Change | Quote / measured (bytes) |
+| --- | --- | --- |
+| Official scan at planning | adds the lazy provider and TableScan, select copies, the eager not-found `String`, planning context, reader and delete-filter state and a second metrics set; drops the projection clone | 3,173 / 2,365 (no projection) |
+| Metrics set | DataFusion 56's metric registry | 48 → 104 per set |
+| Native planner | the snapshot-not-found message the scan builder formats before its lookup (2 × 27 bytes) | 562 / 494 |
+| Table controls | the disabled cache's `Arc<OnceLock<Cache>>` | 307 → 419 |
+| Schema conversion | Arrow 60's ordered metadata copy, 880 bytes per field ID | 3,638 → 8,038 / 5,928 |
+| Projection mask | a per-leaf column map replaces two hash maps | `Field::hash` allocates nothing |
+| Equality evolution | prune, ID set, pruned schema, nesting set, per-batch null push-down | 2,610 / 2,540 |
+| Row filter | column and ID vectors, two schema builds, the captured transformer, per-batch Int32→Int64 key promotion and literal casts | derived from source; first- and per-batch terms not separately measured |
+
+The old schema-conversion quote (3,638) undercounts Arrow 60's copy. The row
+filter now promotes physical Int32 keys and casts the bound literal on every
+batch, because upstream converts filter columns to the task schema; binding
+the filter to the physical view instead would avoid that work but changes
+semantics, so the cost is quoted.
+
+**Cohort proof.** The P1 probe (`spikes/iceberg-plugin-reintroduction`) is
+re-run at the new revisions: seven tests, Clippy and rustfmt pass, and its
+442-record lock shares every version, checksum and edge with the harness's
+444-record lock. The official core now depends on the published `arrow-avro`
+60.2.0, so `verify-cohort.py` requires that record to be the exact published
+crate before the harness's checked reader replaces it. The checkers count 47
+engine packages (new: `arrow-cmp`). DataFusion 56 no longer enables
+`serde_json/preserve_order` in the harness graph.
+
+**Lock.** The new packages are `parquet-geospatial` 60.2.0, `geo-types`,
+`geo-traits`, `wkb` and `approx`; `url` moves to 2.5.9, `form_urlencoded` to
+1.2.3 and `reqwest` 0.13 to 0.13.5. The core requires `url` 2.5.9, so the Delta
+plugin's exact `url` pin moves from 2.5.8 to 2.5.9.
+
 ## API changes fixed in the core
 
 - `TableProvider::scan` takes `Option<&[usize]>`: the SDK's three providers,

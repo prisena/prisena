@@ -196,6 +196,13 @@ pair/GUI scope and the final review/publication route.
 
 ### Iceberg dependency selection — scoped compatibility verified
 
+> **Arrow 60 re-base (2026-12-01, proposed):** under
+> [ADR-0301](decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> the root selects core `90e454aa51863afd0ad70dd92cf0a2aed1995e07` and
+> provider `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac` on DataFusion 56.0.0 /
+> Arrow-Parquet 60.2.0, through the same Git dependencies and source patches.
+> The lock identities and cohort pins below record the 2026-10-25 selection.
+
 [ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md), accepted
 on 2026-10-25, selects official core 0.10.1 at
 `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` and provider 0.12.0 at

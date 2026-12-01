@@ -1,3 +1,14 @@
+> **Arrow 60 follow-up (2026-12-01, proposed):**
+> [ADR-0301](0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> proposes re-basing both complete inventories on official core
+> `90e454aa51863afd0ad70dd92cf0a2aed1995e07` and provider
+> `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac`, which build on DataFusion 56 and
+> Arrow/Parquet 60, with the checked patches re-applied to the new sources.
+> The selection mechanism, Git-source patches and verification policy below
+> carry over; the lock identities and cohort pins below describe the
+> 2026-10-25 selection. Until it is accepted, the body below remains the
+> selected snapshot.
+
 # ADR-0212: Adopt inventoried official Iceberg core and provider for local read-only implementation
 
 - **Date:** 2026-10-25

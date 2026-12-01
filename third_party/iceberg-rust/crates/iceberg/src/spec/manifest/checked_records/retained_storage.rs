@@ -36,8 +36,8 @@ use std::sync::atomic::AtomicUsize;
 
 use crate::spec::{
     DataFile, Datum, Literal, Manifest, ManifestEntry, ManifestFile, ManifestList,
-    ManifestMetadata, NestedField, PartitionSpec, PrimitiveLiteral, Schema, Snapshot,
-    TableMetadata, Type,
+    ManifestMetadata, NestedField, PartitionSpec, PrimitiveLiteral, PrimitiveType, Schema,
+    Snapshot, TableMetadata, Type,
 };
 
 /// Typed audit refusal; contains no allocated error/backtrace or hidden owner.
@@ -187,7 +187,16 @@ pub(crate) fn kind(value: &Type, a: &mut Audit, d: usize) -> Result<()> {
             field(&v.key_field, a, d + 1)?;
             field(&v.value_field, a, d + 1)
         }
-        Type::Primitive(_) | Type::Variant(_) => Ok(()),
+        Type::Primitive(v) => primitive_type(v, a),
+        Type::Variant(_) => Ok(()),
+    }
+}
+// Geospatial types retain their CRS String; every other primitive type is inline.
+fn primitive_type(value: &PrimitiveType, a: &mut Audit) -> Result<()> {
+    match value {
+        PrimitiveType::Geometry(v) => a.add(v.checked_crs_capacity()),
+        PrimitiveType::Geography(v) => a.add(v.checked_crs_capacity()),
+        _ => Ok(()),
     }
 }
 fn primitive(value: &PrimitiveLiteral, a: &mut Audit) -> Result<()> {
@@ -213,6 +222,7 @@ pub(crate) fn literal(value: &Literal, a: &mut Audit, d: usize) -> Result<()> {
     }
 }
 fn datum(value: &Datum, a: &mut Audit) -> Result<()> {
+    primitive_type(value.data_type(), a)?;
     primitive(value.literal(), a)
 }
 fn spec(value: &PartitionSpec, a: &mut Audit) -> Result<()> {
@@ -402,4 +412,42 @@ pub(crate) fn list_deep(entries: &Vec<ManifestFile>, a: &mut Audit) -> Result<()
         manifest_file(v, a)?;
     }
     Ok(())
+}
+
+// The audit refuses every target but the qualified one.
+#[cfg(all(
+    test,
+    target_os = "macos",
+    target_arch = "aarch64",
+    target_pointer_width = "64"
+))]
+mod tests {
+    use super::*;
+    use crate::spec::GeometryType;
+
+    fn warmed_geometry_schema(geometry: GeometryType) -> Schema {
+        let schema = Schema::builder()
+            .with_fields(vec![
+                NestedField::optional(1, "g", Type::Primitive(PrimitiveType::Geometry(geometry)))
+                    .into(),
+            ])
+            .build()
+            .unwrap();
+        // The audit requires both lazy StructType lookups to be initialized already.
+        assert!(schema.as_struct().field_by_id(1).is_some());
+        assert!(schema.as_struct().field_by_name("g").is_some());
+        schema
+    }
+
+    #[test]
+    fn schema_audit_counts_the_retained_geometry_crs() {
+        let short = GeometryType::new(Some("EPSG:3857".to_string())).unwrap();
+        let long = GeometryType::new(Some("EPSG:3857 with a longer name".to_string())).unwrap();
+        let short_bytes = schema(&warmed_geometry_schema(short.clone())).unwrap();
+        let long_bytes = schema(&warmed_geometry_schema(long.clone())).unwrap();
+        assert_eq!(
+            long_bytes - short_bytes,
+            long.checked_crs_capacity() - short.checked_crs_capacity()
+        );
+    }
 }

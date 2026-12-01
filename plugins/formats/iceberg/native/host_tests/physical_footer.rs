@@ -346,7 +346,7 @@ fn ordinary_footer_repeated_parent_occurrences_and_real_thirty_two_item_windows_
                 },
                 true,
             )
-            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), (id + 1).to_string())].into())
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), (id + 1).to_string())])
         })
         .collect::<Vec<_>>();
     let schema = Arc::new(Schema::new(fields));

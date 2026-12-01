@@ -18,7 +18,6 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use datafusion::arrow::array::RecordBatch;
 use datafusion::arrow::datatypes::SchemaRef as ArrowSchemaRef;
 use datafusion::catalog::Session;
 use datafusion::datasource::source::DataSourceExec;
@@ -26,8 +25,6 @@ use datafusion::datasource::{TableProvider, TableType};
 use datafusion::error::Result;
 use datafusion::logical_expr::Expr;
 use datafusion::physical_plan::ExecutionPlan;
-use futures::TryStreamExt;
-use futures::stream::BoxStream;
 use iceberg::arrow::schema_to_arrow_schema;
 use iceberg::inspect::MetadataTableType;
 use iceberg::table::Table;
@@ -41,18 +38,13 @@ use crate::to_datafusion_error;
 pub struct IcebergMetadataTableProvider {
     table: Table,
     r#type: MetadataTableType,
+    schema: ArrowSchemaRef,
 }
 
 #[async_trait]
 impl TableProvider for IcebergMetadataTableProvider {
     fn schema(&self) -> ArrowSchemaRef {
-        let metadata_table = self.table.inspect();
-        let schema = match self.r#type {
-            MetadataTableType::Snapshots => metadata_table.snapshots().schema(),
-            MetadataTableType::Manifests => metadata_table.manifests().schema(),
-            MetadataTableType::History => metadata_table.history().schema(),
-        };
-        schema_to_arrow_schema(&schema).unwrap().into()
+        self.schema.clone()
     }
 
     fn table_type(&self) -> TableType {
@@ -62,7 +54,7 @@ impl TableProvider for IcebergMetadataTableProvider {
     async fn scan(
         &self,
         _state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         _filters: &[Expr],
         _limit: Option<usize>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
@@ -75,11 +67,24 @@ impl TableProvider for IcebergMetadataTableProvider {
 impl IcebergMetadataTableProvider {
     /// Creates a provider for the `metadata_type` metadata table of an
     /// already loaded table.
-    pub fn new(table: Table, metadata_type: MetadataTableType) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the metadata table's schema has no Arrow equivalent.
+    pub fn try_new(table: Table, metadata_type: MetadataTableType) -> Result<Self> {
+        let metadata_table = table.inspect();
+        let schema = match metadata_type {
+            MetadataTableType::Snapshots => metadata_table.snapshots().schema(),
+            MetadataTableType::Manifests => metadata_table.manifests().schema(),
+            MetadataTableType::History => metadata_table.history().schema(),
+        };
+        let schema =
+            Arc::new(schema_to_arrow_schema(&schema).map_err(to_datafusion_error)?);
+        Ok(Self {
             table,
             r#type: metadata_type,
-        }
+            schema,
+        })
     }
 
     /// The table whose metadata this provider reads.
@@ -90,17 +95,5 @@ impl IcebergMetadataTableProvider {
     /// Which metadata table of [`Self::table`] this provider reads.
     pub fn metadata_type(&self) -> &MetadataTableType {
         &self.r#type
-    }
-
-    pub async fn scan(self) -> Result<BoxStream<'static, Result<RecordBatch>>> {
-        let metadata_table = self.table.inspect();
-        let stream = match self.r#type {
-            MetadataTableType::Snapshots => metadata_table.snapshots().scan().await,
-            MetadataTableType::Manifests => metadata_table.manifests().scan().await,
-            MetadataTableType::History => metadata_table.history().scan().await,
-        }
-        .map_err(to_datafusion_error)?;
-        let stream = stream.map_err(to_datafusion_error);
-        Ok(Box::pin(stream))
     }
 }

@@ -21,9 +21,11 @@ use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::runtime_env::RuntimeEnv;
 use datafusion::execution::{SendableRecordBatchStream, TaskContext};
 use datafusion::logical_expr::{Expr, TableProviderFilterPushDown};
-use datafusion::physical_plan::metrics::{ExecutionPlanMetricsSet, MetricsSet};
+use datafusion::physical_plan::metrics::{ExecutionPlanMetricsSet, Metric};
 use iceberg::scan::ScanMetadataReader;
-use iceberg_datafusion::read::{IcebergDataSource, QueryScanStream, QueryScanStreamFactory};
+use iceberg_datafusion::read::{
+    IcebergDataSource, LazyFileScanTaskProvider, QueryScanStream, QueryScanStreamFactory,
+};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard, RetainedValueOwner};
 use prisena_plugin_sdk::blocking_source::{
@@ -190,40 +192,116 @@ impl fmt::Debug for PerScan {
 }
 
 // Complete locked source fields, not a private-layout mirror or an assumed
-// equal tuple. parking_lot0.12.5 RawMutex has only AtomicU8; lock_api0.4.14
-// Mutex has that raw lock and UnsafeCell<MetricsSet>. Round BOTH to the maximum
-// alignment to cover any Rust field order. No native pthread/Moka constructor.
+// equal tuple. datafusion-physical-expr-common 56.0.0 metrics/mod.rs:529-532
+// holds Arc<parking_lot::Mutex<Registry>>; snapshot.rs:13-29 Registry is
+// Vec<Arc<Metric>> plus PartitionIndex {usize, std HashMap<usize, Vec<usize>>},
+// all empty at Default, so only the Arc allocates. parking_lot 0.13.0 RawMutex
+// has only AtomicU8; lock_api 0.5.0 Mutex has that raw lock and
+// UnsafeCell<Registry>. Round every field to the maximum alignment to cover any
+// Rust field order. No native pthread/Moka constructor.
 fn empty_metrics_storage() -> std::result::Result<usize, m::Overflow> {
-    let align = Layout::new::<MetricsSet>()
-        .align()
-        .max(Layout::new::<AtomicU8>().align());
-    let size = m::add(
-        m::align(Layout::new::<MetricsSet>().size(), align)?,
-        m::align(Layout::new::<AtomicU8>().size(), align)?,
-    )?;
+    let fields = [
+        Layout::new::<Vec<Arc<Metric>>>(),
+        Layout::new::<usize>(),
+        Layout::new::<std::collections::HashMap<usize, Vec<usize>>>(),
+        Layout::new::<AtomicU8>(),
+    ];
+    let align = fields.iter().map(Layout::align).max().ok_or(m::Overflow)?;
+    let size = fields
+        .iter()
+        .try_fold(0, |n, field| m::add(n, m::align(field.size(), align)?))?;
     m::arc(Layout::from_size_align(size, align).map_err(|_| m::Overflow)?)
+}
+/// The official scan's planning-time TableScan stays in the quoted family:
+/// TableScanBuilder::build would parse a default name mapping (scan/mod.rs
+/// 406-411) and resolve reserved metadata names (scan/mod.rs 89-93), which the
+/// native planner refuses at open anyway; every FileIO clone copies an empty
+/// zero-capacity StorageConfig without allocating.
+fn official_scan_profile(
+    official: &iceberg_datafusion::IcebergStaticTableProvider,
+    projection: Option<&[usize]>,
+) -> bool {
+    let base = official.schema_ref();
+    let table = official.table();
+    let mut names = base
+        .fields()
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| projection.is_none_or(|indices| indices.contains(index)));
+    base.metadata().is_empty()
+        && projection.is_none_or(|p| p.iter().all(|&i| i < base.fields().len()))
+        && !table
+            .metadata()
+            .properties()
+            .contains_key("schema.name-mapping.default")
+        && table.file_io().config().props().capacity() == 0
+        && names.all(|(_, field)| !field.name().starts_with('_'))
 }
 /// Only this exact static provider's NEW source storage and native controls.
 /// Generic DataFusion operator/optimizer/task bookkeeping belongs to the
 /// existing shared engine contract; this does not subtract source payloads.
-fn scan_bytes(base: &Schema, projection: Option<&[usize]>) -> Result<usize> {
-    if base.metadata().capacity() != 0
-        || projection.is_some_and(|p| p.iter().any(|&i| i >= base.fields().len()))
-    {
+///
+/// datafusion-iceberg scan_now_with_stream_factory (static_table_provider.rs
+/// 174-203) builds the projected schema, lazy discovery
+/// (LazyFileScanTaskProvider::try_new, lazy.rs 123-148) with its official
+/// TableScan, the source's reader and the source itself, with no TaskContext.
+fn scan_bytes(
+    official: &iceberg_datafusion::IcebergStaticTableProvider,
+    projection: Option<&[usize]>,
+) -> Result<usize> {
+    fn exhausted<T>(_: T) -> DataFusionError {
         // Called only after the already-paid static refusal has been selected.
-        return Err(DataFusionError::ResourcesExhausted(String::new()));
+        DataFusionError::ResourcesExhausted(String::new())
     }
-    let count = projection.map_or(base.fields().len(), <[usize]>::len);
+    if !official_scan_profile(official, projection) {
+        return Err(exhausted(()));
+    }
+    let base = official.schema_ref();
+    let metadata = official.table().metadata();
+    let mut count = 0usize;
+    let mut name_bytes = 0usize;
+    let mut select_bytes = 0usize;
+    let mut each = |name: &str| -> Result<()> {
+        count += 1;
+        name_bytes = m::add(name_bytes, name.len()).map_err(exhausted)?;
+        // select() takes &String items: alloc 1.98.1 string.rs 2931-2946 has no
+        // &String specialization, so to_string pushes into String::new() and
+        // RawVec rounds the first growth up to 8 bytes.
+        select_bytes = m::add(select_bytes, name.len().max(8)).map_err(exhausted)?;
+        Ok(())
+    };
+    match projection {
+        Some(indices) => indices
+            .iter()
+            .try_for_each(|&index| each(base.field(index).name()))?,
+        None => base
+            .fields()
+            .iter()
+            .try_for_each(|field| each(field.name()))?,
+    }
+    let layouts = iceberg::scan::checked_inline_planning_layouts();
+    let named = |name: &str| {
+        layouts
+            .iter()
+            .find(|layout| layout.name == name)
+            .map(|layout| layout.layout)
+            .ok_or_else(|| exhausted(()))
+    };
+    let reader = iceberg::arrow::checked_reader_layouts();
     let mut n = m::sum(&[
-        m::arc(Layout::new::<ScanPayment>())
-            .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-        m::arc(Layout::new::<ScanFactory>())
-            .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-        m::arc(Layout::new::<PerScan>())
-            .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-        empty_metrics_storage().map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-        m::arc(Layout::new::<IcebergDataSource>())
-            .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
+        m::arc(Layout::new::<ScanPayment>()).map_err(exhausted)?,
+        m::arc(Layout::new::<ScanFactory>()).map_err(exhausted)?,
+        m::arc(Layout::new::<PerScan>()).map_err(exhausted)?,
+        // One empty set for PerScan and one for IcebergDataSource (scan.rs 253).
+        m::mul(2, empty_metrics_storage().map_err(exhausted)?).map_err(exhausted)?,
+        m::arc(Layout::new::<IcebergDataSource>()).map_err(exhausted)?,
+        m::arc(Layout::new::<LazyFileScanTaskProvider>()).map_err(exhausted)?,
+        m::arc(Layout::new::<iceberg::scan::TableScan>()).map_err(exhausted)?,
+        // ArrowReaderBuilder::build (reader/mod.rs 105-128): one ScanMetrics
+        // counter and one empty DeleteFilter state; concurrency is set, so no
+        // host probe. All maps start with zero capacity.
+        m::arc(reader.counter()).map_err(exhausted)?,
+        m::arc(reader.filter_state()).map_err(exhausted)?,
         // Table clone: this private fully-populated bootstrap constructor uses
         // NamespaceIdent(["prisena"]), name "data", no metadata_location, and
         // empty zero-capacity FileIO StorageConfig. Other Table histories are
@@ -231,35 +309,53 @@ fn scan_bytes(base: &Schema, projection: Option<&[usize]>) -> Result<usize> {
         Layout::new::<String>().size(),
         b"prisena".len(),
         b"data".len(),
-        m::vector(count, Layout::new::<String>())
-            .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
+        // Lazy discovery's exact name copies, then TableScanBuilder::select's.
+        m::vector(count, Layout::new::<String>()).map_err(exhausted)?,
+        name_bytes,
+        m::vector(count, Layout::new::<String>()).map_err(exhausted)?,
+        select_bytes,
     ])
-    .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?;
-    if let Some(indices) = projection {
+    .map_err(exhausted)?;
+    if official.snapshot_id().is_some() {
+        // scan/mod.rs 352-354 formats the not-found message eagerly: core 1.98.1
+        // fmt/mod.rs 754-805 pre-doubles the literal pieces and the widest i64
+        // still fits in that capacity.
+        n = m::add(
+            n,
+            m::mul(2, "Snapshot with id ".len() + " not found".len()).map_err(exhausted)?,
+        )
+        .map_err(exhausted)?;
+    }
+    if official.snapshot_id().is_some() || metadata.current_snapshot().is_some() {
+        // PlanContext (scan/mod.rs 397-441) over already-warmed schema caches:
+        // field ids, three empty planning caches and the sort-order map.
         n = m::sum(&[
             n,
-            m::mul(indices.len(), Layout::new::<usize>().size())
-                .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-            m::arc(Layout::new::<Schema>())
-                .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-            m::vector(count, Layout::new::<Arc<Field>>())
-                .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
-            m::arc(
-                Layout::array::<Arc<Field>>(count)
-                    .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
+            m::vector(count, Layout::new::<i32>()).map_err(exhausted)?,
+            m::arc(Layout::new::<Vec<i32>>()).map_err(exhausted)?,
+            m::arc(named("InlinePartitionFilterCache")?).map_err(exhausted)?,
+            m::arc(named("InlineManifestEvaluatorCache")?).map_err(exhausted)?,
+            m::arc(named("InlineExpressionEvaluatorCache")?).map_err(exhausted)?,
+            m::arc(Layout::new::<
+                std::collections::HashMap<i64, iceberg::spec::SortOrderRef>,
+            >())
+            .map_err(exhausted)?,
+            m::hash(
+                metadata.sort_orders_iter().len(),
+                Layout::new::<(i64, iceberg::spec::SortOrderRef)>(),
             )
-            .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?,
+            .map_err(exhausted)?,
         ])
-        .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?;
-        for &index in indices {
-            n = m::add(n, base.field(index).name().len())
-                .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?;
-        }
-    } else {
-        for field in base.fields() {
-            n = m::add(n, field.name().len())
-                .map_err(|_| DataFusionError::ResourcesExhausted(String::new()))?;
-        }
+        .map_err(exhausted)?;
+    }
+    if projection.is_some() {
+        n = m::sum(&[
+            n,
+            m::arc(Layout::new::<Schema>()).map_err(exhausted)?,
+            m::vector(count, Layout::new::<Arc<Field>>()).map_err(exhausted)?,
+            m::arc(Layout::array::<Arc<Field>>(count).map_err(exhausted)?).map_err(exhausted)?,
+        ])
+        .map_err(exhausted)?;
     }
     Ok(n)
 }
@@ -392,14 +488,21 @@ impl QueryScanStream for PerScan {
         _metrics: &ExecutionPlanMetricsSet,
         metadata: Option<Arc<dyn ScanMetadataReader>>,
     ) -> Result<SendableRecordBatchStream> {
+        // The opt-in scan keeps its table, snapshot, projection and predicate
+        // in lazy discovery; any other task provider is not this scan.
+        let discovery: &dyn std::any::Any = source.file_scan_task_provider();
+        let Some(discovery) = discovery.downcast_ref::<LazyFileScanTaskProvider>() else {
+            return Err(self.common.origin());
+        };
         if partition != 0
             || metadata.is_some()
-            || source.predicate().is_some()
+            || discovery.predicate().is_some()
             || !Arc::ptr_eq(&source.schema(), self.expected.schema())
-            || !self.common.provider.payment().owns_table(source.table())
-            || source.snapshot_id() != self.common.provider.official().snapshot_id()
-            || source.projection().len() != self.expected.schema().fields().len()
-            || source
+            || !Arc::ptr_eq(&discovery.schema(), self.expected.schema())
+            || !self.common.provider.payment().owns_table(discovery.table())
+            || discovery.snapshot_id() != self.common.provider.official().snapshot_id()
+            || discovery.projection().len() != self.expected.schema().fields().len()
+            || discovery
                 .projection()
                 .iter()
                 .zip(self.expected.schema().fields())
@@ -414,11 +517,11 @@ impl QueryScanStream for PerScan {
         let q = m::sum(&[
             m::arc(Layout::new::<OpenContext>())
                 .map_err(|_| self.common.funding(FundingError::Arithmetic))?,
-            m::mul(source.projection().len(), Layout::new::<String>().size())
+            m::mul(discovery.projection().len(), Layout::new::<String>().size())
                 .map_err(|_| self.common.funding(FundingError::Arithmetic))?,
         ])
         .map_err(|_| self.common.funding(FundingError::Arithmetic))?;
-        let q = source
+        let q = discovery
             .projection()
             .iter()
             .try_fold(q, |n, s| m::add(n, s.len()))
@@ -430,7 +533,7 @@ impl QueryScanStream for PerScan {
             .reserve(q)
             .map_err(|e| self.common.funding(e))?;
         let context = Arc::new(OpenContext {
-            projection: source.projection().to_vec(),
+            projection: discovery.projection().to_vec(),
             expected: self.expected.clone(),
             common: self.common.clone(),
             _payment: payment,
@@ -548,7 +651,7 @@ impl TableProvider for CheckedProvider {
     fn scan<'a, 'b, 'c, 'd, 'async_trait>(
         &'a self,
         session: &'b dyn Session,
-        projection: Option<&'c Vec<usize>>,
+        projection: Option<&'c [usize]>,
         filters: &'d [Expr],
         limit: Option<usize>,
     ) -> ScanFuture<'async_trait>
@@ -565,15 +668,11 @@ impl TableProvider for CheckedProvider {
             || {
                 self.common.session(session)?;
                 if !filters.is_empty()
-                    || projection.is_some_and(|p| {
-                        p.iter()
-                            .any(|&i| i >= self.common.provider.schema().fields().len())
-                    })
+                    || !official_scan_profile(self.common.provider.official(), projection)
                 {
                     return Err(self.common.profile());
                 }
-                let bytes =
-                    scan_bytes(self.common.provider.schema(), projection.map(Vec::as_slice))?;
+                let bytes = scan_bytes(self.common.provider.official(), projection)?;
                 let payment = self
                     .common
                     .source
@@ -588,7 +687,13 @@ impl TableProvider for CheckedProvider {
                 self.common
                     .provider
                     .official()
-                    .scan_now_with_stream_factory(projection, filters, limit, Some(factory))
+                    .scan_now_with_stream_factory(
+                        session,
+                        projection,
+                        filters,
+                        limit,
+                        Some(factory),
+                    )
             },
         )
     }

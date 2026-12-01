@@ -14,7 +14,7 @@ native-deflate = ["prisena-ocf/complete-native-deflate"]
 [dependencies]
 async-trait = "0.1"
 bytes = "1"
-datafusion = "=55.1.0"
+datafusion = "=56.0.0"
 futures = "0.3"
 iceberg = { path = "../crates/iceberg" }
 iceberg-datafusion = { path = "../../datafusion-iceberg/crates/datafusion" }
@@ -25,10 +25,10 @@ prisena-json = { path = "../../../crates/prisena-json" }
 
 [dev-dependencies]
 apache-avro = "=0.22.0"
-arrow-array = "=59.3.0"
-arrow-schema = "=59.3.0"
+arrow-array = "=60.2.0"
+arrow-schema = "=60.2.0"
 libc = "0.2"
-parquet = { version = "=59.3.0", features = ["arrow"] }
+parquet = { version = "=60.2.0", features = ["arrow"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
