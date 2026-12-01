@@ -16,7 +16,7 @@ import {
 import { documentColumnTone } from "../src/components/document/documentColumns";
 import { LEVEL_SLOTS } from "../src/components/primitives/levelTone";
 import {
-  PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_DELTA, PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_HUDI, PLUGIN_MANIFEST_ICEBERG,
+  PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_HUDI, PLUGIN_MANIFEST_ICEBERG,
   PLUGIN_MANIFEST_PAIMON, PLUGIN_MANIFEST_PARQUET,
 } from "../src/formats/frontend/manifests.generated";
 import { LEVEL_SLOTS as GENERATOR_LEVEL_SLOTS } from "../scripts/format-plugins";
@@ -208,7 +208,7 @@ describe("the recorded documents' drawn slots", () => {
 
   test("every icon name and mark id the recorded Parquet, CSV and table documents name resolves to a real binding", () => {
     for (const [recorded, targetKind] of [
-      [parquetDocument, "parquetFile"], [csvDocument, "csvFile"], [recordedDocument("delta"), "deltaTable"],
+      [parquetDocument, "parquetFile"], [csvDocument, "csvFile"],
       [recordedDocument("paimon"), "paimonTable"], [recordedDocument("hudi"), "hudiTable"],
     ] as const) {
       const glyphs = recordedGlyphs(recorded, targetKind);
@@ -327,7 +327,7 @@ describe("resolving a drawn slot", () => {
     // The table formats share Parquet's three slots for a held data file's
     // footer and take slot 4 for the table's data file, drawn with its own
     // glyph: the Shell's dataFile keeps its own level beside them (plan D4).
-    const tables = [PLUGIN_MANIFEST_DELTA, PLUGIN_MANIFEST_PAIMON, PLUGIN_MANIFEST_HUDI, PLUGIN_MANIFEST_ICEBERG];
+    const tables = [PLUGIN_MANIFEST_PAIMON, PLUGIN_MANIFEST_HUDI, PLUGIN_MANIFEST_ICEBERG];
     for (const manifest of tables) {
       expect(manifest.levels.map((level) => level.id)).toEqual(["rowGroup", "columnChunk", "page", "tableDataFile"]);
       expect(manifest.open.icon).toBe(manifest.targetKind);
@@ -336,7 +336,7 @@ describe("resolving a drawn slot", () => {
     expect(withTables.get("tableDataFile")).toBe("level-4");
     expect(withTables.get("dataFile")).toBe("dataFile");
     expect(withTables.get("rowGroup")).toBe("level-1");
-    expect(withTables.get("deltaTable")).toBe("file");
+    expect(withTables.get("paimonTable")).toBe("file");
     expect(withTables.get("tombstone")).toBeUndefined();
     // A table column draws its evidential tone, or its declared level's slot.
     expect(documentColumnTone({ level: "columnChunk" })).toBe("level-2");

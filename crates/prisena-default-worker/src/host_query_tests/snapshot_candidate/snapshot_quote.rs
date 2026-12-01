@@ -238,7 +238,7 @@ pub(super) fn quote_fresh_snapshot_component(
     if state.session_id().len() != 36
         || state.analyzer().rules.len() != 2
         || !state.analyzer().function_rewrites.is_empty()
-        || state.optimizers().len() != 25
+        || state.optimizers().len() != 26
         || state.physical_optimizers().len() != 21
     {
         return Err(SnapshotError::UnexpectedDefaultPipeline);

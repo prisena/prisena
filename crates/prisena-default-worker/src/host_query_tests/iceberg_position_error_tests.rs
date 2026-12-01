@@ -36,20 +36,14 @@ fn position_body_fixture(mode: PositionBody) -> CompleteSource {
         ),
     };
     let schema = Arc::new(Schema::new(vec![
-        Field::new("file_path", DataType::Utf8, true).with_metadata(
-            [(
-                PARQUET_FIELD_ID_META_KEY.to_owned(),
-                "2147483546".to_owned(),
-            )]
-            .into(),
-        ),
-        Field::new("pos", DataType::Int64, true).with_metadata(
-            [(
-                PARQUET_FIELD_ID_META_KEY.to_owned(),
-                "2147483545".to_owned(),
-            )]
-            .into(),
-        ),
+        Field::new("file_path", DataType::Utf8, true).with_metadata([(
+            PARQUET_FIELD_ID_META_KEY.to_owned(),
+            "2147483546".to_owned(),
+        )]),
+        Field::new("pos", DataType::Int64, true).with_metadata([(
+            PARQUET_FIELD_ID_META_KEY.to_owned(),
+            "2147483545".to_owned(),
+        )]),
     ]));
     let body = RecordBatch::try_new(
         schema.clone(),

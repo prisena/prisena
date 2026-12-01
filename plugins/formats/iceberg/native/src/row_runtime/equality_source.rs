@@ -66,7 +66,7 @@ pub(super) fn selected_deletes(task: &FileScanTask) -> bool {
     for delete in task.deletes() {
         if delete.file_format() != DataFileFormat::Parquet
             || delete.file_path().is_empty()
-            || delete.file_size_in_bytes() == 0
+            || delete.file_size_in_bytes().is_none_or(|size| size == 0)
             || delete.key_metadata().is_some()
             || delete.referenced_data_file().is_some()
             || delete.content_offset().is_some()
@@ -221,6 +221,8 @@ struct Facts {
     values: usize,
     scalars: usize,
     scalar_casts: usize,
+    filter_keys: usize,
+    filter_promotions: usize,
 }
 impl Facts {
     fn plus(self, other: Self) -> Result<Self, Refusal> {
@@ -233,6 +235,8 @@ impl Facts {
             values: math(m::add(self.values, other.values))?,
             scalars: math(m::add(self.scalars, other.scalars))?,
             scalar_casts: math(m::add(self.scalar_casts, other.scalar_casts))?,
+            filter_keys: math(m::add(self.filter_keys, other.filter_keys))?,
+            filter_promotions: math(m::add(self.filter_promotions, other.filter_promotions))?,
         })
     }
 }
@@ -336,7 +340,7 @@ fn file_profile(
         || ids.len() > MAX_FIELDS
         || file.arrow_schema.fields().len() != ids.len()
         || file.parquet_schema.num_columns() != ids.len()
-        || file.arrow_schema.metadata().capacity() != 0
+        || !file.arrow_schema.metadata().is_empty()
     {
         return false;
     }
@@ -443,6 +447,12 @@ fn parse_bytes<H>(file: &FileShape, batches: &[RecordBatch]) -> Result<usize, Re
         exact::<RecordBatch>(batches.len())?,
         mul(batches.len(), exact::<ArrayRef>(keys)?)?,
         mul(batches.len(), arc::<StructArray>()?)?,
+        // push_struct_nulls_down (caching_delete_file_loader.rs 972-999) rebuilds
+        // the root StructArray from a collected column Vec on every batch.
+        mul(
+            batches.len(),
+            sum(&[vector::<ArrayRef>(keys)?, arc::<StructArray>()?])?,
+        )?,
         mul(batches.len(), exact::<(ArrayRef, String, IceType)>(keys)?)?,
         mul(
             batches.len(),
@@ -518,9 +528,12 @@ pub(crate) fn delete_evolution_batch_bytes(
     }
     Ok(q)
 }
-/// Original try_cast_literal casts one logical Long scalar to physical Int32
-/// per applicable predicate/batch. Default-safe numeric unary creates values
-/// and validity round64 buffers/Bytes, typed array Arc, then Scalar<ArrayRef> Arc.
+/// Original try_cast_literal (arrow/reader/predicate_visitor.rs 891-909) casts
+/// one bound Int32 literal to the Int64 column the row filter's transformer
+/// promoted, per applicable leaf and filter batch, with safe=false. Arrow 60
+/// takes the infallible unary route (arrow-cast 60.2.0 cast/numeric.rs 10-32):
+/// one round64 values buffer and its Bytes, the typed array Arc, then the
+/// Scalar<ArrayRef> Arc. A second buffer/Bytes term is retained as an overcount.
 pub(crate) fn scalar_cast_bytes() -> Result<usize, Refusal> {
     sum(&[
         arc::<Int32Array>()?,
@@ -548,8 +561,10 @@ fn name_field<'a>(task: &'a FileScanTask, name: &str) -> Option<&'a iceberg::spe
 }
 /// Pure actual parsed tree/file guard. The checked compiler's paid temporary
 /// view binds affected logical Long keys to physical Int32. The original binder
-/// normalizes in-range values to Int and folds out-of-range NotEq to true;
-/// therefore this path makes no per-batch safe scalar cast requests.
+/// normalizes in-range values to Int and folds out-of-range NotEq to true. The
+/// row filter now converts its columns to the Task schema (row_filter.rs
+/// 73-89), so each remaining NotEq leaf on such a key casts its Int32 literal
+/// to the promoted Int64 column on every filter batch.
 pub(crate) fn scalar_cast_count(
     predicate: &Predicate,
     task: &FileScanTask,
@@ -573,10 +588,11 @@ pub(crate) fn scalar_cast_count(
                 (target.field_type.as_ref(), physical.map(|f| f.data_type())),
                 (Type::Primitive(PrimitiveType::Long), Some(DataType::Int32))
             ) {
-                if !matches!(v.literal().literal(), PrimitiveLiteral::Long(_)) {
+                let PrimitiveLiteral::Long(value) = v.literal().literal() else {
                     return Err(Refusal::ScalarProfile);
-                }
-                Ok(0) // Every i64 is normalized by the original binder.
+                };
+                // An out-of-range NotEq folds to true and leaves no leaf.
+                Ok(usize::from(i32::try_from(*value).is_ok()))
             } else {
                 Ok(0)
             }
@@ -617,47 +633,17 @@ pub(crate) fn binding_schema_bytes(
     if !fields.iter().any(|f| physical_binding_field(task, file, f)) {
         return Ok(0);
     }
-    let n = fields.len();
-    let layouts = iceberg::arrow::checked_reader_layouts();
+    // with_fields extends directly from the exact-size Map iterator: one
+    // builder Vec, no separately collected caller Vec or field-type Vec.
     let mut q = sum(&[
-        // with_fields extends directly from the exact-size Map iterator: one
-        // builder Vec, no separately collected caller Vec or field-type Vec.
-        vector::<Arc<iceberg::spec::NestedField>>(n)?,
+        super::projection_source::flat_schema_build_bytes(fields.iter().map(AsRef::as_ref))?,
         arc::<iceberg::spec::Schema>()?,
         math(m::hash(
             task.schema().identifier_field_ids().len(),
             Layout::new::<i32>(),
         ))?,
-        mul(n, math(m::arc(layouts.accessor()))?)?,
-        math(m::hash(n, layouts.accessor_entry()))?,
-        math(m::hash(
-            n,
-            Layout::new::<(i32, Arc<iceberg::spec::NestedField>)>(),
-        ))?,
-        math(m::hash(n, Layout::new::<(String, i32)>()))?, // full name
-        math(m::hash(mul(2, n)?, Layout::new::<(String, i32)>()))?, // short reserve(n)
-        math(m::hash(n, Layout::new::<(i32, String)>()))?, // into_iter collects reversed map
-        math(m::hash(n, Layout::new::<(String, i32)>()))?, // lowercase map
-        vector::<i32>(1)?, // flat index_parents push/pop; its result map stays empty
-        mul(2, vector::<String>(1)?)?, // flat name visitor's two reused stacks
     ])?;
     for field in fields {
-        if !matches!(field.field_type.as_ref(), Type::Primitive(_)) {
-            return Err(Refusal::ScalarProfile);
-        }
-        let name = field.name.len();
-        q = math(m::add(
-            q,
-            sum(&[
-                mul(2, name)?,                         // before_struct_field's two String copies
-                mul(2, Layout::new::<&str>().size())?, // chain(vec![name]) twice
-                mul(8, name.max(8))?, // both join String allocation/growth histories
-                name,                 // indexes() short-map key clone
-                // Locked str::to_lowercase can expand Unicode;12x source bytes
-                // plus geometric String requests covers the exact flat name path.
-                mul(4, mul(12, name)?.max(8))?,
-            ])?,
-        ))?;
         if physical_binding_field(task, file, field) {
             if field.initial_default.is_some() || field.write_default.is_some() {
                 return Err(Refusal::ScalarProfile);
@@ -667,13 +653,142 @@ pub(crate) fn binding_schema_bytes(
                 sum(&[
                     arc::<iceberg::spec::NestedField>()?,
                     Layout::new::<Type>().size(), // actual new Box<Type::Primitive(Int)>
-                    name,
+                    field.name.len(),
                     field.doc.as_ref().map_or(0, String::len),
                 ])?,
             ))?;
         }
     }
     Ok(q)
+}
+/// Equality key fields of this Task in table order: every field a selected
+/// equality delete names. The row filter reads at most these columns.
+fn key_fields(task: &FileScanTask) -> impl Iterator<Item = &iceberg::spec::NestedField> + Clone {
+    task.schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .filter(|field| {
+            task.deletes().iter().any(|delete| {
+                delete.file_type() == DataContentType::EqualityDeletes
+                    && delete
+                        .equality_ids()
+                        .is_some_and(|ids| ids.contains(&field.id))
+            })
+        })
+        .map(AsRef::as_ref)
+}
+/// NEW requests of get_row_filter (arrow/reader/row_filter.rs 43-89) beyond
+/// the converted predicate: each filter column keeps its field ID, and
+/// filter_schema (248-268) copies the key roots into a Schema, prunes it (the
+/// fresh roots struct is cloned whole) and builds the filter Schema behind an
+/// Arc, for a transformer the boxed ArrowPredicateFn captures beside the
+/// predicate. The first filter batch then builds that transformer's mapped
+/// and target schemas, maps and operations (record_batch_transformer.rs
+/// 848-1275), including their eager success-path messages.
+fn row_filter_bytes(task: &FileScanTask) -> Result<usize, Refusal> {
+    let keys = key_fields(task).count();
+    let layouts = iceberg::arrow::checked_reader_layouts();
+    let build = super::projection_source::flat_schema_build_bytes(key_fields(task))?;
+    let mapped = Layout::new::<(i32, (Arc<datafusion::arrow::datatypes::Field>, usize))>();
+    sum(&[
+        exact::<(usize, i32)>(keys)?, // columns with their field IDs
+        vector::<i32>(keys)?,         // unzipped field IDs
+        exact::<Arc<iceberg::spec::NestedField>>(keys)?, // roots
+        build,                        // roots Schema
+        math(m::hash(keys, Layout::new::<i32>()))?, // prune's selected set
+        exact::<Option<IceType>>(keys)?, // prune's visit results
+        mul(2, exact::<Arc<iceberg::spec::NestedField>>(keys)?)?, // selected, then struct clone
+        exact::<Arc<iceberg::spec::NestedField>>(keys)?, // pruned fields().to_vec()
+        build,                        // filter Schema
+        arc::<iceberg::spec::Schema>()?,
+        mul(2, exact::<i32>(keys)?)?, // root IDs and the transformer's copy
+        math(m::align(layouts.transformer().size(), 8))?,
+        // First filter batch.
+        super::bootstrap::flat_arrow_fields_bytes(key_fields(task))
+            .map_err(|_| Refusal::ScalarProfile)?,
+        mul(2, math(m::hash(keys, mapped))?)?, // mapped and source field maps
+        vector::<Arc<datafusion::arrow::datatypes::Field>>(keys)?,
+        math(m::arc(
+            Layout::array::<Arc<datafusion::arrow::datatypes::Field>>(keys)
+                .map_err(|_| Refusal::Arithmetic)?,
+        ))?,
+        arc::<ArrowSchema>()?,
+        math(m::vector(keys, layouts.column_source()))?,
+        mul(
+            keys,
+            sum(&[
+                "field not found".len(),
+                mul(4, "could not find field ".len() + 11 + " in schema".len())?,
+                "Field not found in snapshot schema".len(),
+            ])?,
+        )?,
+    ])
+}
+/// residual_for_missing_fields (arrow/reader/predicate_visitor.rs 209-262)
+/// runs only when a predicate field is absent from the data file (reader/
+/// checked.rs 885-900). It clones the bound tree, builds the Task's identity
+/// constants map (record_batch_transformer.rs 81-139) and one Struct row over
+/// the schema. Absent keys are optional here, with no initial-default and no
+/// live identity constant (data_profile and the identity fold), so no leaf
+/// becomes a constant and the clone itself is returned.
+fn residual_bytes(
+    facts: Facts,
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+) -> Result<usize, Refusal> {
+    let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    let absent = key_fields(task).any(|field| {
+        !file.arrow_schema.fields().iter().any(|physical| {
+            super::projection_source::canonical_id(physical.metadata().get(key), field.id)
+        })
+    });
+    if !absent {
+        return Ok(0);
+    }
+    let mut constants = 0usize;
+    let mut strings = 0usize;
+    if let (Some(spec), Some(partition)) = (task.partition_spec(), task.partition()) {
+        for (part, value) in spec.fields().iter().zip(partition.fields()) {
+            if part.transform != iceberg::spec::Transform::Identity
+                || task.schema().field_by_id(part.source_id).is_none()
+            {
+                continue;
+            }
+            match value {
+                Some(Literal::Primitive(PrimitiveLiteral::String(value))) => {
+                    constants = math(m::add(constants, 1))?;
+                    strings = math(m::add(strings, value.len()))?;
+                }
+                Some(Literal::Primitive(_)) => constants = math(m::add(constants, 1))?,
+                _ => (),
+            }
+        }
+    }
+    sum(&[
+        mul(
+            mul(2, facts.logical)?,
+            Layout::new::<BoundPredicate>().size(),
+        )?,
+        facts.names,
+        facts.values,
+        math(m::hash(
+            constants,
+            Layout::new::<(i32, iceberg::spec::Datum)>(),
+        ))?,
+        strings,
+        exact::<Option<Literal>>(task.schema().as_struct().fields().len())?,
+    ])
+}
+/// Physical Int32 keys bound as Long that the row filter's transformer
+/// promotes to the filter schema's Int64 on every filter batch.
+fn promoted_keys(task: &FileScanTask, file: &CheckedParquetFile) -> usize {
+    task.schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .filter(|field| physical_binding_field(task, file, field))
+        .count()
 }
 fn compiler_bytes<H>(
     facts: Facts,
@@ -693,6 +808,8 @@ fn compiler_bytes<H>(
     let mut q = sum(&[
         payment_bytes::<H>(false)?,
         binding_schema_bytes(task, file)?,
+        row_filter_bytes(task)?,
+        residual_bytes(facts, task, file)?,
         // Clone original unbound tree, combine files, then bind its real
         // logical nodes. No rewrite_not constructor runs on this source path.
         mul(mul(2, facts.logical)?, Layout::new::<Predicate>().size())?,
@@ -785,6 +902,14 @@ pub(super) fn batch_bytes<H: Send + Sync + 'static>(
     sum(&[
         mul(facts.logical, exact::<ArrayRef>(width)?)?,
         mul(facts.scalar_casts, scalar_cast_bytes()?)?,
+        // The filter's transformer (row_filter.rs 73-89; record_batch_transformer.rs
+        // 798-839, 1292-1367) returns a new column Vec unless it passes the
+        // batch through, and promotes each physical Int32 key to Int64.
+        vector::<ArrayRef>(facts.filter_keys)?,
+        mul(
+            facts.filter_promotions,
+            super::evolution_source::promote_int32_bytes(rows)?,
+        )?,
         mul(mul(3, facts.nodes)?, math(m::add(bitmap, owner))?)?,
         vector::<usize>(width)?,
         exact::<ArrayRef>(width)?,
@@ -993,6 +1118,8 @@ impl<H: Send + Sync + 'static, R: Fn(FundingError) -> iceberg::Error + Send + Sy
             .nodes
             .checked_add(count.saturating_sub(1))
             .ok_or_else(|| self.equality_refusal())?;
+        facts.filter_keys = key_fields(task).count();
+        facts.filter_promotions = promoted_keys(task, file);
         let payment = self.issue(compiler_bytes::<H>(facts, task, file).and_then(|q| {
             sum(&[
                 q,

@@ -20,6 +20,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use datafusion::arrow::datatypes::SchemaRef as ArrowSchemaRef;
 use datafusion::catalog::Session;
+use datafusion::common::utils::project_schema;
 use datafusion::common::{exec_datafusion_err, not_impl_err};
 use datafusion::datasource::source::DataSourceExec;
 use datafusion::datasource::{TableProvider, TableType};
@@ -31,7 +32,10 @@ use iceberg::arrow::schema_to_arrow_schema;
 use iceberg::table::Table;
 
 use crate::error::to_datafusion_error;
-use crate::read::IcebergDataSource;
+use crate::read::{
+    FileScanTaskProviderBuilder, IcebergDataSource, LazyFileScanTaskProvider,
+    QueryMetadataReaderFactory, QueryScanStreamFactory, convert_filters_to_predicate,
+};
 
 /// Static table provider for read-only snapshot access.
 ///
@@ -40,7 +44,7 @@ use crate::read::IcebergDataSource;
 /// or when you want to avoid catalog overhead.
 ///
 /// For catalog-backed tables with write support and automatic refresh, use
-/// [`IcebergTableProvider`](super::IcebergCatalogTableProvider) instead.
+/// [`IcebergCatalogTableProvider`](super::IcebergCatalogTableProvider) instead.
 #[derive(Debug, Clone)]
 pub struct IcebergStaticTableProvider {
     /// The static table instance (never refreshed)
@@ -49,8 +53,8 @@ pub struct IcebergStaticTableProvider {
     snapshot_id: Option<i64>,
     /// A reference-counted arrow `Schema`
     schema: ArrowSchemaRef,
-    metadata_reader_factory: Option<Arc<dyn crate::read::QueryMetadataReaderFactory>>,
-    scan_stream_factory: Option<Arc<dyn crate::read::QueryScanStreamFactory>>,
+    metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+    scan_stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
     residual_filters: bool,
 }
 
@@ -58,14 +62,7 @@ impl IcebergStaticTableProvider {
     /// Creates a static provider from a table instance.
     ///
     /// Uses the table's current snapshot for all queries. Does not support write operations.
-    pub async fn try_new_from_table(table: Table) -> Result<Self> {
-        Self::try_new_from_table_now(table)
-    }
-
-    /// Synchronous form of the same current-schema conversion. Native callers
-    /// must separately prove canonical explicit-empty or selected source
-    /// semantics and prior payment; this API invents no snapshot/rows/grant.
-    pub fn try_new_from_table_now(table: Table) -> Result<Self> {
+    pub fn try_new_from_table(table: Table) -> Result<Self> {
         let schema = Arc::new(
             schema_to_arrow_schema(table.metadata().current_schema())
                 .map_err(to_datafusion_error)?,
@@ -84,14 +81,7 @@ impl IcebergStaticTableProvider {
     ///
     /// Queries the specified snapshot for all operations. Useful for time-travel queries.
     /// Does not support write operations.
-    pub async fn try_new_from_table_snapshot(table: Table, snapshot_id: i64) -> Result<Self> {
-        Self::try_new_from_table_snapshot_now(table, snapshot_id)
-    }
-
-    /// Synchronous form of the same snapshot constructor. It performs the same
-    /// official schema conversion without a scheduler or opaque async-future
-    /// allocation. Caller source, payment and alias obligations are unchanged.
-    pub fn try_new_from_table_snapshot_now(table: Table, snapshot_id: i64) -> Result<Self> {
+    pub fn try_new_from_table_snapshot(table: Table, snapshot_id: i64) -> Result<Self> {
         let snapshot = table
             .metadata()
             .snapshot_by_id(snapshot_id)
@@ -104,7 +94,8 @@ impl IcebergStaticTableProvider {
         let table_schema = snapshot
             .schema(table.metadata())
             .map_err(to_datafusion_error)?;
-        let schema = Arc::new(schema_to_arrow_schema(&table_schema).map_err(to_datafusion_error)?);
+        let schema =
+            Arc::new(schema_to_arrow_schema(&table_schema).map_err(to_datafusion_error)?);
         Ok(IcebergStaticTableProvider {
             table,
             snapshot_id: Some(snapshot_id),
@@ -120,7 +111,7 @@ impl IcebergStaticTableProvider {
     /// This changes no data-file reader and grants no native row authority.
     pub fn with_metadata_reader_factory(
         mut self,
-        factory: Arc<dyn crate::read::QueryMetadataReaderFactory>,
+        factory: Arc<dyn QueryMetadataReaderFactory>,
     ) -> Self {
         self.metadata_reader_factory = Some(factory);
         self
@@ -132,7 +123,7 @@ impl IcebergStaticTableProvider {
     /// checked decoding, source activity and final fences are still required.
     pub fn with_scan_stream_factory(
         mut self,
-        factory: Arc<dyn crate::read::QueryScanStreamFactory>,
+        factory: Arc<dyn QueryScanStreamFactory>,
     ) -> Self {
         self.scan_stream_factory = Some(factory);
         self
@@ -152,19 +143,21 @@ impl IcebergStaticTableProvider {
         &self.schema
     }
 
-    /// Synchronous body of the same official read-only scan. The selected
-    /// DataSourceExec, projection/filter/fetch and scan-local metrics are
-    /// unchanged. Native callers must pay before entering it and retain all
-    /// constructor/schema owners; this is not a source or budget capability.
-    /// Keeping this body synchronous permits its caller to reserve the actual
-    /// trait-return future Box before allocating it, without a second plan.
+    /// Synchronous body of the same official read-only scan with lazy file
+    /// discovery. The selected DataSourceExec, projection/filter/fetch and
+    /// scan-local metrics are unchanged. Native callers must pay before entering it
+    /// and retain all constructor/schema owners; this is not a source or budget
+    /// capability. Keeping this body synchronous permits its caller to reserve the
+    /// actual trait-return future Box before allocating it, without a second plan.
     pub fn scan_now(
         &self,
-        projection: Option<&Vec<usize>>,
+        state: &dyn Session,
+        projection: Option<&[usize]>,
         filters: &[Expr],
         limit: Option<usize>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
         self.scan_now_with_stream_factory(
+            state,
             projection,
             filters,
             limit,
@@ -174,29 +167,48 @@ impl IcebergStaticTableProvider {
 
     /// Same synchronous scan with a per-call native factory. The factory is
     /// moved into this one source; it does not mutate the provider or install
-    /// shared pending state. Defaults delegate here with their existing field.
+    /// shared pending state. Discovery stays lazy whatever the session's
+    /// `eager_file_planning`, so no file is discovered with the raw reader while
+    /// planning, and no task context is built. Defaults delegate here with their
+    /// existing field.
     pub fn scan_now_with_stream_factory(
         &self,
-        projection: Option<&Vec<usize>>,
+        state: &dyn Session,
+        projection: Option<&[usize]>,
         filters: &[Expr],
         limit: Option<usize>,
-        stream_factory: Option<Arc<dyn crate::read::QueryScanStreamFactory>>,
+        stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
+        self.refuse_pushed_filters(filters)?;
+        // Use cached table (no refresh).
+        let schema = project_schema(&self.schema, projection)?;
+        let tasks = LazyFileScanTaskProvider::try_new(
+            self.table.clone(),
+            Arc::clone(&schema),
+            self.snapshot_id,
+            convert_filters_to_predicate(filters),
+        )?;
+        let source = IcebergDataSource::builder(
+            state.config(),
+            schema,
+            self.table.file_io().clone(),
+            self.table.reader_builder(),
+            Arc::new(tasks),
+        )
+        .with_metadata_reader_factory(self.metadata_reader_factory.clone())
+        .with_scan_stream_factory(stream_factory)
+        .with_fetch(limit)
+        .build()?;
+        Ok(DataSourceExec::from_data_source(source))
+    }
+
+    fn refuse_pushed_filters(&self, filters: &[Expr]) -> Result<()> {
         if self.residual_filters && !filters.is_empty() {
             return Err(datafusion::error::DataFusionError::Plan(
                 "Residual-only Iceberg provider received pushed filters".to_owned(),
             ));
         }
-        // Use cached table (no refresh)
-        let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
-            .with_snapshot_id(self.snapshot_id)
-            .with_metadata_reader_factory(self.metadata_reader_factory.clone())
-            .with_scan_stream_factory(stream_factory)
-            .with_projection(projection)
-            .with_filters(filters)
-            .with_fetch(limit)
-            .build()?;
-        Ok(DataSourceExec::from_data_source(source))
+        Ok(())
     }
 
     /// The table as loaded when this provider was built.
@@ -223,12 +235,36 @@ impl TableProvider for IcebergStaticTableProvider {
 
     async fn scan(
         &self,
-        _state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        state: &dyn Session,
+        projection: Option<&[usize]>,
         filters: &[Expr],
         limit: Option<usize>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
-        self.scan_now(projection, filters, limit)
+        if self.metadata_reader_factory.is_some() || self.scan_stream_factory.is_some() {
+            return self.scan_now(state, projection, filters, limit);
+        }
+        self.refuse_pushed_filters(filters)?;
+        // Use cached table (no refresh).
+        let schema = project_schema(&self.schema, projection)?;
+        let tasks = FileScanTaskProviderBuilder::new(
+            state.task_ctx(),
+            self.table.clone(),
+            Arc::clone(&schema),
+        )
+        .with_snapshot_id(self.snapshot_id)
+        .with_filters(filters)
+        .build()
+        .await?;
+        let source = IcebergDataSource::builder(
+            state.config(),
+            schema,
+            self.table.file_io().clone(),
+            self.table.reader_builder(),
+            tasks,
+        )
+        .with_fetch(limit)
+        .build()?;
+        Ok(DataSourceExec::from_data_source(source))
     }
 
     fn supports_filters_pushdown(
@@ -237,12 +273,14 @@ impl TableProvider for IcebergStaticTableProvider {
     ) -> Result<Vec<TableProviderFilterPushDown>> {
         // The residual-only route is explicit; ordinary providers retain the
         // original Inexact behavior and official predicate conversion.
-        let policy = if self.residual_filters {
-            TableProviderFilterPushDown::Unsupported
-        } else {
-            TableProviderFilterPushDown::Inexact
-        };
-        Ok(vec![policy; filters.len()])
+        if self.residual_filters {
+            return Ok(vec![
+                TableProviderFilterPushDown::Unsupported;
+                filters.len()
+            ]);
+        }
+        // Push down all filters, as a single source of truth, the scanner will drop the filters which couldn't be push down
+        Ok(vec![TableProviderFilterPushDown::Inexact; filters.len()])
     }
 
     async fn insert_into(
@@ -253,7 +291,7 @@ impl TableProvider for IcebergStaticTableProvider {
     ) -> Result<Arc<dyn ExecutionPlan>> {
         not_impl_err!(
             "Write operations are not supported on IcebergStaticTableProvider. \
-             Use IcebergTableProvider with a catalog for write support."
+             Use IcebergCatalogTableProvider with a catalog for write support."
         )
     }
 }
@@ -269,13 +307,13 @@ mod tests {
     use iceberg::table::{StaticTable, Table};
 
     use super::*;
+    use crate::read::IcebergDataSource;
 
     #[tokio::test]
     async fn test_static_provider_from_table() {
         let table = get_test_table_from_metadata_file().await;
-        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
-            .await
-            .unwrap();
+        let table_provider =
+            IcebergStaticTableProvider::try_new_from_table(table.clone()).unwrap();
         let ctx = SessionContext::new();
         ctx.register_table("mytable", Arc::new(table_provider))
             .unwrap();
@@ -298,10 +336,11 @@ mod tests {
     async fn test_static_provider_from_snapshot() {
         let table = get_test_table_from_metadata_file().await;
         let snapshot_id = table.metadata().snapshots().next().unwrap().snapshot_id();
-        let table_provider =
-            IcebergStaticTableProvider::try_new_from_table_snapshot(table.clone(), snapshot_id)
-                .await
-                .unwrap();
+        let table_provider = IcebergStaticTableProvider::try_new_from_table_snapshot(
+            table.clone(),
+            snapshot_id,
+        )
+        .unwrap();
         let ctx = SessionContext::new();
         ctx.register_table("mytable", Arc::new(table_provider))
             .unwrap();
@@ -323,9 +362,8 @@ mod tests {
     #[tokio::test]
     async fn test_static_provider_rejects_writes() {
         let table = get_test_table_from_metadata_file().await;
-        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
-            .await
-            .unwrap();
+        let table_provider =
+            IcebergStaticTableProvider::try_new_from_table(table.clone()).unwrap();
         let ctx = SessionContext::new();
         ctx.register_table("mytable", Arc::new(table_provider))
             .unwrap();
@@ -346,9 +384,8 @@ mod tests {
     #[tokio::test]
     async fn test_static_provider_scan() {
         let table = get_test_table_from_metadata_file().await;
-        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
-            .await
-            .unwrap();
+        let table_provider =
+            IcebergStaticTableProvider::try_new_from_table(table.clone()).unwrap();
         let ctx = SessionContext::new();
         ctx.register_table("mytable", Arc::new(table_provider))
             .unwrap();
@@ -364,9 +401,8 @@ mod tests {
         use datafusion::datasource::TableProvider;
 
         let table = get_test_table_from_metadata_file().await;
-        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
-            .await
-            .unwrap();
+        let table_provider =
+            IcebergStaticTableProvider::try_new_from_table(table.clone()).unwrap();
 
         let ctx = SessionContext::new();
         let state = ctx.state();
@@ -398,9 +434,8 @@ mod tests {
         use datafusion::datasource::TableProvider;
 
         let table = get_test_table_from_metadata_file().await;
-        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
-            .await
-            .unwrap();
+        let table_provider =
+            IcebergStaticTableProvider::try_new_from_table(table.clone()).unwrap();
 
         let ctx = SessionContext::new();
         let state = ctx.state();
@@ -432,11 +467,15 @@ mod tests {
             metadata_file_name
         );
         let file_io = FileIO::new_with_fs();
-        let static_identifier = TableIdent::from_strs(["static_ns", "static_table"]).unwrap();
-        let static_table =
-            StaticTable::from_metadata_file(&metadata_file_path, static_identifier, file_io)
-                .await
-                .unwrap();
+        let static_identifier =
+            TableIdent::from_strs(["static_ns", "static_table"]).unwrap();
+        let static_table = StaticTable::from_metadata_file(
+            &metadata_file_path,
+            static_identifier,
+            file_io,
+        )
+        .await
+        .unwrap();
         static_table.into_table()
     }
 }

@@ -105,14 +105,15 @@ impl PreparedLocalContext {
 }
 
 /// Created only immediately after the SDK's actual default constructor. These
-/// fixed arrays retain the original 48 allocations, preventing pointer reuse.
+/// fixed arrays retain the original 49 allocations (DataFusion 56: 2 analyzer, 26
+/// logical and 21 physical rules), preventing pointer reuse.
 /// Capturing clones Arc counters; it creates no alternate rule/config/planner.
 pub(crate) struct CentralDefaultOrigin<'a> {
     session: &'a SessionContext,
     task: &'a Arc<TaskContext>,
     runtime: &'a Runtime,
     analyzer: [Arc<dyn AnalyzerRule + Send + Sync>; 2],
-    logical: [Arc<dyn OptimizerRule + Send + Sync>; 25],
+    logical: [Arc<dyn OptimizerRule + Send + Sync>; 26],
     physical: [Arc<dyn PhysicalOptimizerRule + Send + Sync>; 21],
     planner: Arc<dyn QueryPlanner + Send + Sync>,
     task_session_id_bytes: usize,
@@ -129,7 +130,7 @@ impl<'a> CentralDefaultOrigin<'a> {
             .ok_or(LocalContextOriginError::StateBusy)?;
         if state.analyzer().rules.len() != 2
             || !state.analyzer().function_rewrites().is_empty()
-            || state.optimizers().len() != 25
+            || state.optimizers().len() != 26
             || state.physical_optimizers().len() != 21
         {
             return Err(LocalContextOriginError::NotOriginalDefaultRules);

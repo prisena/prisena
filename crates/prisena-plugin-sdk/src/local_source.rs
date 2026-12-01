@@ -435,6 +435,8 @@ impl ObjectStore for ScanStore {
             meta,
             range,
             attributes: Attributes::default(),
+            // A local descriptor carries no transport response to extend.
+            extensions: Default::default(),
         })
     }
 
@@ -466,6 +468,7 @@ impl ObjectStore for ScanStore {
         Ok(ListResult {
             common_prefixes: Vec::new(),
             objects,
+            extensions: Default::default(),
         })
     }
 

@@ -482,7 +482,7 @@ impl TableProvider for Table {
     fn scan<'a, 'b, 'c, 'd, 'future>(
         &'a self,
         state: &'b dyn Session,
-        projection: Option<&'c Vec<usize>>,
+        projection: Option<&'c [usize]>,
         filters: &'d [Expr],
         limit: Option<usize>,
     ) -> Pin<Box<dyn Future<Output = EngineResult<Arc<dyn ExecutionPlan>>> + Send + 'future>>
@@ -538,6 +538,15 @@ impl ExecutionPlan for Exec {
     }
     fn children(&self) -> Vec<&Arc<dyn ExecutionPlan>> {
         vec![&self.inner]
+    }
+    // A transparent observer must see the native scan's own batches. Asking
+    // for input partitioning lets DataFusion plan a RepartitionExec beneath
+    // it, which since DataFusion 56 coalesces small batches into new buffers.
+    fn benefits_from_input_partitioning(&self) -> Vec<bool> {
+        vec![false]
+    }
+    fn maintains_input_order(&self) -> Vec<bool> {
+        vec![true]
     }
     fn with_new_children(
         self: Arc<Self>,

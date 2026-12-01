@@ -34,14 +34,12 @@ generate = ["prisena-plugin-parquet?/generate"]
 remote-sources = ["prisena-plugin-parquet?/remote-sources"]
 test-support = [
     "prisena-plugin-avro?/test-support",
-    "prisena-plugin-delta?/test-support",
     "prisena-plugin-hudi?/test-support",
     "prisena-plugin-iceberg?/test-support",
     "prisena-plugin-paimon?/test-support",
 ]
 plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-csv = ["dep:prisena-plugin-csv"]
-plugin-delta = ["dep:prisena-plugin-delta"]
 plugin-duckdb = ["dep:prisena-plugin-duckdb"]
 plugin-hudi = ["dep:prisena-plugin-hudi"]
 plugin-iceberg = ["dep:prisena-plugin-iceberg"]
@@ -69,7 +67,6 @@ prisena-model = { path = "../prisena-model", features = ["arrow"] }
 # BEGIN GENERATED PLUGIN DEPENDENCIES
 prisena-plugin-avro = { path = "../../plugins/formats/avro/native", optional = true }
 prisena-plugin-csv = { path = "../../plugins/formats/csv/native", optional = true }
-prisena-plugin-delta = { path = "../../plugins/formats/delta/native", optional = true }
 prisena-plugin-duckdb = { path = "../../plugins/formats/duckdb/native", optional = true }
 prisena-plugin-hudi = { path = "../../plugins/formats/hudi/native", optional = true }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", optional = true }
@@ -101,3 +98,9 @@ prisena-storage-access = { path = "../prisena-storage-access" }
 # The Query runtime probes bind a written Parquet file by its URL.
 url = "2.5.8"
 zeroize = "=1.9.0"
+
+[lints.rust]
+# ADR-0301 parks the Delta plugin under plugins/paused until deltalake-core
+# publishes a DataFusion 56 release. Its Worker tests stay behind
+# `feature = "plugin-delta"`, which no build defines while it is paused.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("plugin-delta"))'] }

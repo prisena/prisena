@@ -1,5 +1,12 @@
 # Delta provider read-context source
 
+> **Paused (2026-12-01):** this 1.1.2 snapshot requires DataFusion 55, and
+> [ADR-0301](../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> moves the application to DataFusion 56. The Delta plugin is parked under
+> [`plugins/paused/delta`](../../plugins/paused/delta/README.md) and the root
+> manifest no longer selects or patches `deltalake-core`, so nothing builds
+> this snapshot until a DataFusion 56 release replaces it.
+
 ## Current ordinary local read-only integration — scoped native f985
 
 The normal local table implementation invokes this checked source on its finite

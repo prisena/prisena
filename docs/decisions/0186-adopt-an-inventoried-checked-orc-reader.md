@@ -1,3 +1,11 @@
+> **Arrow 60 follow-up (2026-12-01):**
+> [ADR-0301](0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> adds one more maintained manifest delta. No published orc-rust release
+> requires Arrow 60 yet, so the manifests raise `arrow` from 59.0 to 60.0 and
+> the dev-only `arrow-ipc` / `arrow-json` from 58.0 to 60.0, as the open
+> upstream upgrade datafusion-contrib/orc-rust#91 does. The published sources
+> compile unchanged.
+
 # ADR-0186: Adopt an inventoried checked ORC reader
 
 - **Status:** Accepted on 2026-10-21 under the owner's instruction to finish

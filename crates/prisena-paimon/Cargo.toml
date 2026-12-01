@@ -16,7 +16,7 @@ metadata-zstd = ["dep:zstd-safe"]
 prisena-json = { path = "../prisena-json" }
 prisena-ocf = { path = "../prisena-ocf" }
 serde_json = "1"
-zstd-safe = { version = "=7.2.4", default-features = false, features = ["experimental", "std"], optional = true }
+zstd-safe = { version = "=7.4.2", default-features = false, features = ["experimental", "std"], optional = true }
 
 [dev-dependencies]
-zstd = "=0.13.3"
+zstd = "=0.13.6"

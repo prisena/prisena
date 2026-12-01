@@ -11,11 +11,11 @@ import json
 from pathlib import Path
 import tarfile
 
-PACKAGE = "arrow-avro-59.3.0"
-ARCHIVE_SHA256 = "9145b685d586482102e4fe3d40349fe00086c0b219d51cae9daaead4698849ea"
+PACKAGE = "arrow-avro-60.2.0"
+ARCHIVE_SHA256 = "ee843c3d6581309f43323ddb6a6e4a3a5e03b7318874128e3ab6eb6fda631ea3"
 PATCHED = {
     "src/codec.rs", "src/compression.rs", "src/reader/block.rs",
-    "src/reader/cursor.rs", "src/reader/header.rs", "src/reader/mod.rs",
+    "src/reader/cursor.rs", "src/reader/mod.rs",
     "src/reader/record.rs",
 }
 EXTRA = {"README.prisena.md", "source-inventory.json", "checked-reader.patch", "verify-source.py"}

@@ -694,7 +694,7 @@ Source: networking error
         // Composes with builder methods like `.with_source`.
         let err = invalid_data!("wrapping").with_source(anyhow!("root cause"));
         assert_eq!(err.kind(), ErrorKind::DataInvalid);
-        assert!(err.source.is_some());
+        assert!(err.details.source().is_some());
     }
 
     /// Backtrace contains build information, so we just assert the header of error content.

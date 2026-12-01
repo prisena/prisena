@@ -111,7 +111,7 @@ pub(super) const REQUIRED: [Required; 9] = [
 pub(super) fn borrowed_default_precheck(
     state: &datafusion::execution::context::SessionState,
 ) -> Result<()> {
-    const LOGICAL: [&str; 25] = [
+    const LOGICAL: [&str; 26] = [
         "rewrite_set_comparison",
         "optimize_unions",
         "unions_to_filter",
@@ -131,6 +131,7 @@ pub(super) fn borrowed_default_precheck(
         "eliminate_outer_join",
         "push_down_limit",
         "push_down_filter",
+        "eliminate_aggregate_distinct",
         "single_distinct_aggregation_to_group_by",
         "eliminate_group_by_constant",
         "common_sub_expression_eliminate",
@@ -144,7 +145,7 @@ pub(super) fn borrowed_default_precheck(
         || analyzer.rules.len() != 2
         || analyzer.rules[0].name() != "resolve_grouping_function"
         || analyzer.rules[1].name() != "type_coercion"
-        || state.optimizers().len() != 25
+        || state.optimizers().len() != 26
         || state.physical_optimizers().len() != 21
         || state
             .optimizers()
@@ -188,7 +189,8 @@ impl Dimensions {
         if !(1..=16).contains(&schema.fields().len()) || !(1..=16).contains(&adds) {
             return Err(Error::Shape);
         }
-        if !schema.metadata().is_empty() || schema.metadata().capacity() != 0 {
+        // An empty Arrow 60 `Metadata` holds no map, so it owns no storage.
+        if !schema.metadata().is_empty() {
             return Err(Error::Metadata);
         }
         let mut name_bytes = 0;
@@ -203,7 +205,7 @@ impl Dimensions {
             ) {
                 return Err(Error::Shape);
             }
-            if !field.metadata().is_empty() || field.metadata().capacity() != 0 {
+            if !field.metadata().is_empty() {
                 return Err(Error::Metadata);
             }
             if field.name().is_empty()
@@ -255,7 +257,7 @@ pub(super) fn counts(d: Dimensions, debug_invariants: bool) -> Result<Counts> {
     // Pass0 installs scan.fetch and Some(all), pass1 repeats the same signature.
     // An earlier signature collision can only reduce work; it cannot add pass2.
     let p = 2;
-    let debug_checks = if debug_invariants { mul(25, p)? } else { 0 };
+    let debug_checks = if debug_invariants { mul(26, p)? } else { 0 };
     Ok(Counts {
         passes_upper: p,
         schema_callbacks_upper: add(2, mul(2, p)?)?,

@@ -120,7 +120,7 @@ fn native_provider_projects_before_decode_and_zero_columns_count_real_rows() {
     assert_eq!(catalog.tables.len(), 1);
     let provider = &catalog.tables[0].provider;
     let plan = provider
-        .scan(&context.state(), Some(&vec![0]), &[], None)
+        .scan(&context.state(), Some(&[0]), &[], None)
         .await
         .unwrap();
     let batches = collect(plan, Arc::clone(&task)).await.unwrap();
@@ -133,7 +133,7 @@ fn native_provider_projects_before_decode_and_zero_columns_count_real_rows() {
     assert_eq!(ids.values().as_ref(), &[0, 1, 2]);
     drop(batches);
     let plan = provider
-        .scan(&context.state(), Some(&vec![]), &[], None)
+        .scan(&context.state(), Some(&[]), &[], None)
         .await
         .unwrap();
     let batches = collect(plan, Arc::clone(&task)).await.unwrap();
@@ -143,7 +143,7 @@ fn native_provider_projects_before_decode_and_zero_columns_count_real_rows() {
     // Actually selecting the oversized value refuses; zero/projection above
     // cannot obtain success by accidentally materializing the same large cell.
     let plan = provider
-        .scan(&context.state(), Some(&vec![1]), &[], None)
+        .scan(&context.state(), Some(&[1]), &[], None)
         .await
         .unwrap();
     let error = collect(plan, Arc::clone(&task)).await.unwrap_err();
@@ -189,7 +189,7 @@ fn only_whole_supported_stored_base_tables_are_callable_and_ordinals_are_literal
         assert_eq!(catalog.tables[0].table, "子\"data");
         let plan = catalog.tables[0]
             .provider
-            .scan(&context.state(), Some(&vec![1, 0, 1]), &[], None)
+            .scan(&context.state(), Some(&[1, 0, 1]), &[], None)
             .await
             .unwrap();
         let batches = collect(plan, Arc::clone(&task)).await.unwrap();
@@ -256,7 +256,7 @@ fn dynamic_plan_registration_refuses_the_129th_plan_before_native_execution() {
             plans.push(
                 catalog.tables[0]
                     .provider
-                    .scan(&context.state(), Some(&vec![]), &[], None)
+                    .scan(&context.state(), Some(&[]), &[], None)
                     .await
                     .unwrap(),
             );
@@ -264,7 +264,7 @@ fn dynamic_plan_registration_refuses_the_129th_plan_before_native_execution() {
         assert!(
             catalog.tables[0]
                 .provider
-                .scan(&context.state(), Some(&vec![]), &[], None)
+                .scan(&context.state(), Some(&[]), &[], None)
                 .await
                 .is_err()
         );

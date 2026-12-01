@@ -1,3 +1,12 @@
+> **Arrow 60 follow-up (2026-12-01):**
+> [ADR-0301](0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> re-bases these inventories on official core
+> `90e454aa51863afd0ad70dd92cf0a2aed1995e07` and provider
+> `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac`. The checked normalizer and
+> execution-bound metadata-reader injection decided below are re-applied to
+> the new sources, and the P1 lock/cohort probe is re-run at the new
+> revisions. The revisions below record the earlier selection.
+
 # ADR-0208: Normalize checked Iceberg records through inventoried official sources
 
 - **Date:** 2026-10-24

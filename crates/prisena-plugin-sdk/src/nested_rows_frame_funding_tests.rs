@@ -261,7 +261,7 @@ fn tiny_visible_list_still_prices_and_bounds_large_child_to_data_graph() {
 fn recursive_display_and_field_metadata_are_borrowed_before_the_constructor() {
     let m = (0..64)
         .map(|i| (format!("k{i}"), "quoted \" \\ 🙂".repeat(3)))
-        .collect::<HashMap<_, _>>();
+        .collect::<Metadata>();
     let value: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
     let s = StructArray::new(
         vec![Arc::new(

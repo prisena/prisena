@@ -438,9 +438,9 @@ fn row_capture_freezes_real_live_data_members_without_reading_bodies_or_opening_
     use prisena_plugin_iceberg::row_runtime::MemberRole;
     let schema = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, true)
-            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "1".to_owned())].into()),
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "1".to_owned())]),
         Field::new("region", DataType::Utf8, true)
-            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".to_owned())].into()),
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".to_owned())]),
     ]));
     let batch = RecordBatch::try_new(
         schema.clone(),

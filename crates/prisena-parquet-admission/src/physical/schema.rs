@@ -2,7 +2,7 @@
 //!
 //! The source/metadata preparation remains borrowed during construction. The
 //! returned owner retains only the Arrow schema and the SAME original permit.
-use super::cursor::{add, arc_bytes};
+use super::cursor::{add, arc_bytes, field_id_metadata_bytes};
 use super::levels;
 use super::payload::Work;
 use super::prepared::PreparedView;
@@ -59,7 +59,7 @@ fn mul<E>(a: u64, b: u64) -> std::result::Result<u64, PhysicalError<E>> {
         .ok_or(PhysicalError::Limit("arrow-schema-construction-bytes"))
 }
 fn quote<P, E>(count: &Counts) -> std::result::Result<u64, PhysicalError<E>> {
-    // Selected Parquet/Arrow59.3.0, Rust1.98.1 64-bit source terms. No embedded
+    // Selected Parquet/Arrow60.2.0, Rust1.98.1 64-bit source terms. No embedded
     // hint, virtual column, extension type or dictionary-type constructor runs.
     // ParquetField's private enum is at most Vec(24)+tag(8); its DataType<=64,
     // two i16, bool and field-order padding fit128. The guards keep these source
@@ -76,7 +76,8 @@ fn quote<P, E>(count: &Counts) -> std::result::Result<u64, PhysicalError<E>> {
     // Four slots cover their complete child-vector/Field allocation overlap:
     // private ParquetField vectors; Arc<Field>; Vec<FieldRef> -> Arc<[FieldRef]>;
     // and each field-ID map (one-entry HashMap has four48B buckets + controls,
-    // bounded here by256), exact static key, and at most32B decimal String work.
+    // bounded here by256), exact static key, at most32B decimal String work and
+    // Arrow 60's copy of that map into its ordered Metadata.
     // Names have eight full copies including legacy-list `_tuple` formatting;
     //64/node covers generated suffixes and the UTC Arc<str> allocation. Counting
     // all raw nodes also includes list/map wrappers omitted by the logical walk.
@@ -87,7 +88,10 @@ fn quote<P, E>(count: &Counts) -> std::result::Result<u64, PhysicalError<E>> {
         add(PRIVATE_FIELD, arc_bytes::<Field, E>()?)?,
         add(
             2 * size_of::<Arc<Field>>() as u64 + 2 * size_of::<usize>() as u64,
-            FIELD_ID_TABLE + FIELD_ID_KEY + 32,
+            add(
+                FIELD_ID_TABLE + FIELD_ID_KEY + 32,
+                field_id_metadata_bytes::<E>()?,
+            )?,
         )?,
     )?;
     let nodes = mul(count.nodes, add(mul(4, per_slot)?, 64)?)?;

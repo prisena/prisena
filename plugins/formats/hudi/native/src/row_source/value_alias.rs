@@ -1,4 +1,4 @@
-//! A finite, source-bound Arrow 59.3 buffer-owner bridge. No row/source authority.
+//! A finite, source-bound Arrow 60.2 buffer-owner bridge. No row/source authority.
 //! Input must be an actual checked-helper batch and its ORIGINAL lease. The
 //! adapter must reserve controls through that operation's original W. `L` must
 //! contain only already-admitted value/payment state, never operational sources.
@@ -9,11 +9,10 @@ use arrow_array::{
 };
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::{ArrayData, BufferSpec};
-use arrow_schema::{ArrowError, DataType, Field, TimeUnit};
+use arrow_schema::{ArrowError, DataType, Field, Metadata, TimeUnit};
 use bytes::Bytes;
 use prisena_parquet_admission::physical::PhysicalControl;
 use std::alloc::Layout;
-use std::collections::HashMap;
 use std::mem::{align_of, size_of};
 use std::sync::{Arc, atomic::AtomicUsize};
 
@@ -47,7 +46,6 @@ pub struct Limits {
     pub field_bytes: usize,
     pub schema_bytes: usize,
     pub metadata_entries: usize,
-    pub metadata_slots: usize,
     pub work: usize,
     pub requested_bytes: usize,
 }
@@ -66,7 +64,6 @@ impl Default for Limits {
             field_bytes: 4096,
             schema_bytes: 256 * 1024,
             metadata_entries: 64,
-            metadata_slots: 112,
             work: 64 * 1024 * 1024,
             requested_bytes: 8 * 1024 * 1024,
         }
@@ -87,7 +84,6 @@ impl Limits {
             || self.field_bytes > max.field_bytes
             || self.schema_bytes > max.schema_bytes
             || self.metadata_entries > max.metadata_entries
-            || self.metadata_slots > max.metadata_slots
             || self.work > max.work
             || self.requested_bytes > max.requested_bytes
         {
@@ -153,11 +149,7 @@ impl<C: PhysicalControl> Meter<'_, C> {
     fn vec<T>(&mut self, n: usize) -> Result<(), AliasError<C::Error>> {
         self.allocation(Layout::array::<T>(n).map_err(|_| AliasError::Limit("Layout"))?)
     }
-    fn metadata(
-        &mut self,
-        metadata: &HashMap<String, String>,
-        schema: bool,
-    ) -> Result<(), AliasError<C::Error>> {
+    fn metadata(&mut self, metadata: &Metadata, schema: bool) -> Result<(), AliasError<C::Error>> {
         if metadata.len() > self.limits.metadata_entries {
             return Err(AliasError::Limit(if schema {
                 "schema metadata entries"
@@ -165,19 +157,10 @@ impl<C: PhysicalControl> Meter<'_, C> {
                 "field metadata entries"
             }));
         }
-        // HashMap traversal depends on capacity, even at len zero.
-        if metadata.capacity() > self.limits.metadata_slots {
-            return Err(AliasError::Limit(if schema {
-                "schema metadata slots"
-            } else {
-                "field metadata slots"
-            }));
-        }
-        self.work((metadata.capacity() + 1) * 2 * (self.limits.depth + 1))?;
-        // Equality may probe every entry of an independently represented
-        // metadata map. Prepay bounded worst-case collision/key-comparison
-        // work; do not assume random hashing or shared Arc identity is free.
-        let probes = self.limits.metadata_entries + 1;
+        self.work((metadata.len() + 1) * 2 * (self.limits.depth + 1))?;
+        // Arrow 60 metadata is an ordered map: equality checks the length,
+        // then compares each entry once, in order. No hashing or probing.
+        let probes = 1;
         for (k, v) in metadata {
             self.text_with_probes(k, probes)?;
             self.text_with_probes(v, probes)?;

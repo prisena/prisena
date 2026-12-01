@@ -257,7 +257,7 @@ where
     async fn scan(
         &self,
         state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         _filters: &[Expr],
         limit: Option<usize>,
     ) -> DataFusionResult<Arc<dyn ExecutionPlan>> {
@@ -266,7 +266,7 @@ where
         let config = FileScanConfigBuilder::new(store, Arc::new(file_source))
             .with_file(file)
             .with_limit(limit)
-            .with_projection_indices(projection.cloned())?
+            .with_projection_indices(projection.map(<[usize]>::to_vec))?
             .build();
         Ok(DataSourceExec::from_data_source(config))
     }

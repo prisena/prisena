@@ -60,7 +60,7 @@ impl TableProvider for ObservedTable {
     fn scan<'a, 'b, 'c, 'd, 'e>(
         &'a self,
         state: &'b dyn Session,
-        projection: Option<&'c Vec<usize>>,
+        projection: Option<&'c [usize]>,
         filters: &'d [Expr],
         limit: Option<usize>,
     ) -> std::pin::Pin<
@@ -330,11 +330,22 @@ fn native_identifier_components_and_information_schema_are_never_engine_aliases(
             "queryPlanningFailed"
         );
     }
-    let failure = run(vec![], &observations, "SHOW TABLES")
-        .err()
-        .expect("schema-qualified Query disables the virtual information schema");
-    assert_eq!(failure.code, "queryPlanningFailed");
-    assert!(failure.diagnostic().is_none(), "{failure:?}");
+    // DataFusion 56 would answer every SHOW from its virtual information
+    // schema even while that schema is off; the planner keeps refusing them,
+    // an EXPLAIN ANALYZE that would run one included.
+    for sql in [
+        "SHOW TABLES",
+        "SHOW ALL",
+        "SHOW FUNCTIONS",
+        "SHOW datafusion.execution.batch_size",
+        "EXPLAIN ANALYZE SHOW TABLES",
+    ] {
+        let failure = run(vec![], &observations, sql)
+            .err()
+            .expect("schema-qualified Query disables the virtual information schema");
+        assert_eq!(failure.code, "queryPlanningFailed", "{sql}");
+        assert!(failure.diagnostic().is_none(), "{sql}: {failure:?}");
+    }
 }
 
 #[test]

@@ -14,7 +14,10 @@ prisena-model = { path = "../prisena-model", features = ["arrow"] }
 datafusion = { workspace = true }
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# DataFusion 55.1 turned on insertion-ordered JSON maps for every Worker build
+# through datafusion-physical-plan; DataFusion 56 no longer does. Keep the
+# Worker's JSON objects in insertion order (ADR-0301).
+serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { workspace = true }
 
 [dev-dependencies]

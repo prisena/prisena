@@ -386,7 +386,7 @@ impl TableProvider for GuardedParquetTable {
     async fn scan(
         &self,
         _state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         filters: &[Expr],
         limit: Option<usize>,
     ) -> DataFusionResult<Arc<dyn ExecutionPlan>> {
@@ -406,7 +406,7 @@ impl TableProvider for GuardedParquetTable {
         let config = FileScanConfigBuilder::new(ObjectStoreUrl::local_filesystem(), source)
             .with_file(PartitionedFile::new(self.location, self.reader.len()))
             .with_limit(limit)
-            .with_projection_indices(projection.cloned())?
+            .with_projection_indices(projection.map(<[usize]>::to_vec))?
             .build();
         Ok(DataSourceExec::from_data_source(config))
     }

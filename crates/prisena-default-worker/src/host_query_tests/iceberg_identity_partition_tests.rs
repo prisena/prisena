@@ -36,23 +36,17 @@ fn expected_region(mode: Mode, part: usize, row: usize) -> Option<String> {
 fn fixture(mode: Mode) -> CompleteSource {
     let present = matches!(mode, Mode::PhysicalWins | Mode::WrongPhysicalId);
     let mut fields = vec![
-        Field::new("id", DataType::Int64, true)
-            .with_metadata([(PARQUET_FIELD_ID_META_KEY.into(), "1".into())].into()),
+        Field::new("id", DataType::Int64, true).with_metadata([(PARQUET_FIELD_ID_META_KEY, "1")]),
     ];
     if present {
-        fields.push(
-            Field::new("region", DataType::Utf8, true).with_metadata(
-                [(
-                    PARQUET_FIELD_ID_META_KEY.into(),
-                    if mode == Mode::WrongPhysicalId {
-                        "99".into()
-                    } else {
-                        "2".into()
-                    },
-                )]
-                .into(),
-            ),
-        )
+        fields.push(Field::new("region", DataType::Utf8, true).with_metadata([(
+            PARQUET_FIELD_ID_META_KEY,
+            if mode == Mode::WrongPhysicalId {
+                "99"
+            } else {
+                "2"
+            },
+        )]))
     }
     let schema = Arc::new(Schema::new(fields));
     let mut columns: Vec<ArrayRef> = vec![Arc::new(Int64Array::from_iter_values(0i64..257))];

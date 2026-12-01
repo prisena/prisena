@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/apache/iceberg-rust",
-  "revision": "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3",
-  "gitArchiveTarSha256": "ab092d9cfb607508a0cab373c9f105de8887338259045f72711e5205a553f080",
-  "files": 456,
-  "bytes": 7405367
+  "revision": "90e454aa51863afd0ad70dd92cf0a2aed1995e07",
+  "gitArchiveTarSha256": "21a68ef95b8fa5845b394558ffba454cd36bcb038c1fddb0046da990640dd169",
+  "files": 475,
+  "bytes": 8606866
 }

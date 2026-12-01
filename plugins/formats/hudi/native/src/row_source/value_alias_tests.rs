@@ -890,11 +890,17 @@ fn nested_dictionary_refusal_releases_input_original_lease() {
     assert_eq!(c.live(), 0);
 }
 
+/// Metadata past the entry ceiling, as Arrow 60 stores it: an ordered map
+/// that keeps no spare capacity of the map it was built from.
+fn over_limit_metadata() -> arrow_schema::Metadata {
+    (0..=Limits::default().metadata_entries)
+        .map(|i| (format!("k{i}"), "v".to_string()))
+        .collect()
+}
 #[test]
-fn sparse_metadata_capacity_is_bounded_before_hashmap_iteration() {
-    let mut metadata = std::collections::HashMap::with_capacity(4096);
-    metadata.insert("k".into(), "v".into());
-    let field = Arc::new(Field::new("a", DataType::Int32, true).with_metadata(metadata));
+fn field_metadata_entries_are_bounded_before_iteration() {
+    let field =
+        Arc::new(Field::new("a", DataType::Int32, true).with_metadata(over_limit_metadata()));
     let input = batch(vec![Arc::new(StructArray::new(
         vec![field].into(),
         vec![Arc::new(Int32Array::from(vec![1]))],
@@ -904,7 +910,10 @@ fn sparse_metadata_capacity_is_bounded_before_hashmap_iteration() {
     let (r, o) = observe(usize::MAX, || {
         quote::<OriginalLease, _>(&input, Limits::default(), &mut c)
     });
-    assert!(matches!(r, Err(AliasError::Limit("field metadata slots"))));
+    assert!(matches!(
+        r,
+        Err(AliasError::Limit("field metadata entries"))
+    ));
     assert_eq!(o.ordinal, 0);
 }
 
@@ -1129,6 +1138,8 @@ fn pre_attach_custom_owner_empty_slice_with_zero_capacity_preserves_w() {
     assert!(payload_dropped.load(Ordering::Acquire));
     assert_eq!(c.live(), 0);
 }
+/// The same one-entry metadata built from a map with or without spare
+/// capacity. Arrow 60 copies both into identical ordered maps.
 fn same_metadata(sparse: bool) -> std::collections::HashMap<String, String> {
     let mut out = if sparse {
         std::collections::HashMap::with_capacity(4096)
@@ -1228,8 +1239,10 @@ fn complete_equivalent_stored_graphs_are_checked_for_struct_list_map_and_schema(
         let (r, o) = observe(usize::MAX, || {
             quote::<OriginalLease, _>(&input, Limits::default(), &mut c)
         });
-        assert!(matches!(r, Err(AliasError::Limit("field metadata slots"))));
-        assert_eq!(o.ordinal, 0);
+        // A sparse source map's capacity does not survive the conversion, so
+        // the equivalent stored graphs quote like their visible schema.
+        assert!(r.is_ok(), "{r:?}");
+        let _ = o;
     }
 }
 #[test]
@@ -1237,7 +1250,7 @@ fn root_schema_metadata_is_bounded_even_for_zero_columns() {
     let input = RecordBatch::try_new_with_options(
         Arc::new(Schema::new_with_metadata(
             Vec::<Field>::new(),
-            same_metadata(true),
+            over_limit_metadata(),
         )),
         Vec::new(),
         &arrow_array::RecordBatchOptions::new().with_row_count(Some(0)),
@@ -1247,7 +1260,10 @@ fn root_schema_metadata_is_bounded_even_for_zero_columns() {
     let (r, o) = observe(usize::MAX, || {
         quote::<OriginalLease, _>(&input, Limits::default(), &mut c)
     });
-    assert!(matches!(r, Err(AliasError::Limit("schema metadata slots"))));
+    assert!(matches!(
+        r,
+        Err(AliasError::Limit("schema metadata entries"))
+    ));
     assert_eq!(o.ordinal, 0);
 }
 #[test]

@@ -14,8 +14,8 @@ test-support = []
 
 [dependencies]
 arrow-array.workspace = true
-arrow-buffer = "59.3.0"
-arrow-data = "59.3.0"
+arrow-buffer = "60.2.0"
+arrow-data = "60.2.0"
 arrow-schema.workspace = true
 bytes = "1"
 datafusion.workspace = true

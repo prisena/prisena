@@ -239,6 +239,8 @@ fn quote_construction_profile<C: PhysicalControl>(
             bytes = add(bytes, mul(4, size_of::<(String, String)>())?)?;
             bytes = add(bytes, 16 + std::mem::align_of::<(String, String)>() as u64)?;
             bytes = add(bytes, (PARQUET_FIELD_ID_META_KEY.len() + 32) as u64)?;
+            // Arrow 60 then copies that map into its ordered Metadata.
+            bytes = add(bytes, cursor::field_id_metadata_bytes::<C::Error>()?)?;
         }
     }
     Ok(bytes)

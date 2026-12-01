@@ -154,7 +154,7 @@ pub(crate) fn calculate<E>(input: &OcfInspection, flat: &ValidatedFlat) -> Resul
             Scalar::String | Scalar::Bytes => 2,
             _ => 1,
         } + usize::from(field.nullable);
-        // ArrowBuffer59.3 no-pool: Arc<Bytes{ptr8,len8,Deallocation24}>=56.
+        // ArrowBuffer60.2 no-pool: Arc<Bytes{ptr8,len8,Deallocation24}>=56.
         controls = add(controls, add(add(array, 16)?, mul(buffers, 56)?)?)?;
     }
     // The token covers ALL emitted storage even if visitor retains aliases.

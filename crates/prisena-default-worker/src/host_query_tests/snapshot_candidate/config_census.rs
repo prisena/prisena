@@ -1,4 +1,4 @@
-//! Conditional public TableOptions payload census for datafusion-common55.1.0.
+//! Conditional public TableOptions payload census for datafusion-common56.0.0.
 //! The map helper requires source-proven insertion-only/clear-reset allocation
 //! history. Public capacity alone is insufficient after deleted tombstones.
 //! The fresh snapshot entry separately requires all these map capacities zero.
@@ -15,12 +15,14 @@ fn optional_len(value: &Option<String>) -> usize {
 }
 
 fn parquet_global_strings(value: &ParquetOptions) -> Result<usize> {
-    let mut bytes = value.created_by.len();
-    bytes = add(bytes, optional_len(&value.coerce_int96))?;
-    bytes = add(bytes, optional_len(&value.coerce_int96_tz))?;
-    bytes = add(bytes, optional_len(&value.compression))?;
-    bytes = add(bytes, optional_len(&value.statistics_enabled))?;
-    add(bytes, optional_len(&value.encoding))
+    // DataFusion 56 keeps coerce_int96, compression, statistics_enabled and
+    // encoding as Copy enums with no payload; the validated time zone still
+    // clones its String.
+    let time_zone = value
+        .coerce_int96_tz
+        .as_ref()
+        .map_or(0, |time_zone| time_zone.as_str().len());
+    add(value.created_by.len(), time_zone)
 }
 
 /// Out-of-line requested clone payload only. The inline TableOptions and every
@@ -100,7 +102,10 @@ mod tests {
     use datafusion::common::config::{
         ColumnDecryptionProperties, ColumnEncryptionProperties, ConfigEntry, ConfigExtension,
         ConfigFileDecryptionProperties, ConfigFileEncryptionProperties, ConfigOptions,
-        ExtensionOptions, ParquetColumnOptions,
+        ConfigTimeZone, ExtensionOptions, ParquetColumnOptions,
+    };
+    use datafusion::common::parquet_config::{
+        DFParquetCompression, DFParquetEncoding, DFParquetStatistics, DFTimeUnit,
     };
     use datafusion::prelude::SessionConfig;
     use std::any::Any;
@@ -117,8 +122,9 @@ mod tests {
     #[test]
     fn default_table_clone_has_three_global_payloads_and_no_map_backing() {
         let value = TableOptions::default();
-        assert_eq!(table_options_clone_bytes(&value).unwrap(), 36);
-        // zstd(3)=7, page=4, "datafusion version 55.1.0"=25.
+        assert_eq!(table_options_clone_bytes(&value).unwrap(), 25);
+        // Only "datafusion version 56.0.0"=25; compression and statistics
+        // defaults are Copy enums.
         assert_eq!(
             map_clone_bytes(&value.parquet.column_specific_options).unwrap(),
             0
@@ -153,12 +159,12 @@ mod tests {
     fn parquet_value_strings_are_added_once_beside_map_backing_and_keys() {
         let mut value = blank_table_strings();
         let global = &mut value.parquet.global;
-        global.coerce_int96 = Some("ms".into());
-        global.coerce_int96_tz = Some("UTC".into());
-        global.compression = Some("gzip".into());
-        global.statistics_enabled = Some("page".into());
+        global.coerce_int96 = Some(DFTimeUnit::Millisecond);
+        global.coerce_int96_tz = Some("UTC".parse::<ConfigTimeZone>().unwrap());
+        global.compression = Some(DFParquetCompression::Gzip(6));
+        global.statistics_enabled = Some(DFParquetStatistics::Page);
         global.created_by = "maker".into();
-        global.encoding = Some("plain".into());
+        global.encoding = Some(DFParquetEncoding::Plain);
         value.parquet.column_specific_options.reserve(64);
         value.parquet.column_specific_options.insert(
             "x.y".into(),
@@ -177,9 +183,10 @@ mod tests {
             .parquet
             .key_value_metadata
             .insert("noval".into(), None);
-        // Globals23 + column VALUE strings12 + metadata VALUE string1.
+        // Globals8 ("maker", "UTC") + column VALUE strings12 + metadata VALUE
+        // string1; the typed globals have no payload.
         let expected = add(
-            36,
+            21,
             add(
                 map_clone_bytes(&value.parquet.column_specific_options).unwrap(),
                 map_clone_bytes(&value.parquet.key_value_metadata).unwrap(),
@@ -301,7 +308,7 @@ mod tests {
         assert!(Arc::ptr_eq(config.options(), config_clone.options()));
         assert_eq!(
             table_options_clone_bytes(&TableOptions::default()).unwrap(),
-            36
+            25
         );
     }
 

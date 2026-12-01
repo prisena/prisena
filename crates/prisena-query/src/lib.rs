@@ -1087,6 +1087,7 @@ fn logical_kind(plan: &LogicalPlan) -> String {
         LogicalPlan::Aggregate(_) => "Aggregate".to_string(),
         LogicalPlan::Sort(_) => "Sort".to_string(),
         LogicalPlan::Join(_) => "Join".to_string(),
+        LogicalPlan::AsOfJoin(_) => "AsOfJoin".to_string(),
         LogicalPlan::Repartition(_) => "Repartition".to_string(),
         LogicalPlan::Union(_) => "Union".to_string(),
         LogicalPlan::TableScan(_) => "TableScan".to_string(),
@@ -1103,9 +1104,11 @@ fn logical_kind(plan: &LogicalPlan) -> String {
         LogicalPlan::Dml(_) => "Dml".to_string(),
         LogicalPlan::Ddl(_) => "Ddl".to_string(),
         LogicalPlan::Copy(_) => "Copy".to_string(),
-        LogicalPlan::DescribeTable(_) => "DescribeTable".to_string(),
+        // DataFusion 56 plans DESCRIBE and every SHOW statement as `Show`.
+        LogicalPlan::Show(_) => "Show".to_string(),
         LogicalPlan::Unnest(_) => "Unnest".to_string(),
         LogicalPlan::RecursiveQuery(_) => "RecursiveQuery".to_string(),
+        LogicalPlan::MaterializedCte(_) => "MaterializedCte".to_string(),
     }
 }
 

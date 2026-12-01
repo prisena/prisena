@@ -45,8 +45,9 @@ members = [
 ]
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
-# application's dependency graph.
-exclude = ["spikes", "third_party"]
+# application's dependency graph. ADR-0301 parks the Delta plugin under
+# plugins/paused until deltalake-core publishes a DataFusion 56 release.
+exclude = ["spikes", "third_party", "plugins/paused"]
 
 [profile.dev]
 # Keep source locations with less debug information in local builds. Restore
@@ -56,20 +57,18 @@ debug = 1
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
 # engine-facing versions once so the concern crates cannot drift independently.
-datafusion = "55.1.0"
-# ADR-0209/0211: exact inventoried provider selection; metadata capabilities remain unchanged.
-deltalake-core = { version = "=1.1.2", default-features = false, features = ["datafusion", "rustls"] }
+datafusion = "56.0.0"
 # ADR-0212: exact official Iceberg source identities and inventoried patches.
-iceberg = { git = "https://github.com/apache/iceberg-rust", rev = "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3", default-features = false }
-iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg", rev = "b641e5ebe9e92967499ae7e440ba10d7797712df", default-features = false }
+iceberg = { git = "https://github.com/apache/iceberg-rust", rev = "90e454aa51863afd0ad70dd92cf0a2aed1995e07", default-features = false }
+iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg", rev = "ef8b51f958f66cd62ca939cb9fe4328e6abdbfac", default-features = false }
 # ADR-0232/0297: the owner-approved inventoried Kerberos provider.
 krb5 = { version = "=1.0.0", default-features = false }
 # The S3 transport is a feature of the crate that reads remote sources
 # (`prisena-plugin-sdk/remote` enables `aws`), not of every user.
-object_store = { version = "=0.13.2", default-features = false }
-arrow-array = "59.3.0"
-arrow-schema = "59.3.0"
-parquet = "59.3.0"
+object_store = { version = "=0.14.2", default-features = false }
+arrow-array = "60.2.0"
+arrow-schema = "60.2.0"
+parquet = "60.2.0"
 futures-util = "=0.3.33"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 prost = "=0.14.4"
@@ -93,9 +92,6 @@ krb5 = { path = "third_party/krb5" }
 orc-rust = { path = "third_party/orc-rust" }
 # ADR-0187 admits the inventoried synchronous OCF reader with explicit bounds.
 arrow-avro = { path = "third_party/arrow-avro" }
-
-# ADR-0209: complete published snapshot and exact inventoried patch; no row admission.
-deltalake-core = { path = "third_party/deltalake-core" }
 
 # ADR-0212 preserves original manifests/macros/licenses and complete source inventories.
 [patch."https://github.com/apache/iceberg-rust"]

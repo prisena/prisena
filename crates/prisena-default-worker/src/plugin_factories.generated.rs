@@ -20,13 +20,6 @@ pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
         private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_csv"),
         create: prisena_plugin_csv::create,
     },
-    #[cfg(feature = "plugin-delta")]
-    crate::plugin::CompiledPlugin {
-        manifest: prisena_plugin_delta::MANIFEST,
-        private_payload_revision: 1,
-        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_delta"),
-        create: prisena_plugin_delta::create,
-    },
     #[cfg(feature = "plugin-duckdb")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_duckdb::MANIFEST,

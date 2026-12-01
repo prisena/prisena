@@ -2979,9 +2979,8 @@ fn scan_column_chunk_pages(
     let offset_index_declared = chunk.offset_index_offset().is_some();
     let loaded_locations = if offset_index_declared {
         metadata
-            .offset_index()
-            .and_then(|groups| groups.get(row_group))
-            .and_then(|columns| columns.get(column))
+            .page_index()
+            .and_then(|index| index.offset_index(row_group, column))
             .map(|index| index.page_locations().as_slice())
     } else {
         None
@@ -3211,9 +3210,8 @@ where
     let offset_index_declared = chunk.offset_index_offset().is_some();
     let loaded_locations = if offset_index_declared {
         metadata
-            .offset_index()
-            .and_then(|groups| groups.get(row_group))
-            .and_then(|columns| columns.get(column))
+            .page_index()
+            .and_then(|index| index.offset_index(row_group, column))
             .map(|index| index.page_locations().as_slice())
     } else {
         None

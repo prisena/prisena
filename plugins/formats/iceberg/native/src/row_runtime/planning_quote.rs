@@ -715,6 +715,14 @@ where
     // there are no mirror structs or guessed private constants in native code.
     let layouts = iceberg::scan::checked_inline_planning_layouts();
     let mut scan_controls = m::arc(Layout::new::<PlanningPayment>())?;
+    // TableScanBuilder::build formats its snapshot-not-found message before the
+    // lookup (scan/mod.rs 350-354) and drops it once the snapshot is found.
+    // core 1.98.1 fmt/mod.rs 754-805 pre-doubles the literal pieces; the
+    // widest i64 still fits in that capacity, so the String never grows.
+    add(
+        &mut scan_controls,
+        m::mul(2, "Snapshot with id ".len() + " not found".len())?,
+    )?;
     for label in [
         "InlinePartitionFilterCache",
         "InlineManifestEvaluatorCache",

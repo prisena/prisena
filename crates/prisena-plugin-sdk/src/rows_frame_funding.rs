@@ -3,7 +3,7 @@
 //! budget. The final fixed writer is separately paid by the actual LiveRead
 //! result receiver. Source schema/arrays already retain their original owners.
 //!
-//! Locked source: Arrow/arrow-ipc 59.3.0, flatbuffers 25.12.19, Rust 1.98.1,
+//! Locked source: Arrow/arrow-ipc 60.2.0, flatbuffers 25.12.19, Rust 1.98.1,
 //! no Arrow buffer-pool feature, default IPC V5/alignment64/no compression.
 //! The source/ABI/actual compiled cohort still requires qualification; a cfg
 //! predicate alone does not establish those facts. See the accompanying source
@@ -13,11 +13,12 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use datafusion::arrow::array::{
-    ArrayRef, BinaryArray, BooleanArray, Float64Array, Int32Array, Int64Array, StringArray,
+    ArrayData, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int32Array, Int64Array,
+    StringArray,
 };
 use datafusion::arrow::buffer::Buffer;
 use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
-use datafusion::arrow::ipc::{Buffer as IpcBuffer, FieldNode, writer::EncodedData};
+use datafusion::arrow::ipc::{Buffer as IpcBuffer, FieldNode};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::execution::TaskContext;
 use prisena_format_worker_runtime::{AdapterFailure, LiveReadResultReceiver, LiveReadResultWriter};
@@ -204,15 +205,9 @@ fn schema_message(schema: &Schema) -> Result<(usize, usize, usize), FundingError
         for (key, value) in metadata {
             wire = add(wire, add(key.len(), value.len())?)?;
         }
-        // convert.rs keys.collect + stable sort scratch (<= full n refs),
-        // then KeyValue offsets.collect. Strings are written into the FBB.
-        temporaries = add(
-            temporaries,
-            sum([
-                mul(vector(metadata.len(), Layout::new::<&String>())?, 2)?,
-                vector(metadata.len(), Layout::new::<u32>())?,
-            ])?,
-        )?;
+        // Arrow 60 metadata is an ordered map, so convert.rs only collects
+        // the KeyValue offsets. Strings are written into the FBB.
+        temporaries = add(temporaries, vector(metadata.len(), Layout::new::<u32>())?)?;
     }
     for field in schema.fields() {
         wire = add(wire, field.name().len())?;
@@ -230,7 +225,9 @@ fn flatbuffer(wire: usize, tables: usize) -> Result<usize, FundingError> {
     let field_loc = fields([Layout::new::<u32>(), Layout::new::<u16>()])?;
     sum([
         bytes(wire)?,
-        wire, // finished_data().to_vec, separate from builder backing
+        // finished_data().to_vec for a schema message; a batch message is
+        // written from the builder, so this copy only over-prices it.
+        wire,
         vector(16, field_loc)?,
         vector(tables, Layout::new::<u32>())?,
     ])
@@ -251,6 +248,16 @@ fn flattened_field_singletons(columns: usize) -> Result<usize, FundingError> {
 fn rebuilt_byte_array_buffers(arrays: usize) -> Result<usize, FundingError> {
     mul(arrays, vector(2, Layout::new::<Buffer>())?)
 }
+// collect_all_dicts preallocates one private DictionaryToEncode
+// {i64, ArrayData, bool} per flattened field, even with no dictionary.
+fn dictionary_slots(fields_n: usize) -> Result<usize, FundingError> {
+    let slot = fields([
+        Layout::new::<i64>(),
+        Layout::new::<ArrayData>(),
+        Layout::new::<bool>(),
+    ])?;
+    vector(fields_n, slot)
+}
 fn batch_encode(schema: &Schema, rows: usize) -> Result<usize, FundingError> {
     let n = schema.fields().len();
     // Raw(Buffer)|Compressed(Vec<u8>): maximum PUBLIC payload + full word
@@ -262,7 +269,7 @@ fn batch_encode(schema: &Schema, rows: usize) -> Result<usize, FundingError> {
         flatbuffer(wire, 2)?,
         vector(n, Layout::new::<&Field>())?, // flattened_fields outer collect
         flattened_field_singletons(n)?,      // Field::fields exact vec![self]
-        vector(n, Layout::new::<EncodedData>())?, // empty dictionary output
+        dictionary_slots(n)?,
         vector(mul(n, 3)?, encoded)?,
         vector(n, Layout::new::<FieldNode>())?,
         vector(mul(n, 3)?, Layout::new::<IpcBuffer>())?,

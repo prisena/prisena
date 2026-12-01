@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::ops::ControlFlow;
 
+use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::common::{DataFusionError, TableReference};
 use datafusion::dataframe::DataFrame;
 use datafusion::execution::SessionState;
+use datafusion::logical_expr::{LogicalPlan, ShowKind};
 use datafusion::prelude::{SQLOptions, SessionContext};
 use datafusion::sql::sqlparser::ast::{TableFactor, Visit, Visitor};
 use datafusion::sql::{parser::Statement, planner::object_name_to_table_reference};
@@ -39,6 +41,14 @@ pub(super) async fn plan_read_only_query(
             planning_failure(&error, classified, developer_detail)
         })?
     };
+    // DataFusion 56 plans SHOW statements and answers them from its virtual
+    // information schema even while that schema is off; 55.1 failed them at
+    // planning. Keep failing them the same way, so a Query cannot list the
+    // session's catalog, functions or settings. DESCRIBE stays accepted.
+    if shows_session_state(&plan) {
+        let error = DataFusionError::Plan("SHOW statements are not supported".to_string());
+        return Err(planning_failure(&error, None, developer_detail));
+    }
     let options = SQLOptions::new()
         .with_allow_ddl(false)
         .with_allow_dml(false)
@@ -55,6 +65,22 @@ pub(super) async fn plan_read_only_query(
         .execute_logical_plan(plan)
         .await
         .map_err(|error| planning_failure(&error, None, developer_detail))
+}
+
+/// Whether any node of the plan, an EXPLAIN's included, is a SHOW other than
+/// DESCRIBE.
+fn shows_session_state(plan: &LogicalPlan) -> bool {
+    let mut found = false;
+    let _ = plan.apply_with_subqueries(|node| {
+        if let LogicalPlan::Show(show) = node
+            && !matches!(show.kind, ShowKind::Describe { .. })
+        {
+            found = true;
+            return Ok(TreeNodeRecursion::Stop);
+        }
+        Ok(TreeNodeRecursion::Continue)
+    });
+    found
 }
 
 fn planning_failure(

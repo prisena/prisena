@@ -191,7 +191,7 @@ impl TableProvider for CountingTable {
     fn scan<'life0, 'life1, 'life2, 'life3, 'async_trait>(
         &'life0 self,
         state: &'life1 dyn Session,
-        projection: Option<&'life2 Vec<usize>>,
+        projection: Option<&'life2 [usize]>,
         filters: &'life3 [Expr],
         limit: Option<usize>,
     ) -> Pin<
@@ -222,7 +222,7 @@ impl TableProvider for CountingTable {
                 finished,
                 rows,
                 array_bytes,
-                projected_columns: projection.map(Vec::len),
+                projected_columns: projection.map(<[usize]>::len),
                 built_columns,
                 table_columns: self.inner.schema().fields().len(),
             });

@@ -323,7 +323,7 @@ impl DefaultFormatAdapter for SnapshotProbeAdapter {
                     snapshot.config_options(),
                     actual.task_context.session_config().options()
                 ));
-                assert_eq!(snapshot.optimizers().len(), 25);
+                assert_eq!(snapshot.optimizers().len(), 26);
                 assert_eq!(snapshot.physical_optimizers().len(), 21);
                 report.full_read_table_bytes = full_trace.bytes;
                 report.clone_calls = 1;
@@ -560,7 +560,10 @@ fn snapshot_component_exact_original_payment_covers_cold_and_warm_actual_clone_m
     let report = run_actual_component_probe(Experiment::ColdWarm);
     assert_eq!(report.rounds, 2);
     assert_eq!(report.clone_calls, 2);
-    assert!(report.clone_requests > 0);
+    // DataFusion 56 keeps SessionState's body behind one Arc, so with no
+    // variable providers its clone requests nothing. The quote, derived for
+    // 55.1's deep clone, still covers it.
+    assert_eq!(report.clone_requests, 0);
     assert!(report.clone_bytes + report.mark_bytes + report.box_bytes <= report.quote_bytes);
 }
 #[test]

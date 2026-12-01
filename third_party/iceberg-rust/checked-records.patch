@@ -9,7 +9,7 @@
  use bytes::Bytes;
  use futures::{StreamExt, TryStreamExt};
  use tokio::sync::oneshot::{Receiver, channel};
-@@ -112,8 +112,256 @@
+@@ -114,8 +114,258 @@
          self.basic_delete_file_loader = BasicDeleteFileLoader::new(
              self.basic_delete_file_loader.file_io().clone(),
              scan_metrics,
@@ -60,9 +60,10 @@
 +                let ids = task.equality_ids().ok_or_else(|| {
 +                    Error::new(ErrorKind::DataInvalid, "equality delete IDs missing")
 +                })?;
++                // Same id check as the stock route, before the file is read.
++                validate_equality_ids(&schema, ids)?;
 +                let raw = self.basic_delete_file_loader.read_task(task).await?;
-+                let evolved =
-+                    BasicDeleteFileLoader::evolve_schema(raw, schema.clone(), ids).await?;
++                let evolved = evolve_equality_delete_stream(raw, &schema, ids)?;
 +                let predicate = Self::parse_equality_deletes_record_batch_stream(
 +                    evolved,
 +                    HashSet::from_iter(ids.iter().copied()),
@@ -250,11 +251,12 @@
 +
 +    fn apply_parsed(filter: &mut DeleteFilter, parsed: ParsedDeleteFileContext) {
 +        match parsed {
-+            ParsedDeleteFileContext::DelVecs { file_path, results } => {
++            ParsedDeleteFileContext::DelVecs { guard, results } => {
 +                for (data_file_path, delete_vector) in results {
 +                    filter.upsert_delete_vector(data_file_path, delete_vector);
 +                }
-+                filter.finish_pos_del_load(&file_path);
++                // Mark the positional delete file as fully loaded so waiters can proceed
++                guard.finish();
 +            }
 +            ParsedDeleteFileContext::DelVec {
 +                data_file_path,
@@ -267,17 +269,17 @@
      }
  
      /// Initiates loading of all deletes for all the specified tasks
-@@ -228,23 +476,7 @@
+@@ -230,23 +480,7 @@
                      .try_buffer_unordered(concurrency_limit_data_files);
  
                  while let Some(item) = results_stream.next().await {
 -                    match item? {
--                        ParsedDeleteFileContext::DelVecs { file_path, results } => {
+-                        ParsedDeleteFileContext::DelVecs { guard, results } => {
 -                            for (data_file_path, delete_vector) in results.into_iter() {
 -                                del_filter.upsert_delete_vector(data_file_path, delete_vector);
 -                            }
 -                            // Mark the positional delete file as fully loaded so waiters can proceed
--                            del_filter.finish_pos_del_load(&file_path);
+-                            guard.finish();
 -                        }
 -                        ParsedDeleteFileContext::DelVec {
 -                            data_file_path,
@@ -292,25 +294,26 @@
                  }
  
                  Ok(del_filter)
-@@ -282,13 +514,7 @@
-                     }
-                     PosDelLoadAction::Load => Ok(DeleteFileContext::PosDels {
-                         file_path: task.file_path().to_string(),
--                        stream: basic_delete_file_loader
--                            .parquet_to_batch_stream(
--                                task.file_path(),
--                                task.file_size_in_bytes(),
--                                task.key_metadata(),
--                            )
--                            .await?,
-+                        stream: basic_delete_file_loader.read_task(task).await?,
-                     }),
-                 }
-             }
-@@ -305,13 +531,7 @@
-                 // equality_ids columns, not all table columns.
-                 let equality_ids_vec = task.equality_ids().unwrap().to_vec();
-                 let evolved_stream = BasicDeleteFileLoader::evolve_schema(
+@@ -287,14 +521,7 @@
+                             wait.wait().await?;
+                         }
+                         PosDelLoadAction::Load(guard) => {
+-                            let stream = match basic_delete_file_loader
+-                                .parquet_to_batch_stream(
+-                                    task.file_path(),
+-                                    task.file_size_in_bytes(),
+-                                    task.key_metadata(),
+-                                )
+-                                .await
+-                            {
++                            let stream = match basic_delete_file_loader.read_task(task).await {
+                                 Ok(stream) => stream,
+                                 Err(err) => {
+                                     guard.fail(&err);
+@@ -323,13 +550,7 @@
+                 // Per the Iceberg spec, evolve schema for equality deletes but only for the
+                 // columns holding the equality_ids, not all table columns.
+                 let evolved_stream = evolve_equality_delete_stream(
 -                    basic_delete_file_loader
 -                        .parquet_to_batch_stream(
 -                            task.file_path(),
@@ -319,10 +322,10 @@
 -                        )
 -                        .await?,
 +                    basic_delete_file_loader.read_task(task).await?,
-                     schema,
+                     &schema,
                      &equality_ids_vec,
-                 )
-@@ -404,6 +624,9 @@
+                 )?;
+@@ -421,6 +642,9 @@
          task: &FileScanTaskDeleteFile,
          basic_delete_file_loader: BasicDeleteFileLoader,
      ) -> Result<DeleteFileContext> {
@@ -332,7 +335,7 @@
          let (start, len, data_file_path, record_count) = Self::validate_deletion_vector_task(task)?;
  
          let input_file = basic_delete_file_loader
-@@ -493,57 +716,117 @@
+@@ -515,57 +739,117 @@
              debug_assert!(run_positions.is_empty());
  
              let batch = batch?;
@@ -472,6 +475,15 @@
 -                }
 -
 -                run_positions.push(pos as u64);
+-            }
+-
+-            if let Some(prev_path) = run_path {
+-                Self::merge_delete_positions(&mut result, prev_path, &run_positions);
+-                run_positions.clear();
+-            }
+-        }
+-
+-        Ok(result)
 +            let mut run_positions = Vec::with_capacity(batch.num_rows());
 +            let result =
 +                Self::parse_position_batch(&batch, &mut run_positions, &mut |path, positions| {
@@ -483,21 +495,13 @@
 +            drop(run_positions);
 +            if let Err(cause) = result {
 +                return Err(control.own_position_error(cause, owner));
-             }
--
--            if let Some(prev_path) = run_path {
--                Self::merge_delete_positions(&mut result, prev_path, &run_positions);
--                run_positions.clear();
--            }
--        }
--
--        Ok(result)
++            }
 +        }
 +        Ok(index)
      }
  
      /// Marks every position in `positions` as deleted for `file_path`, merging
-@@ -700,10 +983,12 @@
+@@ -757,10 +1041,12 @@
                                  .map(|primitive_literal| {
                                      Datum::new(primitive_type.clone(), primitive_literal)
                                  })
@@ -514,7 +518,7 @@
                          })
                          .transpose()
                      }));
-@@ -905,11 +1190,11 @@
+@@ -996,11 +1282,11 @@
              true,
              "3",
          )]));
@@ -531,7 +535,7 @@
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
          let predicate = CachingDeleteFileLoader::parse_equality_deletes_record_batch_stream(
-@@ -935,9 +1220,10 @@
+@@ -1026,9 +1312,10 @@
              true,
              "3",
          )]));
@@ -545,7 +549,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -959,10 +1245,13 @@
+@@ -1050,10 +1337,13 @@
              simple_field("id", DataType::Int64, true, "1"),
              simple_field("status", DataType::Utf8, true, "3"),
          ]));
@@ -563,7 +567,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -989,10 +1278,10 @@
+@@ -1080,10 +1370,10 @@
              true,
              "3",
          )]));
@@ -578,7 +582,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1066,9 +1355,10 @@
+@@ -1157,9 +1447,10 @@
              Arc::new(arrow_schema::Schema::new(fields))
          };
  
@@ -592,7 +596,7 @@
          .unwrap();
  
          let path = format!("{}/equality-deletes-1.parquet", &table_location);
-@@ -1159,15 +1449,21 @@
+@@ -1547,15 +1838,21 @@
      async fn test_parse_positional_deletes_merges_sorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -622,7 +626,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1190,10 +1486,13 @@
+@@ -1578,10 +1875,13 @@
      async fn test_parse_positional_deletes_merges_spec_noncompliant_unsorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -640,7 +644,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1214,15 +1513,21 @@
+@@ -1602,15 +1902,21 @@
      async fn test_parse_positional_deletes_merges_overlapping_cross_batch_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -670,7 +674,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1242,10 +1547,13 @@
+@@ -1630,10 +1936,13 @@
      async fn test_parse_positional_deletes_merges_duplicate_positions() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -688,7 +692,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1376,12 +1684,11 @@
+@@ -1764,12 +2073,11 @@
          let file_path_col = Arc::new(StringArray::from_iter_values(&file_path_values));
          let pos_col = Arc::new(Int64Array::from_iter_values(vec![0i64, 1, 2, 3]));
  
@@ -706,8 +710,8 @@
  
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -1792,3 +2099,125 @@
-         assert!(err.message().contains("expected 2 from record_count"));
+@@ -3231,3 +3539,125 @@
+         assert_eq!(left, vec![Some(1), Some(7), Some(3)]);
      }
  }
 +
@@ -834,7 +838,7 @@
 +}
 --- a/crates/iceberg/src/arrow/delete_file_loader.rs
 +++ b/crates/iceberg/src/arrow/delete_file_loader.rs
-@@ -47,6 +47,7 @@
+@@ -51,6 +51,7 @@
  pub(crate) struct BasicDeleteFileLoader {
      file_io: FileIO,
      scan_metrics: ScanMetrics,
@@ -842,12 +846,13 @@
  }
  
  #[allow(unused_variables)]
-@@ -55,7 +56,102 @@
+@@ -59,7 +60,104 @@
          BasicDeleteFileLoader {
              file_io,
              scan_metrics,
+-        }
 +            checked_reader: None,
-         }
++        }
 +    }
 +
 +    pub(crate) fn with_checked_reader(
@@ -916,10 +921,14 @@
 +        {
 +            return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
 +        }
++        // The checked route opens only a declared extent; it never stats the file.
++        let Some(extent) = task.file_size_in_bytes() else {
++            return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
++        };
 +        reader
 +            .open(
 +                task.file_path(),
-+                task.file_size_in_bytes(),
++                extent,
 +                task.file_type(),
 +                task.key_metadata(),
 +                &self.scan_metrics,
@@ -936,16 +945,52 @@
 +        reader: &dyn crate::arrow::CheckedParquetReader,
 +        schema_owner: crate::arrow::CheckedWorkOwner,
 +    ) -> Result<ArrowRecordBatchStream> {
-+        let mut transform = RecordBatchTransformerBuilder::new(target_schema, equality_ids).build();
-+        let stream = record_batch_stream
-+            .map(move |batch| batch.and_then(|batch| transform.process_record_batch(batch)));
++        let stream = equality_delete_batches(record_batch_stream, &target_schema, equality_ids)?;
 +        let owner =
 +            reader.before_delete_stream(std::alloc::Layout::for_value(&stream), schema_owner)?;
 +        Ok(crate::arrow::reader::retain_schema(Box::pin(stream), owner))
      }
  
      pub(crate) fn file_io(&self) -> &FileIO {
-@@ -122,13 +218,7 @@
+@@ -166,6 +264,20 @@
+     schema: &Schema,
+     equality_ids: &[i32],
+ ) -> Result<ArrowRecordBatchStream> {
++    Ok(Box::pin(equality_delete_batches(
++        record_batch_stream,
++        schema,
++        equality_ids,
++    )?) as ArrowRecordBatchStream)
++}
++
++/// The unboxed stream of [`evolve_equality_delete_stream`], so a checked caller can pay for
++/// its Box before it is allocated.
++fn equality_delete_batches(
++    record_batch_stream: ArrowRecordBatchStream,
++    schema: &Schema,
++    equality_ids: &[i32],
++) -> Result<impl futures::Stream<Item = Result<RecordBatch>> + Send + 'static> {
+     validate_equality_ids(schema, equality_ids)?;
+     let crate::spec::Type::Struct(pruned) =
+         prune_columns(schema, equality_ids.iter().copied(), false)?
+@@ -186,14 +298,14 @@
+     // The batches of a file share its schema, so the nesting is worked out once and only
+     // rebuilt if a batch comes with a different schema.
+     let mut nesting: Option<EqualityColumnNesting> = None;
+-    Ok(Box::pin(record_batch_stream.map(move |batch| {
++    Ok(record_batch_stream.map(move |batch| {
+         let batch = batch?;
+         let nesting = match &mut nesting {
+             Some(nesting) if nesting.input_schema == batch.schema() => nesting,
+             slot => slot.insert(EqualityColumnNesting::try_new(batch.schema(), &pruned)?),
+         };
+         transformer.process_record_batch(nesting.apply(batch)?)
+-    })) as ArrowRecordBatchStream)
++    }))
+ }
+ 
+ /// How to build the columns of an equality delete batch once the top-level columns of fields
+@@ -336,13 +448,7 @@
          task: &FileScanTaskDeleteFile,
          schema: SchemaRef,
      ) -> Result<ArrowRecordBatchStream> {
@@ -958,9 +1003,9 @@
 -            .await?;
 +        let raw_batch_stream = self.read_task(task).await?;
  
-         // For equality deletes, only evolve the equality_ids columns.
+         // For equality deletes, only evolve the columns holding the equality_ids.
          // For positional deletes (equality_ids is None), use all field IDs.
-@@ -194,10 +284,10 @@
+@@ -409,10 +515,10 @@
          let positional_delete_schema = create_pos_del_schema();
          let file_path_col = Arc::new(StringArray::from_iter_values(vec!["data.parquet"; 4]));
          let pos_col = Arc::new(Int64Array::from(vec![0i64, 1, 5, 10]));
@@ -985,7 +1030,7 @@
      equality_deletes: HashMap<String, EqDelState>,
      positional_deletes: HashMap<String, PosDelState>,
  }
-@@ -76,12 +77,38 @@
+@@ -141,12 +142,38 @@
  }
  
  impl DeleteFilter {
@@ -1024,7 +1069,7 @@
      }
  
      /// Retrieve a delete vector for the data file associated with a given file scan task
-@@ -223,6 +250,13 @@
+@@ -313,6 +340,13 @@
              combined_predicate = combined_predicate.and(predicate);
          }
  
@@ -1038,7 +1083,7 @@
          if combined_predicate == AlwaysTrue {
              return Ok(None);
          }
-@@ -247,6 +281,27 @@
+@@ -337,6 +371,27 @@
          };
  
          *entry.lock().unwrap() |= delete_vector;
@@ -1065,8 +1110,8 @@
 +        Ok(())
      }
  
-     pub(crate) fn insert_equality_delete(
-@@ -404,12 +459,11 @@
+     /// Stores the equality delete predicate that `eq_del` delivers, and wakes the tasks
+@@ -579,12 +634,11 @@
              let pos_vals = pos_values.get(n - 1).unwrap();
              let pos_col = Arc::new(Int64Array::from_iter_values(pos_vals.clone()));
  
@@ -1086,7 +1131,7 @@
                  "{}/pos-del-{}.parquet",
 --- a/crates/iceberg/src/arrow/reader/checked.rs
 +++ b/crates/iceberg/src/arrow/reader/checked.rs
-@@ -0,0 +1,1275 @@
+@@ -0,0 +1,1306 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -1125,7 +1170,9 @@
 +};
 +use crate::arrow::ScanMetrics;
 +use crate::arrow::caching_delete_file_loader::CachingDeleteFileLoader;
-+use crate::arrow::record_batch_transformer::RecordBatchTransformerBuilder;
++use crate::arrow::record_batch_transformer::{
++    RecordBatchTransformer, RecordBatchTransformerBuilder,
++};
 +use crate::expr::Bind;
 +use crate::metadata_columns::is_metadata_field;
 +use crate::scan::{ArrowRecordBatchStream, FileScanTask};
@@ -1205,6 +1252,7 @@
 +    identity_constant_entry: Layout,
 +    accessor: Layout,
 +    accessor_entry: Layout,
++    transformer: Layout,
 +}
 +impl CheckedReaderLayouts {
 +    /// One real Arc payload, including its actual private optional index field.
@@ -1232,6 +1280,11 @@
 +    pub fn accessor_entry(self) -> Layout {
 +        self.accessor_entry
 +    }
++    /// Actual official transformer that the row filter's predicate closure
++    /// captures beside its boxed predicate. Its lazy state is a separate cost.
++    pub fn transformer(self) -> Layout {
++        self.transformer
++    }
 +}
 +/// Pure typed reflection; no constructor, cache lookup or allocation occurs.
 +pub fn checked_reader_layouts() -> CheckedReaderLayouts {
@@ -1245,6 +1298,7 @@
 +        )>(),
 +        accessor: Layout::new::<crate::expr::accessor::StructAccessor>(),
 +        accessor_entry: Layout::new::<(i32, Arc<crate::expr::accessor::StructAccessor>)>(),
++        transformer: Layout::new::<RecordBatchTransformer>(),
 +    }
 +}
 +/// Exact intermediate positive family. This is allocation-free qualification,
@@ -1962,8 +2016,30 @@
 +                    predicate,
 +                    position_fallback,
 +                )?;
-+                ArrowReader::get_row_filter(predicate, &file.parquet_schema, &ids, &map)?
-+                    .into_predicates()
++                // The stock reader's residual for fields missing from this file. A
++                // predicate on present fields only is borrowed unchanged, uncloned.
++                let residual;
++                let predicate = if ids.iter().all(|id| map.contains_key(id)) {
++                    predicate
++                } else {
++                    residual = super::predicate_visitor::residual_for_missing_fields(
++                        predicate.clone(),
++                        &ids,
++                        &map,
++                        task.schema(),
++                        task.partition_spec().map(Arc::as_ref),
++                        task.partition(),
++                    )?;
++                    &residual
++                };
++                ArrowReader::get_row_filter(
++                    predicate,
++                    &file.parquet_schema,
++                    &ids,
++                    &map,
++                    task.schema(),
++                )?
++                .into_predicates()
 +            } else {
 +                Vec::new()
 +            };
@@ -2440,13 +2516,9 @@
  mod file_reader;
  mod options;
  mod pipeline;
-@@ -65,12 +73,20 @@
- impl ArrowReaderBuilder {
-     /// Create a new ArrowReaderBuilder
-     pub fn new(file_io: FileIO, runtime: Runtime) -> Self {
--        let num_cpus = available_parallelism().get();
-+        Self::new_with_parallelism(file_io, runtime, available_parallelism())
-+    }
+@@ -67,6 +75,20 @@
+         }
+     }
  
 +    /// Construct with a known finite parallelism without the OS probe. Default
 +    /// new retains its original route. The checked inline consumer uses ONE.
@@ -2455,31 +2527,52 @@
 +        runtime: Runtime,
 +        parallelism: std::num::NonZeroUsize,
 +    ) -> Self {
-         ArrowReaderBuilder {
-             batch_size: None,
-             file_io,
--            concurrency_limit_data_files: num_cpus,
-+            concurrency_limit_data_files: parallelism.get(),
-             row_group_filtering_enabled: true,
-             row_selection_enabled: false,
-             bloom_filter_enabled: false,
-@@ -160,6 +176,7 @@
-             row_selection_enabled: self.row_selection_enabled,
-             bloom_filter_enabled: self.bloom_filter_enabled,
-             parquet_read_options: self.parquet_read_options,
++        Self::new(file_io, runtime).with_options(
++            ArrowReaderOptions::builder()
++                .with_data_file_concurrency_limit(parallelism.get())
++                .build(),
++        )
++    }
++
+     /// Replaces all reader settings while preserving local I/O and runtime resources.
+     pub fn with_options(mut self, options: ArrowReaderOptions) -> Self {
+         self.options = options;
+@@ -81,9 +103,13 @@
+ 
+     /// Build the ArrowReader.
+     pub fn build(self) -> ArrowReader {
+-        let options = self
+-            .options
+-            .with_data_file_concurrency_limit_if_unset(available_parallelism().get().max(1));
++        // Probe the host only when no limit was given, as by `new_with_parallelism`.
++        let options = match self.options.data_file_concurrency_limit() {
++            Some(_) => self.options,
++            None => self
++                .options
++                .with_data_file_concurrency_limit_if_unset(available_parallelism().get().max(1)),
++        };
+         let concurrency_limit_data_files = options
+             .data_file_concurrency_limit()
+             .expect("reader concurrency was set above")
+@@ -97,6 +123,7 @@
+                 self.runtime.clone(),
+             ),
+             runtime: self.runtime.clone(),
 +            checked_reader: None,
          }
      }
  }
-@@ -178,4 +195,5 @@
-     row_selection_enabled: bool,
-     bloom_filter_enabled: bool,
-     parquet_read_options: ParquetReadOptions,
+@@ -109,6 +136,7 @@
+     delete_file_loader: CachingDeleteFileLoader,
+ 
+     runtime: Runtime,
 +    checked_reader: Option<std::sync::Arc<dyn CheckedParquetReader>>,
  }
+ 
+ #[cfg(test)]
 --- a/crates/iceberg/src/arrow/reader/pipeline.rs
 +++ b/crates/iceberg/src/arrow/reader/pipeline.rs
-@@ -60,10 +60,73 @@
+@@ -63,14 +63,81 @@
  use crate::{Error, ErrorKind};
  
  impl ArrowReader {
@@ -2496,7 +2589,6 @@
 +            // TableScan path; this source-fixture entry cannot backpay it.
 +            return Err(reader.refusal(super::CheckedReadRefusal::TaskProfile));
 +        }
-+        self.concurrency_limit_data_files = 1;
 +        self.checked_reader = Some(reader.clone());
 +        self.delete_file_loader = self.delete_file_loader.with_checked_reader(reader);
 +        self.read(Box::pin(futures::stream::iter(tasks.into_iter().map(Ok))))
@@ -2514,17 +2606,18 @@
 +    ) -> Result<ScanResult> {
 +        let metrics = ScanMetrics::new().with_checked_owner(owner.clone());
 +        let task_reader = FileScanTaskReader {
-+            batch_size: self.batch_size,
++            batch_size: self.options.batch_size(),
 +            file_io: self.file_io,
 +            delete_file_loader: self
 +                .delete_file_loader
 +                .with_checked_reader(reader.clone())
 +                .with_scan_metrics(metrics.clone()),
-+            row_group_filtering_enabled: self.row_group_filtering_enabled,
-+            row_selection_enabled: self.row_selection_enabled,
-+            bloom_filter_enabled: self.bloom_filter_enabled,
-+            parquet_read_options: self.parquet_read_options,
++            row_group_filtering_enabled: self.options.row_group_filtering_enabled(),
++            row_selection_enabled: self.options.row_selection_enabled(),
++            bloom_filter_enabled: self.options.bloom_filter_enabled(),
++            parquet_read_options: self.options.parquet_options().clone(),
 +            scan_metrics: metrics.clone(),
++            runtime: self.runtime,
 +            checked_reader: Some(reader),
 +            processing_control: Some(control.clone()),
 +        };
@@ -2548,21 +2641,34 @@
      /// Take a stream of FileScanTasks and reads all the files.
      /// Returns a [`ScanResult`] containing the record batch stream and scan metrics.
      pub fn read(self, tasks: FileScanTaskStream) -> Result<ScanResult> {
-         let concurrency_limit_data_files = self.concurrency_limit_data_files;
+-        let concurrency_limit_data_files = self
+-            .options
+-            .data_file_concurrency_limit()
+-            .expect("reader construction sets concurrency")
+-            .max(1);
 +        let checked = self.checked_reader.is_some();
++        // The checked route reads its tasks serially on the caller's producer.
++        let concurrency_limit_data_files = if checked {
++            1
++        } else {
++            self.options
++                .data_file_concurrency_limit()
++                .expect("reader construction sets concurrency")
++                .max(1)
++        };
          let scan_metrics = ScanMetrics::new();
  
          let task_reader = FileScanTaskReader {
-@@ -77,6 +140,8 @@
-             bloom_filter_enabled: self.bloom_filter_enabled,
-             parquet_read_options: self.parquet_read_options,
+@@ -85,6 +152,8 @@
+             parquet_read_options: self.options.parquet_options().clone(),
              scan_metrics: scan_metrics.clone(),
+             runtime: self.runtime,
 +            checked_reader: self.checked_reader,
 +            processing_control: None,
          };
  
          // Fast-path for single concurrency to avoid overhead of try_flatten_unordered
-@@ -84,9 +149,16 @@
+@@ -92,9 +161,16 @@
              Box::pin(
                  tasks
                      .and_then(move |task| task_reader.clone().process(task))
@@ -2582,7 +2688,7 @@
                      })
                      .try_flatten(),
              )
-@@ -94,9 +166,16 @@
+@@ -102,9 +178,16 @@
              Box::pin(
                  tasks
                      .map_ok(move |task| task_reader.clone().process(task))
@@ -2602,16 +2708,19 @@
                      })
                      .try_buffer_unordered(concurrency_limit_data_files)
                      .try_flatten_unordered(concurrency_limit_data_files),
-@@ -131,10 +210,22 @@
-     bloom_filter_enabled: bool,
+@@ -141,6 +224,8 @@
      parquet_read_options: ParquetReadOptions,
      scan_metrics: ScanMetrics,
+     runtime: Runtime,
 +    checked_reader: Option<Arc<dyn super::CheckedParquetReader>>,
 +    processing_control: Option<Arc<dyn super::CheckedProcessingControl>>,
  }
  
- impl FileScanTaskReader {
-     async fn process(self, task: FileScanTask) -> Result<ArrowRecordBatchStream> {
+ // Borrow an existing selection, or enumerate all groups for a whole-file scan.
+@@ -161,6 +246,16 @@
+             return Ok(Box::pin(futures::stream::empty()));
+         }
+ 
 +        if let Some(reader) = self.checked_reader {
 +            return super::checked::process(
 +                task,
@@ -2624,8 +2733,8 @@
 +        }
          let should_load_page_index = (self.row_selection_enabled && task.predicate().is_some())
              || !task.deletes().is_empty();
-         let mut parquet_read_options = self.parquet_read_options;
-@@ -1566,10 +1657,12 @@
+ 
+@@ -1743,10 +1838,12 @@
              true,
          );
          let seq_col = Arc::new(Int64Array::from(vec![Some(5), None, Some(8)])) as ArrayRef;
@@ -2642,7 +2751,7 @@
  
          let task = last_updated_seq_task(file_path, Some(100), Some(9));
  
-@@ -2353,9 +2446,10 @@
+@@ -2538,9 +2635,10 @@
              "1".to_string(),
          )]));
          let arrow_schema = Arc::new(ArrowSchema::new(vec![field]));
@@ -2656,7 +2765,7 @@
          .unwrap();
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -2397,9 +2491,10 @@
+@@ -2582,9 +2680,10 @@
              "1".to_string(),
          )]));
          let arrow_schema = Arc::new(ArrowSchema::new(vec![field]));
@@ -2670,7 +2779,7 @@
          .unwrap();
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -2457,10 +2552,13 @@
+@@ -2642,10 +2741,13 @@
              "2147483545".to_string(),
          )]));
          let arrow_schema = Arc::new(ArrowSchema::new(vec![file_path_field, pos_field]));
@@ -2688,7 +2797,7 @@
          .unwrap();
  
          let path = format!("{dir}/{name}");
-@@ -2524,10 +2622,13 @@
+@@ -2709,10 +2811,13 @@
              Field::new("id", DataType::Int32, false),
              Field::new(RESERVED_COL_NAME_ROW_ID, DataType::Int64, true),
          ]));
@@ -2706,7 +2815,7 @@
          .unwrap();
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -3442,10 +3543,11 @@
+@@ -3731,10 +3836,11 @@
          // The motivating row-lineage shape: a synthesized position column (mask -> none)
          // alongside a materialized per-file constant.
          let file_path = write_parquet_with_wide_column(dir, "pos_and_file.parquet", vec![], vec![]);
@@ -2722,7 +2831,7 @@
          let (batches, _) = scan_task(task).await;
  
          // Both metadata columns materialize; no data column is read.
-@@ -3502,10 +3604,13 @@
+@@ -3791,10 +3897,13 @@
                  .unwrap()
          };
  
@@ -2740,7 +2849,7 @@
          let (batches, meta_only_bytes) = scan_task(meta_only).await;
  
          // `_pos` and the coalesced sequence column materialize; the wide column does not.
-@@ -3527,11 +3632,14 @@
+@@ -3816,11 +3925,14 @@
  
          // A scan that also projects the wide data column must read materially more,
          // proving the metadata-only scan pruned to just the sequence leaf.
@@ -2760,7 +2869,7 @@
          let (_, with_data_bytes) = scan_task(with_data).await;
  
          assert!(
-@@ -3577,9 +3685,10 @@
+@@ -3866,9 +3978,10 @@
                  .unwrap()
          };
  
@@ -2774,7 +2883,7 @@
          let (batches, meta_only_bytes) = scan_task(meta_only).await;
  
          let seq_col = batches[0]
-@@ -3594,10 +3703,10 @@
+@@ -3883,10 +3996,10 @@
          assert_eq!(total_rows, 3);
          assert!(batches[0].column_by_name("wide").is_none());
  
@@ -2789,7 +2898,7 @@
          let (_, with_data_bytes) = scan_task(with_data).await;
  
          assert!(
-@@ -3642,9 +3751,10 @@
+@@ -3931,9 +4044,10 @@
                  .unwrap()
          };
  
@@ -2803,7 +2912,7 @@
          let (batches, meta_only_bytes) = scan_task(meta_only).await;
  
          assert_eq!(batches[0].num_columns(), 1);
-@@ -3657,10 +3767,10 @@
+@@ -3946,10 +4060,10 @@
          let seq_col = seq_col.as_any().downcast_ref::<Int64Array>().unwrap();
          assert!((0..3).all(|i| seq_col.is_null(i)));
  
@@ -2818,7 +2927,7 @@
          let (_, with_data_bytes) = scan_task(with_data).await;
  
          assert!(
-@@ -3681,9 +3791,11 @@
+@@ -3970,9 +4084,11 @@
          let dir = tmp_dir.path().to_str().unwrap();
  
          let file_path = write_parquet_with_wide_column(dir, "file_only.parquet", vec![], vec![]);
@@ -2835,7 +2944,7 @@
          assert_eq!(batches[0].num_columns(), 1);
 --- a/crates/iceberg/src/arrow/record_batch_transformer.rs
 +++ b/crates/iceberg/src/arrow/record_batch_transformer.rs
-@@ -635,13 +635,13 @@
+@@ -978,13 +978,13 @@
      ///  1. If the schemas have different numbers of fields, they are
      ///     `Different`: we must rebuild both the schema AND the columns.
      ///  2. If every field matches positionally in name, data type, and
@@ -2851,7 +2960,7 @@
      ///     columns); if they differ only in names, it is `NameChangesOnly` and
      ///     we can relabel the schema BUT keep the original column data.
      fn compare_schemas(
-@@ -656,6 +656,8 @@
+@@ -999,6 +999,8 @@
              a.name() == b.name()
                  && a.data_type() == b.data_type()
                  && a.is_nullable() == b.is_nullable()
@@ -2860,7 +2969,7 @@
          };
  
          let positional = || source_schema.fields().iter().zip(target_schema.fields());
-@@ -675,11 +677,17 @@
+@@ -1018,11 +1020,17 @@
              return SchemaComparison::Different;
          }
  
@@ -2883,7 +2992,7 @@
              SchemaComparison::Different
          } else {
              SchemaComparison::NameChangesOnly
-@@ -2984,4 +2992,83 @@
+@@ -4100,4 +4108,82 @@
          assert!(month_col.is_null(0));
          assert!(month_col.is_null(1));
      }
@@ -2957,8 +3066,7 @@
 +            true,
 +            1,
 +        )]));
-+        let values: arrow_array::ArrayRef =
-+            Arc::new(StringArray::from(vec![Some("retained"), None]));
++        let values: ArrayRef = Arc::new(StringArray::from(vec![Some("retained"), None]));
 +        let batch = RecordBatch::try_new(source, vec![values.clone()]).unwrap();
 +        let mut transformer = RecordBatchTransformerBuilder::new(snapshot, &[1]).build();
 +        let actual = transformer.process_record_batch(batch).unwrap();
@@ -3076,7 +3184,7 @@
      }
  
      /// Gets all the delete files that apply to the specified data file.
-@@ -1378,3 +1410,18 @@
+@@ -1410,3 +1442,18 @@
              .build()
      }
  }
@@ -3097,18 +3205,18 @@
 +}
 --- a/crates/iceberg/src/delete_vector.rs
 +++ b/crates/iceberg/src/delete_vector.rs
-@@ -49,6 +49,11 @@
+@@ -57,6 +57,11 @@
      pub fn iter(&self) -> DeleteVectorIterator<'_> {
          let outer = self.inner.bitmaps();
          DeleteVectorIterator { outer, inner: None }
 +    }
 +
 +    /// Test an original physical file position without allocating a selection.
-+    pub fn contains(&self, position: u64) -> bool {
++    pub(crate) fn contains(&self, position: u64) -> bool {
 +        self.inner.contains(position)
      }
  
-     pub fn insert(&mut self, pos: u64) -> bool {
+     /// Marks `pos` as deleted, returning whether it was not already.
 --- a/crates/iceberg/src/error.rs
 +++ b/crates/iceberg/src/error.rs
 @@ -18,7 +18,7 @@
@@ -3323,6 +3431,15 @@
      }
  
      /// Return error's kind.
+@@ -600,7 +694,7 @@
+         // Composes with builder methods like `.with_source`.
+         let err = invalid_data!("wrapping").with_source(anyhow!("root cause"));
+         assert_eq!(err.kind(), ErrorKind::DataInvalid);
+-        assert!(err.source.is_some());
++        assert!(err.details.source().is_some());
+     }
+ 
+     /// Backtrace contains build information, so we just assert the header of error content.
 --- a/crates/iceberg/src/expr/accessor.rs
 +++ b/crates/iceberg/src/expr/accessor.rs
 @@ -151,3 +151,21 @@
@@ -3446,121 +3563,19 @@
  
 --- a/crates/iceberg/src/io/object_cache.rs
 +++ b/crates/iceberg/src/io/object_cache.rs
-@@ -52,13 +52,26 @@
- /// Caches metadata objects deserialized from immutable files
- #[derive(Clone, Debug)]
- pub struct ObjectCache {
--    cache: moka::future::Cache<CachedObjectKey, CachedItem>,
-+    cache: Option<moka::future::Cache<CachedObjectKey, CachedItem>>,
-     file_io: FileIO,
--    cache_disabled: bool,
-     encryption_manager: Option<Arc<EncryptionManager>>,
+@@ -84,6 +84,11 @@
  }
  
  impl ObjectCache {
++    /// Whether this cache may hold entries. A disabled or zero-capacity cache never
++    /// builds a Moka cache; an enabled one builds it on first use.
 +    pub(crate) fn enabled(&self) -> bool {
-+        self.cache.is_some()
-+    }
-+    fn build_cache(capacity: u64) -> moka::future::Cache<CachedObjectKey, CachedItem> {
-+        #[cfg(test)]
-+        MOKA_CONSTRUCTIONS.with(|n| n.set(n.get() + 1));
-+        moka::future::Cache::builder()
-+            .weigher(|_, val: &CachedItem| match val {
-+                CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
-+                CachedItem::Manifest(item) => size_of_val(item.as_ref()),
-+            } as u32)
-+            .max_capacity(capacity)
-+            .build()
++        self.cache_size_bytes != 0
 +    }
      /// Creates a new [`ObjectCache`]
      /// with the default cache size
-     pub(crate) fn new(file_io: FileIO, encryption_manager: Option<Arc<EncryptionManager>>) -> Self {
-@@ -76,15 +89,8 @@
-             Self::with_disabled_cache(file_io, encryption_manager)
-         } else {
-             Self {
--                cache: moka::future::Cache::builder()
--                    .weigher(|_, val: &CachedItem| match val {
--                        CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
--                        CachedItem::Manifest(item) => size_of_val(item.as_ref()),
--                    } as u32)
--                    .max_capacity(cache_size_bytes)
--                    .build(),
-+                cache: Some(Self::build_cache(cache_size_bytes)),
-                 file_io,
--                cache_disabled: false,
-                 encryption_manager,
-             }
-         }
-@@ -97,9 +103,8 @@
-         encryption_manager: Option<Arc<EncryptionManager>>,
-     ) -> Self {
-         Self {
--            cache: moka::future::Cache::new(0),
-+            cache: None,
-             file_io,
--            cache_disabled: true,
-             encryption_manager,
-         }
-     }
-@@ -107,20 +112,19 @@
-     /// Retrieves an Arc [`Manifest`] from the cache
-     /// or retrieves one from FileIO and parses it if not present
-     pub(crate) async fn get_manifest(&self, manifest_file: &ManifestFile) -> Result<Arc<Manifest>> {
--        if self.cache_disabled {
-+        let Some(cache) = self.cache.as_ref() else {
-             return ManifestReader::new(self.file_io.clone())
-                 .read(manifest_file)
-                 .await
-                 .map(Arc::new);
--        }
-+        };
- 
-         let key = CachedObjectKey::Manifest((
-             manifest_file.manifest_path.clone(),
-             manifest_file.first_row_id,
-         ));
- 
--        let cache_entry = self
--            .cache
-+        let cache_entry = cache
-             .entry_by_ref(&key)
-             .or_try_insert_with(self.fetch_and_parse_manifest(manifest_file))
-             .await
-@@ -149,7 +153,7 @@
-         snapshot: &SnapshotRef,
-         table_metadata: &TableMetadataRef,
-     ) -> Result<Arc<ManifestList>> {
--        if self.cache_disabled {
-+        let Some(cache) = self.cache.as_ref() else {
-             return ManifestListReader::new(
-                 snapshot.clone(),
-                 self.file_io.clone(),
-@@ -159,11 +163,10 @@
-             .load()
-             .await
-             .map(Arc::new);
--        }
-+        };
- 
-         let key = CachedObjectKey::ManifestList(snapshot.manifest_list().to_string());
--        let cache_entry = self
--            .cache
-+        let cache_entry = cache
-             .entry_by_ref(&key)
-             .or_try_insert_with(self.fetch_and_parse_manifest_list(snapshot, table_metadata))
-             .await
-@@ -214,6 +217,9 @@
- }
- 
- #[cfg(test)]
-+thread_local! { static MOKA_CONSTRUCTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
-+
-+#[cfg(test)]
- mod tests {
-     use std::collections::HashMap;
-     use std::fs;
-@@ -261,12 +267,15 @@
+     pub(crate) fn new(
+@@ -303,12 +308,15 @@
                      env!("CARGO_MANIFEST_DIR")
                  ))
                  .unwrap();
@@ -3582,52 +3597,57 @@
                  serde_json::from_str::<TableMetadata>(&metadata_json).unwrap()
              };
  
-@@ -406,6 +415,44 @@
-         }
+@@ -464,6 +472,49 @@
+         assert_eq!(cache.policy().max_capacity(), Some(1024));
      }
  
 +    #[test]
 +    fn disabled_constructor_and_clone_never_construct_a_moka_cache() {
-+        // No Tokio runtime is installed: this path requires no cache bootstrap.
++        // No Tokio runtime is entered: this path requires no cache bootstrap.
 +        let file_io = FileIO::new_with_memory();
-+        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
-+        let disabled = ObjectCache::with_disabled_cache(file_io.clone(), None);
-+        let zero = ObjectCache::new_with_capacity(file_io, 0, None);
++        let disabled = ObjectCache::with_disabled_cache(file_io.clone(), None, test_runtime());
++        let zero = ObjectCache::new_with_capacity(file_io, 0, None, test_runtime());
 +        let alias = disabled.clone();
-+        assert!(disabled.cache.is_none());
-+        assert!(zero.cache.is_none());
-+        assert!(alias.cache.is_none());
-+        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before);
++        for cache in [&disabled, &zero, &alias] {
++            assert!(!cache.enabled());
++            assert!(cache.cache().is_none());
++            assert!(cache.cache.get().is_none());
++        }
 +    }
 +
 +    #[tokio::test]
 +    async fn enabled_constructor_and_clone_preserve_the_same_actual_cache() {
 +        let mut fixture = TableTestFixture::new();
 +        fixture.setup_manifest_files().await;
-+        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
-+        let enabled = ObjectCache::new(fixture.table.file_io().clone(), None);
-+        assert!(enabled.cache.is_some());
++        let enabled = ObjectCache::new(fixture.table.file_io().clone(), None, test_runtime());
++        assert!(enabled.enabled());
 +        let alias = enabled.clone();
-+        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
++        // The one Moka cache is built on first use and shared with every clone.
++        assert!(enabled.cache.get().is_none());
++        assert!(Arc::ptr_eq(&enabled.cache, &alias.cache));
 +        let snapshot = fixture.table.metadata().current_snapshot().unwrap();
 +        let metadata = fixture.table.metadata_ref();
 +        let list = enabled
 +            .get_manifest_list(snapshot, &metadata)
 +            .await
 +            .unwrap();
++        assert!(alias.cache.get().is_some());
 +        let hit = alias.get_manifest_list(snapshot, &metadata).await.unwrap();
 +        assert!(Arc::ptr_eq(&list, &hit));
 +        let parent = list.entries().first().unwrap();
 +        let manifest = enabled.get_manifest(parent).await.unwrap();
 +        let hit = alias.get_manifest(parent).await.unwrap();
 +        assert!(Arc::ptr_eq(&manifest, &hit));
-+        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
++        assert!(std::ptr::eq(
++            enabled.cache().unwrap(),
++            alias.cache().unwrap()
++        ));
 +    }
 +
      #[tokio::test]
      async fn test_get_manifest_list_and_manifest_from_disabled_cache() {
          let mut fixture = TableTestFixture::new();
-@@ -423,8 +470,18 @@
+@@ -482,8 +533,18 @@
  
          assert_eq!(result_manifest_list.entries().len(), 1);
  
@@ -3665,16 +3685,20 @@
 +}
 --- a/crates/iceberg/src/scan/context.rs
 +++ b/crates/iceberg/src/scan/context.rs
-@@ -26,7 +26,7 @@
+@@ -26,10 +26,10 @@
  use crate::io::object_cache::ObjectCache;
  use crate::scan::{
-     BoundPredicates, ExpressionEvaluatorCache, FileScanTask, ManifestEvaluatorCache,
--    PartitionFilterCache,
-+    PartitionFilterCache, ScanMetadataReader,
+     BoundPredicates, ColumnStatsColumns, ExpressionEvaluatorCache, FileScanTask,
+-    FileScanTaskColumnStats, ManifestEvaluatorCache, PartitionFilterCache,
++    FileScanTaskColumnStats, ManifestEvaluatorCache, PartitionFilterCache, ScanMetadataReader,
  };
  use crate::spec::{
-     ManifestContentType, ManifestEntryRef, ManifestFile, ManifestList, NameMapping,
-@@ -39,14 +39,15 @@
+-    ManifestContentType, ManifestEntryRef, ManifestFile, ManifestList, NameMapping,
++    Manifest, ManifestContentType, ManifestEntryRef, ManifestFile, ManifestList, NameMapping,
+     PartitionSpecRef, PrimitiveType, SchemaRef, SnapshotRef, SortOrderRef, StructType,
+     TableMetadataRef,
+ };
+@@ -40,14 +40,15 @@
  pub(crate) struct ManifestFileContext {
      manifest_file: ManifestFile,
  
@@ -3692,7 +3716,7 @@
      name_mapping: Option<Arc<NameMapping>>,
      case_sensitive: bool,
      partition_spec: Option<PartitionSpecRef>,
-@@ -64,7 +65,7 @@
+@@ -66,7 +67,7 @@
      pub bound_predicates: Option<Arc<BoundPredicates>>,
      pub partition_spec_id: i32,
      pub snapshot_schema: SchemaRef,
@@ -3701,42 +3725,12 @@
      pub name_mapping: Option<Arc<NameMapping>>,
      pub case_sensitive: bool,
      pub partition_spec: Option<PartitionSpecRef>,
-@@ -74,62 +75,55 @@
+@@ -99,27 +100,16 @@
  }
  
  impl ManifestFileContext {
-+    pub(super) fn manifest_file(&self) -> &ManifestFile {
-+        &self.manifest_file
-+    }
-+
-+    pub(super) fn entry_context(&self, entry: &ManifestEntryRef) -> ManifestEntryContext {
-+        // Carry the raw id through unresolved, resolving only sorted orders.
-+        // This preserves the physically-sorted/definition-dropped distinction.
-+        let sort_order_id = entry.data_file().sort_order_id();
-+        let sort_order = sort_order_id
-+            .and_then(|id| self.sort_orders.get(&(id as i64)))
-+            .filter(|order| !order.is_unsorted())
-+            .cloned();
-+        ManifestEntryContext {
-+            manifest_entry: entry.clone(),
-+            expression_evaluator_cache: self.expression_evaluator_cache.clone(),
-+            field_ids: self.field_ids.clone(),
-+            partition_spec_id: self.manifest_file.partition_spec_id,
-+            bound_predicates: self.bound_predicates.clone(),
-+            snapshot_schema: self.snapshot_schema.clone(),
-+            delete_file_index: self.delete_file_index.clone(),
-+            name_mapping: self.name_mapping.clone(),
-+            case_sensitive: self.case_sensitive,
-+            partition_spec: self.partition_spec.clone(),
-+            unified_partition_type: self.unified_partition_type.clone(),
-+            sort_order_id,
-+            sort_order,
-+        }
-+    }
-+
-     /// Consumes this [`ManifestFileContext`], fetching its Manifest from FileIO and then
-     /// streaming its constituent [`ManifestEntries`] to the channel provided in the context
-     pub(crate) async fn fetch_manifest_and_stream_manifest_entries(self) -> Result<()> {
+-    /// Fetches the manifest and streams its live entries to the context's channel.
+-    pub(crate) async fn fetch_manifest_and_stream_manifest_entries(self) -> Result<()> {
 -        let ManifestFileContext {
 -            object_cache,
 -            manifest_file,
@@ -3751,11 +3745,117 @@
 -            partition_spec,
 -            unified_partition_type,
 -            sort_orders,
+-            column_stats_columns,
 -        } = self;
 -
 -        let manifest = object_cache.get_manifest(&manifest_file).await?;
 -
++    pub(super) fn manifest_file(&self) -> &ManifestFile {
++        &self.manifest_file
++    }
++
++    /// Returns the current and written partition types when this manifest's entries need
++    /// their partition values widened, as [`Self::entry_context`] applies them.
++    pub(super) fn promotion_target(
++        &self,
++        manifest: &Manifest,
++    ) -> Result<Option<(StructType, StructType)>> {
+         // A manifest written under an older schema stores partition values in that
+         // schema's (narrower) types. When the current partition type widens the one the
+         // manifest was written with (e.g. an int source column promoted to long), widen
+@@ -127,64 +117,83 @@
+         // index compare like-typed values. The gate compares the partition types
+         // themselves, not schema ids, since v1 may omit them (defaulting to 0). Column
+         // bounds are widened lazily where the metrics evaluator compares them.
+-        let promotion_target: Option<(StructType, StructType)> = match partition_spec.as_ref() {
++        match self.partition_spec.as_ref() {
+             Some(spec) => {
+-                let current = spec.partition_type(&snapshot_schema)?;
++                let current = spec.partition_type(&self.snapshot_schema)?;
+                 let written = spec.partition_type(manifest.metadata().schema())?;
+-                partition_types_differ(&current, &written).then_some((current, written))
++                Ok(partition_types_differ(&current, &written).then_some((current, written)))
+             }
+-            None => None,
++            None => Ok(None),
++        }
++    }
++
++    /// Returns the context of one entry of this manifest, or `None` for a deleted entry.
++    pub(super) fn entry_context(
++        &self,
++        entry: &ManifestEntryRef,
++        promotion_target: Option<&(StructType, StructType)>,
++    ) -> Result<Option<ManifestEntryContext>> {
++        if !entry.is_alive() {
++            return Ok(None);
++        }
++
++        let manifest_entry = match promotion_target {
++            Some((current, written)) => {
++                let mut entry = entry.as_ref().clone();
++                entry.data_file.partition = entry.data_file.promoted_partition(current, written)?;
++                Arc::new(entry)
++            }
++            None => entry.clone(),
+         };
+ 
 -        for manifest_entry in manifest.entries() {
+-            if !manifest_entry.is_alive() {
++        // Carry the raw id through unresolved, resolving only sorted orders.
++        // This preserves the physically-sorted/definition-dropped distinction.
++        let sort_order_id = manifest_entry.data_file().sort_order_id();
++        let sort_order = sort_order_id
++            .and_then(|id| self.sort_orders.get(&(id as i64)))
++            .filter(|order| !order.is_unsorted())
++            .cloned();
++        Ok(Some(ManifestEntryContext {
++            manifest_entry,
++            expression_evaluator_cache: self.expression_evaluator_cache.clone(),
++            field_ids: self.field_ids.clone(),
++            partition_spec_id: self.manifest_file.partition_spec_id,
++            bound_predicates: self.bound_predicates.clone(),
++            snapshot_schema: self.snapshot_schema.clone(),
++            delete_file_index: self.delete_file_index.clone(),
++            name_mapping: self.name_mapping.clone(),
++            case_sensitive: self.case_sensitive,
++            partition_spec: self.partition_spec.clone(),
++            unified_partition_type: self.unified_partition_type.clone(),
++            sort_order_id,
++            sort_order,
++            column_stats_columns: self.column_stats_columns.clone(),
++        }))
++    }
++
++    /// Fetches the manifest and streams its live entries to the context's channel.
++    pub(crate) async fn fetch_manifest_and_stream_manifest_entries(self) -> Result<()> {
++        let mut this = self;
++        let mut sender = this.sender.take().ok_or_else(|| {
++            Error::new(
++                ErrorKind::PreconditionFailed,
++                "inline manifest context has no channel sender",
++            )
++        })?;
++        let manifest = match &this.metadata_reader {
++            Some(reader) => reader.manifest(&this.manifest_file).await?,
++            None => this.object_cache.get_manifest(&this.manifest_file).await?,
++        };
++        let promotion_target = this.promotion_target(&manifest)?;
++        for entry in manifest.entries() {
++            let Some(context) = this.entry_context(entry, promotion_target.as_ref())? else {
+                 continue;
+-            }
+-
+-            let manifest_entry = match promotion_target.as_ref() {
+-                Some((current, written)) => {
+-                    let mut entry = manifest_entry.as_ref().clone();
+-                    entry.data_file.partition =
+-                        entry.data_file.promoted_partition(current, written)?;
+-                    Arc::new(entry)
+-                }
+-                None => manifest_entry.clone(),
+             };
+-
 -            // Carry the raw id through unresolved, then resolve it to an order for the
 -            // reader. The resolved order is `None` for the unsorted order (empty fields) so
 -            // that `Some` always means genuinely sorted, matching Java's `isSorted()` gate;
@@ -3768,8 +3868,7 @@
 -                .cloned();
 -
 -            let manifest_entry_context = ManifestEntryContext {
--                // TODO: refactor to avoid the expensive ManifestEntry clone
--                manifest_entry: manifest_entry.clone(),
+-                manifest_entry,
 -                expression_evaluator_cache: expression_evaluator_cache.clone(),
 -                field_ids: field_ids.clone(),
 -                partition_spec_id: manifest_file.partition_spec_id,
@@ -3782,23 +3881,12 @@
 -                unified_partition_type: unified_partition_type.clone(),
 -                sort_order_id,
 -                sort_order,
+-                column_stats_columns: column_stats_columns.clone(),
 -            };
 -
-+        let mut this = self;
-+        let mut sender = this.sender.take().ok_or_else(|| {
-+            Error::new(
-+                ErrorKind::PreconditionFailed,
-+                "inline manifest context has no channel sender",
-+            )
-+        })?;
-+        let manifest = match &this.metadata_reader {
-+            Some(reader) => reader.manifest(&this.manifest_file).await?,
-+            None => this.object_cache.get_manifest(&this.manifest_file).await?,
-+        };
-+        for entry in manifest.entries() {
              sender
 -                .send(manifest_entry_context)
-+                .send(this.entry_context(entry))
++                .send(context)
                  .map_err(|_| Error::new(ErrorKind::Unexpected, "mpsc channel SendError"))
                  .await?;
          }
@@ -3806,7 +3894,7 @@
          Ok(())
      }
  }
-@@ -140,12 +134,42 @@
+@@ -195,12 +204,42 @@
      pub(crate) async fn into_file_scan_task(self) -> Result<FileScanTask> {
          let deletes = self
              .delete_file_index
@@ -3850,7 +3938,7 @@
          FileScanTask::builder()
              .with_file_size_in_bytes(self.manifest_entry.file_size_in_bytes())
              .with_start(0)
-@@ -203,6 +227,7 @@
+@@ -264,6 +303,7 @@
      pub predicate: Option<Arc<Predicate>>,
      pub snapshot_bound_predicate: Option<Arc<BoundPredicate>>,
      pub object_cache: Arc<ObjectCache>,
@@ -3858,8 +3946,8 @@
      pub field_ids: Arc<Vec<i32>>,
      pub name_mapping: Option<Arc<NameMapping>>,
  
-@@ -218,12 +243,26 @@
-     pub sort_orders: Arc<HashMap<i64, SortOrderRef>>,
+@@ -282,12 +322,26 @@
+     pub column_stats_columns: Option<ColumnStatsColumns>,
  }
  
 +pub(super) enum ManifestSelection {
@@ -3889,7 +3977,7 @@
      }
  
      /// Returns the partition filter for a manifest. See [`PartitionFilterCache::get`] for the
-@@ -238,10 +277,12 @@
+@@ -302,10 +356,12 @@
              self.case_sensitive,
              self.predicate
                  .as_ref()
@@ -3906,7 +3994,20 @@
                  .as_ref()
                  .bind(self.snapshot_schema.clone(), self.case_sensitive)?,
          )?;
-@@ -277,32 +318,17 @@
+@@ -335,47 +391,23 @@
+         // TODO: Ideally we could ditch this intermediate Vec as we return an iterator.
+         let mut filtered_mfcs = vec![];
+         for manifest_file in manifest_files {
+-            let is_delete = manifest_file.content == ManifestContentType::Deletes;
+-            let has_live_files =
+-                manifest_file.has_added_files() || manifest_file.has_existing_files();
+-            if is_delete && !has_live_files {
+-                continue;
+-            }
+-            let tx = if is_delete {
++            let tx = if manifest_file.content == ManifestContentType::Deletes {
+                 delete_file_tx.clone()
+             } else {
                  tx_data.clone()
              };
  
@@ -3935,6 +4036,9 @@
 +                continue;
              };
  
+-            if !has_live_files {
+-                continue;
+-            }
              let mfc = self.create_manifest_file_context(
                  manifest_file,
                  partition_bound_predicate,
@@ -3945,7 +4049,7 @@
              );
  
              filtered_mfcs.push(Ok(mfc));
-@@ -311,12 +337,30 @@
+@@ -384,12 +416,39 @@
          Ok(Box::new(filtered_mfcs.into_iter()))
      }
  
@@ -3954,18 +4058,27 @@
 +        &self,
 +        manifest_file: &ManifestFile,
 +    ) -> Result<ManifestSelection> {
-+        if self.predicate.is_none() {
-+            return Ok(ManifestSelection::Keep(None));
-+        }
-+        let predicate = self.get_partition_filter(manifest_file)?;
-+        if !self
-+            .manifest_evaluator_cache
-+            .get(manifest_file.partition_spec_id, predicate.clone())
-+            .eval(manifest_file)?
-+        {
++        let has_live_files = manifest_file.has_added_files() || manifest_file.has_existing_files();
++        if manifest_file.content == ManifestContentType::Deletes && !has_live_files {
 +            return Ok(ManifestSelection::Skip);
 +        }
-+        Ok(ManifestSelection::Keep(Some(predicate)))
++        let predicate = if self.predicate.is_some() {
++            let predicate = self.get_partition_filter(manifest_file)?;
++            if !self
++                .manifest_evaluator_cache
++                .get(manifest_file.partition_spec_id, predicate.clone())
++                .eval(manifest_file)?
++            {
++                return Ok(ManifestSelection::Skip);
++            }
++            Some(predicate)
++        } else {
++            None
++        };
++        if !has_live_files {
++            return Ok(ManifestSelection::Skip);
++        }
++        Ok(ManifestSelection::Keep(predicate))
 +    }
 +
 +    pub(super) fn create_manifest_file_context(
@@ -3979,7 +4092,7 @@
      ) -> ManifestFileContext {
          let bound_predicates =
              if let (Some(ref partition_bound_predicate), Some(snapshot_bound_predicate)) =
-@@ -335,6 +379,7 @@
+@@ -408,6 +467,7 @@
              bound_predicates,
              sender,
              object_cache: self.object_cache.clone(),
@@ -4075,16 +4188,16 @@
 +};
  use crate::table::Table;
  use crate::util::available_parallelism;
- use crate::{Error, ErrorKind, Result};
-@@ -130,6 +134,7 @@
+ use crate::util::snapshot::snapshot_id_as_of_time;
+@@ -176,6 +180,7 @@
  /// Builder to create table scan.
  pub struct TableScanBuilder<'a> {
      table: &'a Table,
 +    metadata_reader: Option<Arc<dyn ScanMetadataReader>>,
      // Defaults to none which means select all columns
      column_names: Option<Vec<String>>,
-     snapshot_id: Option<i64>,
-@@ -146,10 +151,18 @@
+     column_stats_names: Option<Vec<String>>,
+@@ -188,10 +193,18 @@
  
  impl<'a> TableScanBuilder<'a> {
      pub(crate) fn new(table: &'a Table) -> Self {
@@ -4102,11 +4215,11 @@
              table,
 +            metadata_reader: None,
              column_names: None,
-             snapshot_id: None,
-             batch_size: None,
-@@ -162,6 +175,13 @@
-             row_selection_enabled: false,
-             bloom_filter_enabled: false,
+             column_stats_names: None,
+             snapshot_selection: None,
+@@ -200,6 +213,13 @@
+             concurrency_limit_manifest_entries: num_cpus,
+             concurrency_limit_manifest_files: num_cpus,
          }
 +    }
 +
@@ -4117,8 +4230,8 @@
 +        self
      }
  
-     /// Sets the desired size of batches in the response
-@@ -341,6 +361,7 @@
+     /// Sets the scan's case sensitivity
+@@ -409,6 +429,7 @@
              predicate: self.filter.map(Arc::new),
              snapshot_bound_predicate,
              object_cache: self.table.object_cache(),
@@ -4126,7 +4239,7 @@
              field_ids: Arc::new(field_ids),
              name_mapping,
              partition_filter_cache: Arc::new(PartitionFilterCache::new()),
-@@ -399,6 +420,63 @@
+@@ -454,6 +475,70 @@
      /// Returns a stream of [`FileScanTask`]s.
      pub async fn plan_files(&self) -> Result<FileScanTaskStream> {
          self.plan_data_files(|ctx| ctx.into_file_scan_task()).await
@@ -4157,9 +4270,13 @@
 +            };
 +            let context = plan.create_manifest_file_context(parent, predicate, None, None);
 +            let manifest = metadata.manifest_now(context.manifest_file())?;
++            let promotion_target = context.promotion_target(&manifest)?;
 +            for entry in manifest.entries() {
 +                metadata.check_live()?;
-+                if let Some(delete) = Self::select_delete_entry(context.entry_context(entry))? {
++                let Some(entry) = context.entry_context(entry, promotion_target.as_ref())? else {
++                    continue;
++                };
++                if let Some(delete) = Self::select_delete_entry(entry)? {
 +                    deletes.push(delete);
 +                }
 +            }
@@ -4178,9 +4295,12 @@
 +            let context =
 +                plan.create_manifest_file_context(parent, predicate, None, Some(index.clone()));
 +            let manifest = metadata.manifest_now(context.manifest_file())?;
++            let promotion_target = context.promotion_target(&manifest)?;
 +            for entry in manifest.entries() {
 +                metadata.check_live()?;
-+                let entry = context.entry_context(entry);
++                let Some(entry) = context.entry_context(entry, promotion_target.as_ref())? else {
++                    continue;
++                };
 +                if Self::select_data_entry(&entry)? {
 +                    tasks.push(entry.into_file_scan_task_now()?);
 +                }
@@ -4190,10 +4310,12 @@
      }
  
      pub(crate) async fn plan_cow_rewrite_files(
-@@ -537,6 +615,47 @@
-         Ok(planned_file_rx.boxed())
-     }
+@@ -590,6 +675,44 @@
+         }
  
+         Ok(planned_file_rx.boxed())
++    }
++
 +    /// Read one inline captured plan through the admitted physical callback.
 +    /// No core planner/index/delete background task or second runtime is made.
 +    pub fn to_arrow_checked_inline(
@@ -4219,37 +4341,25 @@
 +            Some(control) => Some(control.before_reader(crate::arrow::checked_reader_layouts())?),
 +            None => None,
 +        };
-+        let mut reader = ArrowReaderBuilder::new_with_parallelism(
++        let reader = ArrowReaderBuilder::new_with_parallelism(
 +            self.file_io.clone(),
 +            self.runtime.clone(),
 +            std::num::NonZeroUsize::MIN,
 +        );
-+        if let Some(size) = self.batch_size {
-+            reader = reader.with_batch_size(size);
-+        }
 +        match (processing, owner) {
 +            (Some(control), Some(owner)) => reader
 +                .build()
 +                .read_checked_inline_paid(tasks, physical, control, owner),
 +            _ => reader.build().read_checked_inline(tasks, physical),
 +        }
-+    }
-+
-     /// Returns an [`ArrowRecordBatchStream`].
-     pub async fn to_arrow(&self) -> Result<ArrowRecordBatchStream> {
-         let mut arrow_reader_builder =
-@@ -564,6 +683,91 @@
-     /// Returns a reference to the snapshot of the table scan.
-     pub fn snapshot(&self) -> Option<&SnapshotRef> {
+     }
+ 
+     /// Returns an [`ArrowRecordBatchStream`] using the supplied reader settings.
+@@ -645,6 +768,81 @@
          self.plan_context.as_ref().map(|x| &x.snapshot)
-+    }
-+
+     }
+ 
 +    fn select_data_entry(manifest_entry_context: &ManifestEntryContext) -> Result<bool> {
-+        // skip processing this manifest entry if it has been marked as deleted
-+        if !manifest_entry_context.manifest_entry.is_alive() {
-+            return Ok(false);
-+        }
-+
 +        // abort the plan if we encounter a manifest entry for a delete file
 +        if manifest_entry_context.manifest_entry.content_type() != DataContentType::Data {
 +            return Err(Error::new(
@@ -4294,11 +4404,6 @@
 +    fn select_delete_entry(
 +        manifest_entry_context: ManifestEntryContext,
 +    ) -> Result<Option<DeleteFileContext>> {
-+        // skip processing this manifest entry if it has been marked as deleted
-+        if !manifest_entry_context.manifest_entry.is_alive() {
-+            return Ok(None);
-+        }
-+
 +        // abort the plan if we encounter a manifest entry that is not for a delete file
 +        if manifest_entry_context.manifest_entry.content_type() == DataContentType::Data {
 +            return Err(Error::new(
@@ -4327,19 +4432,15 @@
 +            manifest_entry: manifest_entry_context.manifest_entry.clone(),
 +            partition_spec_id: manifest_entry_context.partition_spec_id,
 +        }))
-     }
- 
++    }
++
      async fn process_data_manifest_entry<T, F, Fut>(
-@@ -575,47 +779,8 @@
+         manifest_entry_context: ManifestEntryContext,
+         mut planned_file_tx: Sender<Result<T>>,
+@@ -654,42 +852,8 @@
          F: Fn(ManifestEntryContext) -> Fut + Send + Sync + 'static,
          Fut: Future<Output = Result<T>> + Send + 'static,
      {
--        // skip processing this manifest entry if it has been marked as deleted
--        if !manifest_entry_context.manifest_entry.is_alive() {
-+        if !Self::select_data_entry(&manifest_entry_context)? {
-             return Ok(());
--        }
--
 -        // abort the plan if we encounter a manifest entry for a delete file
 -        if manifest_entry_context.manifest_entry.content_type() != DataContentType::Data {
 -            return Err(Error::new(
@@ -4376,27 +4477,24 @@
 -            )? {
 -                return Ok(());
 -            }
++        if !Self::select_data_entry(&manifest_entry_context)? {
++            return Ok(());
          }
  
          // congratulations! the manifest entry has made its way through the
-@@ -632,41 +797,9 @@
+@@ -706,36 +870,9 @@
          manifest_entry_context: ManifestEntryContext,
          mut delete_file_ctx_tx: Sender<DeleteFileContext>,
      ) -> Result<()> {
--        // skip processing this manifest entry if it has been marked as deleted
--        if !manifest_entry_context.manifest_entry.is_alive() {
--            return Ok(());
-+        if let Some(context) = Self::select_delete_entry(manifest_entry_context)? {
-+            delete_file_ctx_tx.send(context).await?;
-         }
--
 -        // abort the plan if we encounter a manifest entry that is not for a delete file
 -        if manifest_entry_context.manifest_entry.content_type() == DataContentType::Data {
 -            return Err(Error::new(
 -                ErrorKind::FeatureUnsupported,
 -                "Encountered an entry for a data file in a delete manifest",
 -            ));
--        }
++        if let Some(context) = Self::select_delete_entry(manifest_entry_context)? {
++            delete_file_ctx_tx.send(context).await?;
+         }
 -
 -        if let Some(ref bound_predicates) = manifest_entry_context.bound_predicates {
 -            let expression_evaluator_cache =
@@ -4423,7 +4521,7 @@
  
          Ok(())
      }
-@@ -891,10 +1024,10 @@
+@@ -1512,10 +1649,10 @@
          let fields = mapping.fields();
          assert_eq!(fields.len(), 1);
          assert_eq!(fields[0].field_id(), Some(1));
@@ -4438,7 +4536,7 @@
      }
  
      #[test]
-@@ -2328,14 +2461,17 @@
+@@ -3524,14 +3661,17 @@
          .unwrap()
          .add_snapshot(snapshot)
          .unwrap()
@@ -4463,8 +4561,8 @@
          .unwrap()
          .build()
          .unwrap()
-@@ -3014,3 +3150,12 @@
-         assert_eq!(y, (1100..1200).collect::<Vec<i64>>());
+@@ -4740,3 +4880,12 @@
+         }
      }
  }
 +
@@ -4478,7 +4576,7 @@
 +}
 --- a/crates/iceberg/src/spec/datatypes.rs
 +++ b/crates/iceberg/src/spec/datatypes.rs
-@@ -1640,3 +1640,38 @@
+@@ -1753,3 +1753,38 @@
          );
      }
  }
@@ -4517,9 +4615,31 @@
 +        Ok(())
 +    }
 +}
+--- a/crates/iceberg/src/spec/geospatial.rs
++++ b/crates/iceberg/src/spec/geospatial.rs
+@@ -213,3 +213,19 @@
+ 
+     Ok(PrimitiveType::Geography(geography))
+ }
++
++impl GeometryType {
++    /// Actual retained CRS buffer capacity. Reflection only: nothing is constructed
++    /// or allocated, and no source or payment authority is created.
++    pub(crate) fn checked_crs_capacity(&self) -> usize {
++        self.crs.0.capacity()
++    }
++}
++
++impl GeographyType {
++    /// Actual retained CRS buffer capacity. Reflection only: nothing is constructed
++    /// or allocated, and no source or payment authority is created.
++    pub(crate) fn checked_crs_capacity(&self) -> usize {
++        self.crs.0.capacity()
++    }
++}
 --- a/crates/iceberg/src/spec/manifest/_serde.rs
 +++ b/crates/iceberg/src/spec/manifest/_serde.rs
-@@ -687,3 +687,17 @@
+@@ -732,3 +732,17 @@
          );
      }
  }
@@ -4981,7 +5101,7 @@
 +}
 --- a/crates/iceberg/src/spec/manifest/checked_records/retained_storage.rs
 +++ b/crates/iceberg/src/spec/manifest/checked_records/retained_storage.rs
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,453 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -5020,8 +5140,8 @@
 +
 +use crate::spec::{
 +    DataFile, Datum, Literal, Manifest, ManifestEntry, ManifestFile, ManifestList,
-+    ManifestMetadata, NestedField, PartitionSpec, PrimitiveLiteral, Schema, Snapshot,
-+    TableMetadata, Type,
++    ManifestMetadata, NestedField, PartitionSpec, PrimitiveLiteral, PrimitiveType, Schema,
++    Snapshot, TableMetadata, Type,
 +};
 +
 +/// Typed audit refusal; contains no allocated error/backtrace or hidden owner.
@@ -5171,7 +5291,16 @@
 +            field(&v.key_field, a, d + 1)?;
 +            field(&v.value_field, a, d + 1)
 +        }
-+        Type::Primitive(_) | Type::Variant(_) => Ok(()),
++        Type::Primitive(v) => primitive_type(v, a),
++        Type::Variant(_) => Ok(()),
++    }
++}
++// Geospatial types retain their CRS String; every other primitive type is inline.
++fn primitive_type(value: &PrimitiveType, a: &mut Audit) -> Result<()> {
++    match value {
++        PrimitiveType::Geometry(v) => a.add(v.checked_crs_capacity()),
++        PrimitiveType::Geography(v) => a.add(v.checked_crs_capacity()),
++        _ => Ok(()),
 +    }
 +}
 +fn primitive(value: &PrimitiveLiteral, a: &mut Audit) -> Result<()> {
@@ -5197,6 +5326,7 @@
 +    }
 +}
 +fn datum(value: &Datum, a: &mut Audit) -> Result<()> {
++    primitive_type(value.data_type(), a)?;
 +    primitive(value.literal(), a)
 +}
 +fn spec(value: &PartitionSpec, a: &mut Audit) -> Result<()> {
@@ -5387,10 +5517,48 @@
 +    }
 +    Ok(())
 +}
++
++// The audit refuses every target but the qualified one.
++#[cfg(all(
++    test,
++    target_os = "macos",
++    target_arch = "aarch64",
++    target_pointer_width = "64"
++))]
++mod tests {
++    use super::*;
++    use crate::spec::GeometryType;
++
++    fn warmed_geometry_schema(geometry: GeometryType) -> Schema {
++        let schema = Schema::builder()
++            .with_fields(vec![
++                NestedField::optional(1, "g", Type::Primitive(PrimitiveType::Geometry(geometry)))
++                    .into(),
++            ])
++            .build()
++            .unwrap();
++        // The audit requires both lazy StructType lookups to be initialized already.
++        assert!(schema.as_struct().field_by_id(1).is_some());
++        assert!(schema.as_struct().field_by_name("g").is_some());
++        schema
++    }
++
++    #[test]
++    fn schema_audit_counts_the_retained_geometry_crs() {
++        let short = GeometryType::new(Some("EPSG:3857".to_string())).unwrap();
++        let long = GeometryType::new(Some("EPSG:3857 with a longer name".to_string())).unwrap();
++        let short_bytes = schema(&warmed_geometry_schema(short.clone())).unwrap();
++        let long_bytes = schema(&warmed_geometry_schema(long.clone())).unwrap();
++        assert_eq!(
++            long_bytes - short_bytes,
++            long.checked_crs_capacity() - short.checked_crs_capacity()
++        );
++    }
++}
 --- a/crates/iceberg/src/spec/manifest/data_file.rs
 +++ b/crates/iceberg/src/spec/manifest/data_file.rs
-@@ -428,3 +428,28 @@
-         assert_eq!(DataContentType::default() as i32, 0);
+@@ -657,3 +657,28 @@
+         );
      }
  }
 +
@@ -5430,7 +5598,7 @@
  
  mod data_file;
  pub use data_file::*;
-@@ -1862,9 +1865,13 @@
+@@ -1870,9 +1873,13 @@
              {"name": "extra", "type": ["null", "int"], "default": null, "field-id": 1003},
              {"name": "id", "type": ["null", "long"], "default": null, "field-id": 1000},
          ]));
@@ -5447,7 +5615,7 @@
  
          let manifest = Manifest::parse_avro(&bs).unwrap();
  
-@@ -1889,9 +1896,13 @@
+@@ -1897,9 +1904,13 @@
              writer_schema_field(&mut writer_schema, &["data_file", field])["type"] =
                  serde_json::json!("int");
          }
@@ -5464,7 +5632,7 @@
  
          let manifest = Manifest::parse_avro(&bs).unwrap();
  
-@@ -2275,3 +2286,17 @@
+@@ -2283,3 +2294,17 @@
          assert!(!log.contains("more than once"), "{log}");
      }
  }
@@ -5484,9 +5652,9 @@
 +}
 --- a/crates/iceberg/src/spec/manifest/reader.rs
 +++ b/crates/iceberg/src/spec/manifest/reader.rs
-@@ -54,76 +54,87 @@
-         let (metadata, mut entries) =
-             Manifest::try_from_avro_bytes(&bytes, Some(&manifest_file.manifest_path))?;
+@@ -70,76 +70,87 @@
+             // names no manifest; a parse error already does.
+             .map_err(|err| err.with_context("manifest", &manifest_file.manifest_path))??;
  
 -        for entry in &mut entries {
 -            entry.inherit_data(manifest_file);
@@ -5526,22 +5694,6 @@
 -            }
 -
 -            return Ok(());
--        }
--
--        let Some(manifest_first_row_id) = manifest_file.first_row_id else {
--            // A data manifest with no manifest-level `first_row_id` predates row
--            // lineage; clear any per-entry value inherited from an earlier read.
--            for entry in entries {
--                entry.data_file.first_row_id = None;
--            }
--
--            return Ok(());
--        };
--
--        let mut next_row_id = i64::try_from(manifest_first_row_id).map_err(|_| {
--            invalid_data!("Invalid first_row_id: {manifest_first_row_id} (exceeds i64::MAX)")
--        })?;
--
 +        assign_first_row_ids(manifest_file, entries)
 +    }
 +}
@@ -5577,8 +5729,22 @@
 +                "Ignoring first_row_id {manifest_first_row_id} on delete manifest {}",
 +                manifest_file.manifest_path
 +            );
-+        }
-+
+         }
+ 
+-        let Some(manifest_first_row_id) = manifest_file.first_row_id else {
+-            // A data manifest with no manifest-level `first_row_id` predates row
+-            // lineage; clear any per-entry value inherited from an earlier read.
+-            for entry in entries {
+-                entry.data_file.first_row_id = None;
+-            }
+-
+-            return Ok(());
+-        };
+-
+-        let mut next_row_id = i64::try_from(manifest_first_row_id).map_err(|_| {
+-            invalid_data!("Invalid first_row_id: {manifest_first_row_id} (exceeds i64::MAX)")
+-        })?;
+-
 +        return Ok(());
 +    }
 +
@@ -5619,11 +5785,10 @@
                              manifest_file.manifest_path)
                  })?;
 -            }
--        }
+         }
 -
 -        Ok(())
 -    }
-+        }
 +    }
 +
 +    Ok(())
@@ -5649,7 +5814,7 @@
 +}
 --- a/crates/iceberg/src/spec/manifest_list/mod.rs
 +++ b/crates/iceberg/src/spec/manifest_list/mod.rs
-@@ -78,6 +78,27 @@
+@@ -82,6 +82,27 @@
                  from_value::<_serde::ManifestListV3>(&values)?.try_into()
              }
          }
@@ -5677,7 +5842,7 @@
      }
  
      /// Get the entries in the manifest list.
-@@ -356,3 +377,13 @@
+@@ -360,3 +381,13 @@
          assert_eq!(manifest_list, parsed_manifest_list);
      }
  }
@@ -5693,7 +5858,7 @@
 +}
 --- a/crates/iceberg/src/spec/partition.rs
 +++ b/crates/iceberg/src/spec/partition.rs
-@@ -2111,3 +2111,17 @@
+@@ -2355,3 +2355,17 @@
          );
      }
  }
@@ -5713,7 +5878,7 @@
 +}
 --- a/crates/iceberg/src/spec/schema/mod.rs
 +++ b/crates/iceberg/src/spec/schema/mod.rs
-@@ -1629,3 +1629,57 @@
+@@ -1719,3 +1719,57 @@
          }
      }
  }
@@ -5773,7 +5938,7 @@
 +}
 --- a/crates/iceberg/src/spec/table_metadata.rs
 +++ b/crates/iceberg/src/spec/table_metadata.rs
-@@ -4549,3 +4549,18 @@
+@@ -4576,3 +4576,18 @@
          assert_eq!(names, vec!["y", "z"]);
      }
  }
@@ -5827,7 +5992,7 @@
 +}
 --- a/crates/iceberg/src/spec/values/serde.rs
 +++ b/crates/iceberg/src/spec/values/serde.rs
-@@ -37,6 +37,19 @@
+@@ -40,6 +40,19 @@
      pub struct RawLiteral(RawLiteralEnum);
  
      impl RawLiteral {
@@ -5874,7 +6039,7 @@
 +}
 --- a/crates/iceberg/src/table.rs
 +++ b/crates/iceberg/src/table.rs
-@@ -207,6 +207,13 @@
+@@ -210,6 +210,26 @@
  }
  
  impl Table {
@@ -5885,10 +6050,23 @@
 +        std::alloc::Layout::new::<ObjectCache>()
 +    }
 +
++    /// Actual private lazy cache cell that every disabled cache still allocates
++    /// behind its own Arc. A zero-capacity cache never initializes it.
++    pub fn checked_disabled_cache_cell_layout() -> std::alloc::Layout {
++        std::alloc::Layout::new::<
++            std::sync::OnceLock<
++                moka::future::Cache<
++                    crate::io::object_cache::CachedObjectKey,
++                    crate::io::object_cache::CachedItem,
++                >,
++            >,
++        >()
++    }
++
      /// Sets the [`Table`] metadata and returns an updated instance with the new metadata applied.
      pub(crate) fn with_metadata(mut self, metadata: TableMetadataRef) -> Self {
          self.metadata = metadata;
-@@ -254,6 +261,13 @@
+@@ -267,6 +287,13 @@
      /// Returns file io used in this table.
      pub fn file_io(&self) -> &FileIO {
          &self.file_io

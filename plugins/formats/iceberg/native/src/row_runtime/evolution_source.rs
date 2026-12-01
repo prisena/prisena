@@ -57,10 +57,11 @@ pub(crate) fn null_column_bytes(ty: &DataType, rows: usize) -> Result<usize, Ref
     } // UTF8 empty values still Bytes Arc
     Ok(q)
 }
-/// cast_numeric_arrays(default safe) -> PrimitiveArray::unary_opt ALWAYS
-/// creates a fresh BooleanBufferBuilder and BufferBuilder<i64>, even for this
-/// lossless Int32->Int64 case. MutableBuffer::new rounds each to64B; both finish
-/// into new Bytes Arcs, then the returned Int64Array is wrapped by cast in Arc.
+/// cast_numeric_arrays takes the infallible unary route for this lossless
+/// Int32->Int64 case (arrow-cast 60.2.0 cast/numeric.rs 21-28): one round64
+/// values buffer into a new Bytes Arc and cloned nulls, then the returned
+/// Int64Array is wrapped by cast in Arc. The second (validity) buffer term of
+/// the former unary_opt route is retained as an overcount.
 pub(crate) fn promote_int32_bytes(rows: usize) -> Result<usize, Refusal> {
     add(
         typed_arc(Layout::new::<Int64Array>())?,

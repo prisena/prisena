@@ -63,6 +63,10 @@ For format extension tooling, development diagnostics and the table memory pilot
   preserves earlier adapters, frontend code, fixtures and adoption decisions
   on `archive/v1-formats-20260926`. Use this material solely as historical
   reference and keep current work on the generic plugin path.
+- **Paused Delta (ADR-0301):** the Delta plugin is parked under
+  `plugins/paused/delta` until `deltalake-core` publishes a DataFusion 56
+  release; nothing builds it meanwhile. Restore it only by the steps in its
+  README, not piecemeal.
 - **Table-format Document presentation:** before changing the Inspection
   Document pages of `delta`, `paimon` or `hudi` (page kinds, figures, pictures,
   marks, `levels`, held data-file pages), read
@@ -97,7 +101,7 @@ For format extension tooling, development diagnostics and the table memory pilot
   Driver or Explorer projection, read the [Storage Browser guide](docs/STORAGE_BROWSER.md)
   and ADR-0235. The local work keeps the established observation contract and
   descriptor handoff.
-- DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
+- DataFusion is pinned at `56.0.0` (Parquet/Arrow `60.2.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
   application currently targets macOS only.

@@ -1,7 +1,7 @@
 //! Prior original-W invoice for the existing direct Rows encoder over staged,
 //! already-source-funded nested arrays. No source/account/result authority.
 //! Quote borrows typed public fields only: never to_data, slice, Display or IPC.
-//! Locked Arrow59.3/flatbuffers25.12.19/std1.98.1/defaultV5/alignment64/no pool,
+//! Locked Arrow60.2/flatbuffers25.12.19/std1.98.1/defaultV5/alignment64/no pool,
 //! no compression/dictionary/view/run-end arrays. See the source-family guide.
 use crate::{
     document_support::{ROWS_CELL_CHARACTERS, RowsWindow, encode_rows_frame_from_iter_to_writer},
@@ -15,15 +15,15 @@ use datafusion::arrow::{
         RecordBatch, StringArray, StructArray, TimestampMicrosecondArray,
     },
     buffer::Buffer,
-    datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit},
-    ipc::{Buffer as IpcBuffer, FieldNode, writer::EncodedData},
+    datatypes::{DataType, Field, Metadata, Schema, SchemaRef, TimeUnit},
+    ipc::{Buffer as IpcBuffer, FieldNode},
 };
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::document::{
     DOCUMENT_ROWS_SCHEMA_V1, DocumentRowsColumn, MAX_ROWS_NAME_CHARS, MAX_ROWS_NOTES,
     MAX_ROWS_WINDOW, MAX_TEXT_BYTES, MAX_WARNINGS,
 };
-use std::{alloc::Layout, collections::HashMap, ptr::NonNull, sync::Arc};
+use std::{alloc::Layout, ptr::NonNull, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RowsStagingQuote {
@@ -68,7 +68,6 @@ pub struct RowsArrayBounds {
     pub field_bytes: usize,
     pub schema_bytes: usize,
     pub metadata_entries: usize,
-    pub metadata_slots: usize,
     pub work_steps: usize,
 }
 impl Default for RowsArrayBounds {
@@ -85,7 +84,6 @@ impl Default for RowsArrayBounds {
             field_bytes: 4096,
             schema_bytes: 256 * 1024,
             metadata_entries: 64,
-            metadata_slots: 112,
             work_steps: 64 * 1024 * 1024,
         }
     }
@@ -105,7 +103,6 @@ impl RowsArrayBounds {
             (self.field_bytes, d.field_bytes),
             (self.schema_bytes, d.schema_bytes),
             (self.metadata_entries, d.metadata_entries),
-            (self.metadata_slots, d.metadata_slots),
             (self.work_steps, d.work_steps),
         ]
         .into_iter()
@@ -253,21 +250,20 @@ struct Meta {
     display: usize,
     display_temporary: usize,
 }
-fn metadata(m: &HashMap<String, String>, w: &mut Work) -> Result<Meta, FundingError> {
-    if m.len() > w.b.metadata_entries || m.capacity() > w.b.metadata_slots {
+fn metadata(m: &Metadata, w: &mut Work) -> Result<Meta, FundingError> {
+    if m.len() > w.b.metadata_entries {
         return Err(FundingError::Capacity);
     }
-    w.take(m.capacity() + 1)?;
+    w.take(m.len() + 1)?;
     let mut raw = 0;
     for (k, v) in m {
         w.text(k)?;
         w.text(v)?;
         raw = add(raw, add(k.len(), v.len())?)?;
     }
-    let temporary = sum([
-        mul(vector(m.len(), Layout::new::<&String>())?, 2)?,
-        vector(m.len(), Layout::new::<u32>())?,
-    ])?;
+    // Arrow 60 metadata is an ordered map: IPC encoding only collects the
+    // KeyValue offsets, and Display sorts nothing.
+    let temporary = vector(m.len(), Layout::new::<u32>())?;
     let display = if m.is_empty() {
         0
     } else {
@@ -278,10 +274,7 @@ fn metadata(m: &HashMap<String, String>, w: &mut Work) -> Result<Meta, FundingEr
         pairs: m.len(),
         temporary,
         display,
-        display_temporary: sum([
-            bytes(display)?,
-            mul(vector(m.len(), Layout::new::<(&String, &String)>())?, 2)?,
-        ])?,
+        display_temporary: bytes(display)?,
     })
 }
 #[derive(Clone, Copy, Default)]
@@ -681,7 +674,16 @@ fn ipc_batch(schema: &Shape, q: &Batch) -> Result<usize, FundingError> {
     sum([
         flatbuffer(add(256, mul(q.nodes, 128)?)?, 2)?,
         schema.flatten,
-        vector(schema.nodes, Layout::new::<EncodedData>())?,
+        // collect_all_dicts preallocates one private DictionaryToEncode
+        // {i64, ArrayData, bool} per flattened field, even with no dictionary.
+        vector(
+            schema.nodes,
+            fields([
+                Layout::new::<i64>(),
+                Layout::new::<ArrayData>(),
+                Layout::new::<bool>(),
+            ])?,
+        )?,
         vector(q.segments, enc)?,
         vector(q.nodes, Layout::new::<FieldNode>())?,
         vector(q.segments, Layout::new::<IpcBuffer>())?,

@@ -100,7 +100,7 @@ and what has been verified in the native app.
 | [Avro](plugins/formats/avro/README.md) | `.avro` Object Container File | Header, writer schema and data Blocks, Block bytes, Preview, SQL | Development |
 | [CSV](plugins/formats/csv/README.md) | `.csv` or `.tsv` file | Overview, inferred schema, sample rows, SQL | Development |
 | [DuckDB](plugins/formats/duckdb/README.md) | `.duckdb` or `.ddb` file | Catalog, table Preview, multi-table SQL | Development |
-| [Delta Lake](plugins/formats/delta/README.md) | Table directory | Log and checkpoint metadata, Preview, SQL, data-file footers | Development |
+| [Delta Lake](plugins/paused/delta/README.md) | Table directory | Log and checkpoint metadata, Preview, SQL, data-file footers | Paused until `deltalake-core` supports DataFusion 56 |
 | [Iceberg](plugins/formats/iceberg/README.md) | Table directory | Current-snapshot metadata, Preview, SQL, data-file footers | Development |
 | [Hudi](plugins/formats/hudi/README.md) | Table directory | Version 6 Copy-on-Write and Merge-on-Read tables: Preview, SQL, base-file footers | Development |
 | [Paimon](plugins/formats/paimon/README.md) | Table directory | Snapshot, schema and manifest metadata, Preview, SQL | Development |

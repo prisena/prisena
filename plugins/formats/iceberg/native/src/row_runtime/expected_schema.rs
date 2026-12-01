@@ -43,7 +43,7 @@ pub fn quote_borrowed(
     schema: &Schema,
     indices: Option<&[usize]>,
 ) -> Result<ProjectionQuote, Required> {
-    if schema.metadata().capacity() != 0 {
+    if !schema.metadata().is_empty() {
         return Err(Required::MetadataHistory);
     }
     let n = indices.map_or(schema.fields().len(), <[usize]>::len);
@@ -133,7 +133,7 @@ impl ProjectedExpected {
         scan: Arc<super::query_execution::ScanPayment>,
     ) -> Result<Arc<Self>, ProjectionError> {
         let base = bootstrap.expected_schema();
-        if schema.metadata().capacity() != 0
+        if !schema.metadata().is_empty()
             || schema.fields().len() > 16
             || schema.fields().iter().any(|field| {
                 !base

@@ -806,7 +806,7 @@ impl<R: RetainedRows> TableProvider for FundedTable<R> {
     async fn scan(
         &self,
         state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         _filters: &[Expr],
         _limit: Option<usize>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
@@ -814,8 +814,11 @@ impl<R: RetainedRows> TableProvider for FundedTable<R> {
             state.config().batch_size(),
             projection.map_or(0, |columns| columns.len()),
         )?;
-        let plan: Arc<dyn ExecutionPlan> =
-            MemorySourceConfig::try_new_exec(&[batches], self.schema(), projection.cloned())?;
+        let plan: Arc<dyn ExecutionPlan> = MemorySourceConfig::try_new_exec(
+            &[batches],
+            self.schema(),
+            projection.map(<[usize]>::to_vec),
+        )?;
         Ok(plan)
     }
 }

@@ -15,10 +15,27 @@ do not describe the current Some factory; its finite native scope is recorded
 above. Unsupported families retain their explicit refusal boundaries.
 
 Complete official `apache/datafusion-iceberg` workspace at
-`b641e5ebe9e92967499ae7e440ba10d7797712df` (`iceberg-datafusion` 0.12.0),
+`ef8b51f958f66cd62ca939cb9fe4328e6abdbfac` (`iceberg-datafusion` 0.12.0),
 paired only with inventoried official core 0.10.1 at
-`5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` in the separate checked-source
+`90e454aa51863afd0ad70dd92cf0a2aed1995e07` in the separate checked-source
 harness. All original upstream manifests, licenses, tests and fixtures remain.
+
+## Arrow 60 re-base (2026-12-01)
+
+[ADR-0301](../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+moves this inventory from `b641e5ebe9e92967499ae7e440ba10d7797712df`
+(DataFusion 55) to the revision above (DataFusion 56.0.0). Upstream replaced
+its data source with lazy and eager `FileScanTaskProvider`s, so the checked
+routes are rebuilt on them. The checked metadata route plans through
+`LazyFileScanTaskProvider::open_with_metadata_reader`, which shares one scan
+builder with `build()`. The opt-in scan routes always stay lazy and build no
+task context, so nothing reads metadata at planning. `scan_now` and
+`scan_now_with_stream_factory` take the session and `Option<&[usize]>`, and a
+scan-stream source refuses a task provider. The `_now` constructors are gone
+because upstream's constructors are now synchronous. The patch covers six
+files (four changed, two added) and adds
+`crates/datafusion/src/read/file_scan_task_provider/lazy.rs` to the patched
+set. Statements below dated before 2026-12-01 describe the previous revision.
 
 ## Current application dependency selection
 
@@ -53,9 +70,9 @@ profile, finite bridge scope, allocation/alias/error ownership, actual
 per-execution injection, complete inventory/cohort verifiers and commands.
 
 `source-origin.json` records the exact Git revision/archive identity:
-106 original non-directory entries / 710,212 bytes;
+115 original non-directory entries / 848,896 bytes;
 raw `git archive --format=tar` SHA-256
-`7142896ca727112370254c4058e88be94d1fe0346ee5ac1b9e17f59feb3219e5`.
+`bdb0c94411deb8f815d1abbc6f35cf50c819bbbc0d77247dd398fca603799494`.
 `source-inventory.json` covers the complete original/modified source and
 `checked-records.patch` records the exact delta.
 
@@ -88,7 +105,7 @@ actual static provider and retain its same executed plan for metrics; they are
 source only and have not compiled/run. This hook supplies no original P/W,
 metadata/decoder, source or row authority. Native original admission, checked
 physical/delete semantics, queued/running work and final fences remain required.
-The exact provider patch now covers5 paths (106 original,2 added sources).
+The exact provider patch then covered 5 paths (106 original, 2 added sources).
 
 A later source-only seam extracts the existing snapshot constructor into an
 identical synchronous entry; the old async API delegates to it. Native code can

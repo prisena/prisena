@@ -194,6 +194,10 @@ fn quote_schema(
         m::arc(Layout::new::<MemoryStorageFactory>())?,
         m::arc(Layout::new::<OnceLock<Arc<dyn Storage>>>())?,
         m::arc(iceberg::table::Table::checked_disabled_cache_layout())?,
+        // The disabled cache (table.rs 165-170) still allocates its lazy Moka
+        // cell behind an Arc (io/object_cache.rs 109-123), never initialized
+        // at zero capacity.
+        m::arc(iceberg::table::Table::checked_disabled_cache_cell_layout())?,
         // NamespaceIdent::new owns one String slot; names are private constants.
         m::vector(1, Layout::new::<String>())?,
         b"prisena".len(),
@@ -222,9 +226,16 @@ fn quote_schema(
 /// the transformer's lazy mapped schema. This is a borrowed source quote only;
 /// each real invocation obtains its OWN original P or W before construction.
 pub(super) fn flat_arrow_schema_bytes(schema: &iceberg::spec::Schema) -> Result<usize, Required> {
-    let fields = schema.as_struct().fields();
-    if fields.len() > 16
-        || fields.iter().any(|field| {
+    flat_arrow_fields_bytes(schema.as_struct().fields().iter().map(AsRef::as_ref))
+}
+/// The same conversion of a schema holding exactly these top-level fields,
+/// such as a Schema the official reader builds over a subset of a table.
+pub(super) fn flat_arrow_fields_bytes<'a>(
+    fields: impl Iterator<Item = &'a iceberg::spec::NestedField> + Clone,
+) -> Result<usize, Required> {
+    let n = fields.clone().count();
+    if n > 16
+        || fields.clone().any(|field| {
             !matches!(
                 field.field_type.as_ref(),
                 Type::Primitive(
@@ -239,7 +250,6 @@ pub(super) fn flat_arrow_schema_bytes(schema: &iceberg::spec::Schema) -> Result<
     {
         return Err(Required::ScalarSchema);
     }
-    let n = fields.len();
     // visit_struct first owns Vec<the complete source-bounded result enum>. Converting
     // that vector to Fields creates n Arc<Field>s and an Arc slice, with a
     // temporary pointer Vec/boxed-slice conversion covered independently.
@@ -250,11 +260,13 @@ pub(super) fn flat_arrow_schema_bytes(schema: &iceberg::spec::Schema) -> Result<
         m::mul(n, m::arc(Layout::new::<Field>())?)?,
         m::arc(Layout::new::<Schema>())?,
     ])?;
+    let copy = ordered_metadata_copy_bytes()?;
     for field in fields {
         let count = 1 + usize::from(field.doc.is_some());
-        // Official ToArrowSchemaConverter::field: cloned name, ID.to_string
-        // (signed i32, at most11 decimal bytes;32 covers selected fmt growth),
-        // exact constant metadata keys, optional doc clone and its fresh map.
+        // Official ToArrowSchemaConverter::field (arrow/schema.rs 800-818):
+        // cloned name, ID.to_string (signed i32, at most11 decimal bytes;32
+        // covers selected fmt growth), exact constant metadata keys, optional
+        // doc clone and its fresh map, then Arrow 60's ordered copy of it.
         expected_schema = m::add(
             expected_schema,
             m::sum(&[
@@ -263,10 +275,39 @@ pub(super) fn flat_arrow_schema_bytes(schema: &iceberg::spec::Schema) -> Result<
                 32,
                 field.doc.as_ref().map_or(0, |doc| doc.len() + b"doc".len()),
                 m::hash(count, Layout::new::<(String, String)>())?,
+                copy,
             ])?,
         )?;
     }
     Ok(expected_schema)
+}
+
+/// Arrow 60 keeps a Field's metadata as an ordered map behind an Arc
+/// (arrow-schema 60.2.0 metadata.rs 190-204, field.rs 347-355). Converting the
+/// converter's HashMap of at most two entries copies it through
+/// `BTreeMap::from_iter` (alloc 1.98.1 btree/map.rs 2539-2553): a pair Vec of
+/// at least four slots, then one B-tree node, charged as internal (a parent
+/// pointer and two u16 counters, eleven keys and values and twelve edges,
+/// rounded to eight plus eight), then the Metadata's Arc. The caller prices
+/// the HashMap and its Strings. This is the core step's field-ID map pattern.
+pub(super) fn ordered_metadata_copy_bytes() -> Result<usize, m::Overflow> {
+    let node = m::add(
+        m::align(
+            m::sum(&[
+                size_of::<usize>(),
+                4,
+                m::mul(22, size_of::<String>())?,
+                m::mul(12, size_of::<usize>())?,
+            ])?,
+            8,
+        )?,
+        8,
+    )?;
+    m::sum(&[
+        m::mul(4, size_of::<(String, String)>())?,
+        node,
+        m::arc(Layout::new::<std::collections::BTreeMap<String, String>>())?,
+    ])
 }
 
 /// Result-safe schema/P payload only: no current Job, source/read control,
@@ -435,7 +476,7 @@ fn construct(
     runtime: iceberg::Runtime,
 ) -> datafusion::error::Result<IcebergStaticTableProvider> {
     let table = construct_table(table, runtime)?;
-    IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, snapshot_id)
+    IcebergStaticTableProvider::try_new_from_table_snapshot(table, snapshot_id)
         .map(IcebergStaticTableProvider::with_residual_filters)
 }
 
@@ -444,7 +485,7 @@ fn construct_empty(
     runtime: iceberg::Runtime,
 ) -> datafusion::error::Result<IcebergStaticTableProvider> {
     let table = construct_table(table, runtime)?;
-    IcebergStaticTableProvider::try_new_from_table_now(table)
+    IcebergStaticTableProvider::try_new_from_table(table)
         .map(IcebergStaticTableProvider::with_residual_filters)
 }
 fn construct_table(

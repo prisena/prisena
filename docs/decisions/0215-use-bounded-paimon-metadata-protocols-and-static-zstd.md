@@ -1,3 +1,11 @@
+> **Zstandard follow-up (2026-12-01):**
+> [ADR-0301](0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
+> moves the shared native library to `zstd-sys`
+> 2.2.0+zstd.1.6.0, which Parquet 60 requires, with `zstd-safe =7.4.2` and
+> runtime 10600 for this decoder. Its static-context path, bounds and
+> gates below are unchanged; its package identities below record the
+> earlier selection.
+
 # ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard
 
 - **Status:** Accepted implementation direction for the owner's ongoing local

@@ -73,7 +73,7 @@ fn logical_component_source_counts_distinguish_initial_and_rebuilt_zero_skip() {
     let debug = logical_quote::counts(zero, true).unwrap();
     assert_eq!(
         (debug.check_names_upper, debug.input_ref_vecs_upper),
-        (60, 186)
+        (62, 192)
     );
 }
 
@@ -257,7 +257,7 @@ impl TableProvider for CountedProvider {
     fn scan<'a, 'b, 'c, 'd, 'async_trait>(
         &'a self,
         state: &'b dyn Session,
-        projection: Option<&'c Vec<usize>>,
+        projection: Option<&'c [usize]>,
         filters: &'d [Expr],
         limit: Option<usize>,
     ) -> Pin<
@@ -356,7 +356,7 @@ impl DefaultFormatAdapter for LogicalAdapter {
                         state.optimizers().len(),
                         state.physical_optimizers().len()
                     ),
-                    (2, 25, 21)
+                    (2, 26, 21)
                 );
             })
             .expect("actual central default construction/rule identities");
@@ -500,7 +500,7 @@ impl DefaultFormatAdapter for LogicalAdapter {
             );
             drop(owning_clone);
             // Actual SessionState.optimize performs ordinary Analyzer(plan.clone)
-            // and all25 original logical rules. No synthetic optimizer executes.
+            // and all26 original logical rules. No synthetic optimizer executes.
             let (optimized, optimize_sample) = trace::capture(|| snapshot.optimize(&plan).unwrap());
             // Direct source component isolation, still using actual snapshot
             // config/schema. No default/new Session or replacement rule list.

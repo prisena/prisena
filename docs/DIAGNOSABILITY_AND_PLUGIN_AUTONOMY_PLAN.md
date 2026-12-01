@@ -33,7 +33,7 @@ owns the current flag and fixture dependency policy.
 | The frontend reduces what remains to one sentence | `The Worker Job failed: ${code} (${subject})` (`src/api/formatOperation.ts:201`); 4 of more than 200 codes have prose. Open and Document failures become a string before the reducer (`src/workbench/useWorkspaceSources.ts:171`, `useInspectionSessionIO.ts:331`), losing `jobId` and `diagnostic`. Only Query has a details disclosure |
 | A plugin lacks its own Host-path operation test entry | `AdapterJob` has public fields. A literal does not provide a real `JobExecutionContext`, original source grants or the selected Worker assembly. The Worker accepts `--describe` and `--plugin` with Host-supplied descriptors. Host-path tests of every plugin live in `crates/prisena-default-worker/src/host_query_tests*` (about 57k lines in the original audit) |
 | Plugin changes leave the plugin directory | Of the 87 commits since 2026-09-29 that touch `plugins/formats/`, 10 touch no shared layer; 78% also touch `prisena-default-worker` (`operation_conformance.rs` 27 times, `host_query_tests.rs` 24), 33% the SDK, 14% the Worker runtime, 12% the contract |
-| The adapter carries the operation protocol by hand | Parquet's `open_session` orders request decoding, budgets, cancellation, progress, five timing stages, diagnostic scopes, read authorization, Revision checks, retention accounting and publication itself (`lib.rs:341`–`499`). Table plugins also prepay each allocation (`plugins/formats/delta/native/src/document_projection.rs:15`–`152`): CSV, Avro and ORC adapters are 1.5k–3.2k lines, Paimon, Hudi, Delta and Iceberg 14k–26k |
+| The adapter carries the operation protocol by hand | Parquet's `open_session` orders request decoding, budgets, cancellation, progress, five timing stages, diagnostic scopes, read authorization, Revision checks, retention accounting and publication itself (`lib.rs:341`–`499`). Table plugins also prepay each allocation (`plugins/paused/delta/native/src/document_projection.rs:15`–`152`): CSV, Avro and ORC adapters are 1.5k–3.2k lines, Paimon, Hudi, Delta and Iceberg 14k–26k |
 | The guides bury the model | `docs/PLUGINS.md` is 4,552 lines; of the 630 lines of "What a plugin is" about 25 state the concept and the rest is per-format acceptance status |
 
 The performance capture of ADR-0170 and ADR-0171 answers how long a stage
@@ -295,7 +295,7 @@ passed with Worker SHA-256
 `8c3d8d265d01248c6ea6f7720a7ae6f94b2fd71de866158d4876089722a4f270`.
 
 ```sh
-PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
+PRISENA_BUILD_CONFIG=plugins/paused/delta/build-configs/delta-development.json bun run worker:build
 delta_worker="$PWD/target/debug/prisena-default-worker"
 PRISENA_SMOKE_WORKER="$delta_worker" \
   PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$delta_worker" | cut -d ' ' -f 1)" \
@@ -1174,7 +1174,7 @@ each old ID to its new home, gate and assertion. The six ordinary Rows
 and metadata Query tests still re-execute the exact test in a fresh child
 and require its body to pass.
 [#1008](https://github.com/prisena/prisena/issues/1008) ·
-[Delta test inventory](../plugins/formats/delta/native/host_tests/README.md)
+[Delta test inventory](../plugins/paused/delta/native/host_tests/README.md)
 
 The shared Worker retains three private probes. Covered Open cancellation
 uses the compiled factory with an original Session admission ledger.
@@ -1197,7 +1197,7 @@ Both confined tests passed with the same development Worker. Its SHA-256
 was `d505d83335fd08369988ab7d5988fca98c206a39810ddd9b36371d4193c8038d`.
 
 ```sh
-PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
+PRISENA_BUILD_CONFIG=plugins/paused/delta/build-configs/delta-development.json bun run worker:build
 delta_worker="$PWD/target/debug/prisena-default-worker"
 PRISENA_SMOKE_WORKER="$delta_worker" \
   PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$delta_worker" | cut -d ' ' -f 1)" \
@@ -1613,7 +1613,7 @@ behavior and `CHANGELOG.md`.
 
 - **No subscriber.** Delta's constructor admission refuses unless
   `NoSubscriber` is current
-  (`plugins/formats/delta/native/src/constructor_diagnostics.rs:28`). Stage A
+  (`plugins/paused/delta/native/src/constructor_diagnostics.rs:28`). Stage A
   installs none.
 - **Prepaid paths.** Formatting an error is an allocation nobody paid for.
   The origin is static; prepaid paths use `caused_static`.
