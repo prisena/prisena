@@ -41,19 +41,16 @@ fn fixture(mode: Mode) -> CompleteSource {
             },
             true,
         )
-        .with_metadata(
-            [(
-                PARQUET_FIELD_ID_META_KEY.into(),
-                if mode == Mode::WrongPhysicalId {
-                    "99".into()
-                } else {
-                    "1".into()
-                },
-            )]
-            .into(),
-        ),
+        .with_metadata([(
+            PARQUET_FIELD_ID_META_KEY,
+            if mode == Mode::WrongPhysicalId {
+                "99"
+            } else {
+                "1"
+            },
+        )]),
         Field::new("region", DataType::Utf8, true)
-            .with_metadata([(PARQUET_FIELD_ID_META_KEY.into(), "2".into())].into()),
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY, "2")]),
     ]));
     let values: ArrayRef = if wide {
         Arc::new(Int64Array::from_iter((0..257).map(id)))

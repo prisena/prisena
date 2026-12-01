@@ -159,7 +159,7 @@ fn oracle(case: Case) -> Vec<(usize, usize, Option<i64>, Option<String>)> {
 }
 fn field(name: &str, ty: DataType, id: i32) -> Field {
     Field::new(name, ty, true)
-        .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), id.to_string())].into())
+        .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), id.to_string())])
 }
 fn body(schema: Arc<Schema>, columns: Vec<ArrayRef>, group: usize) -> Vec<u8> {
     let batch = RecordBatch::try_new(schema.clone(), columns).unwrap();
@@ -206,9 +206,7 @@ fn fixture(case: Case) -> CompleteSource {
                 return body(
                     Arc::new(Schema::new(vec![
                         Field::new("old_region", DataType::Utf8, !case.required_region)
-                            .with_metadata(
-                                [(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".into())].into(),
-                            ),
+                            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "2")]),
                     ])),
                     vec![Arc::new(StringArray::from_iter(
                         keys.iter().map(|k| k.1.as_deref()),
