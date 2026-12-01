@@ -15,10 +15,16 @@ preserves attribution without claiming an upstream notice.
 Only `bounded::{CheckedMetadata, ReaderLimits, BoundedArrowReader}` is
 admitted for application input. Legacy builders and async/predicate/index
 paths retain their upstream trust assumptions and are outside this API.
-The engine remains Arrow 59.3.0 / DataFusion 55.1.0. Dependency versions and
-features are unchanged; the maintained manifests raise minimum Rust to the
-application's 1.94. The original lockfile is unchanged; `checks/` has an independent exact-Arrow
-test lock and uses the application's target directory for verification.
+The engine is Arrow 60.2.0 / DataFusion 56.0.0
+([ADR-0301](../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)).
+No published orc-rust release requires Arrow 60 yet, so the maintained
+manifests raise its `arrow` requirement from 59.0 to 60.0, and its dev-only
+`arrow-ipc` / `arrow-json` from 58.0 to 60.0, exactly as the open upstream
+upgrade datafusion-contrib/orc-rust#91 does; the source compiles unchanged.
+Other dependency versions and features are unchanged; the maintained manifests
+also raise minimum Rust to the application's 1.94. The original lockfile is
+unchanged; `checks/` has an independent exact-Arrow test lock and uses the
+application's target directory for verification.
 
 `CheckedMetadata::try_new(file_size, postscript, footer, stripe_footers, limits)`
 takes the exact messages from the caller's allocation-bounded protobuf

@@ -9,11 +9,11 @@
   },
   "Cargo.toml": {
     "upstream": "474bd014b0e112b3488ddeba82d706305bf584ab9949cde394ca7c5439255399",
-    "checked": "ec804e34c9e6b221318f6474d9c3397763e4c7195e786b66bfbe997e51c0879e"
+    "checked": "2534127f5a73d4b509b491a8ed26075f106f9df67a98ffde7046cf96527fb19f"
   },
   "Cargo.toml.orig": {
     "upstream": "4be16aa40938c52467819a37843b499a100df6cfb42f635902bf4f03c025cdf7",
-    "checked": "50f910b65d43f2e2bcbda6d21c8791d32194667e36b1a1c699b0c8289c78ee5b"
+    "checked": "c2dc0748c33e5390dc44c458fddf7e856add50aae4b7ef5a7f0b86a5eee5dbdd"
   },
   "README.md": {
     "upstream": "88394b7c22866cbaf2b95bbf93659ae9ed2ccfa2bacb57f7b9cb328f26cd815f",

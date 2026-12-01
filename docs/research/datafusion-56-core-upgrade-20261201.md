@@ -29,9 +29,19 @@ holds both cohorts until then.
 | Upstream | Arrow 60 / DataFusion 56 status (2026-12-01) |
 | --- | --- |
 | `arrow-avro` | 60.2.0 published |
-| `orc-rust` | still Arrow 59; upgrade PR datafusion-contrib/orc-rust#91 open |
+| `orc-rust` | still Arrow 59 published; the upstream upgrade (datafusion-contrib/orc-rust#91, open) only raises the manifest's Arrow requirement |
 | `iceberg-rust`, `datafusion-iceberg` | main on Arrow 60 / DataFusion 56; unreleased |
 | `deltalake-core` | 1.1.5 requires DataFusion 55; main (2.0.0) on DataFusion 56, unreleased |
+
+## Step 2: ORC
+
+The inventoried orc-rust 0.9.0 snapshot keeps its published sources. Its
+maintained manifests raise `arrow` from 59.0 to 60.0 and the dev-only
+`arrow-ipc` / `arrow-json` from 58.0 to 60.0, mirroring the open upstream
+upgrade; the source compiles unchanged. The recorded patch and inventory are
+regenerated with the verifier's own diff format (`verify-source.py` passes).
+The `checks/` crate pins Arrow 60.2.0: 26 tests pass, and its Clippy gates and
+the ORC leaf and plugin (67 tests) pass without code changes.
 
 ## API changes fixed in the core
 
