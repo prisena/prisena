@@ -5,7 +5,6 @@ import { recordedDocument, recordedOverview, recordedRows } from "./documentFixt
 
 /** The table plugins' recordings, with the landing read each records. */
 const TABLES: readonly { readonly pluginId: string; readonly targetKind: TargetKind; readonly preview: string }[] = [
-  { pluginId: "delta", targetKind: "deltaTable", preview: "delta.preview" },
   { pluginId: "paimon", targetKind: "paimonTable", preview: "paimon.preview" },
   { pluginId: "hudi", targetKind: "hudiTable", preview: "hudi.preview" },
 ];

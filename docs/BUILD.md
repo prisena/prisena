@@ -747,8 +747,10 @@ The flag applies to local Open and retained projections even in a build
 without Query.
 
 The optional boolean `deltaMemoryCeiling` selects the M1 development cohort.
-It requires a local selection that compiles Delta. The checked-in
-[Delta memory ceiling configuration](../build-configs/delta-memory-ceiling-development.json)
+It requires a local selection that compiles Delta, which is paused until
+`deltalake-core` supports DataFusion 56 ([ADR-0301](decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md));
+its configuration is parked with the plugin. The checked-in
+[Delta memory ceiling configuration](../plugins/paused/delta/build-configs/delta-memory-ceiling-development.json)
 adds the bin allocator and arms it for the Delta Worker. It includes
 Parquet for isolation checks. Use this same configuration for the Host
 and sidecar.

@@ -65,10 +65,11 @@ describe("build selection and the Query test controls", () => {
   });
 
   test("the Worker memory ceiling is restricted to an explicitly selected local Delta cohort", () => {
-    const trial = config("delta-memory-ceiling-development.json");
-    expect(() => parseBuildSelection({ ...trial, remoteSources: true }, PLUGIN_MANIFESTS))
+    // Delta is paused (ADR-0301), so no current selection can arm the ceiling.
+    const trial = { ...config("parquet-development.json"), deltaMemoryCeiling: true };
+    expect(() => parseBuildSelection(trial, PLUGIN_MANIFESTS))
       .toThrow("requires a local selection with the Delta plugin");
-    expect(() => parseBuildSelection({ ...trial, plugins: ["parquet"] }, PLUGIN_MANIFESTS))
+    expect(() => parseBuildSelection({ ...trial, remoteSources: true }, PLUGIN_MANIFESTS))
       .toThrow("requires a local selection with the Delta plugin");
   });
 

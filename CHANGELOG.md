@@ -13,7 +13,7 @@ interfaces are still experimental.
 ## Unreleased
 
 - Move the engine to DataFusion 56.0.0 with Arrow/Parquet 60.2.0 and
-  `object_store` 0.14.2 (the series merges once Delta follows).
+  `object_store` 0.14.2.
   Parquet Open reads files the 60.x writer marks with IEEE 754 column orders,
   NaN counts or the `FILE` logical type. Query keeps refusing `SHOW`
   statements, which DataFusion 56 would otherwise answer, and newly plans ASOF
@@ -22,7 +22,9 @@ interfaces are still experimental.
   the published `arrow-avro` 60.2.0, which fixes its sync-marker defects
   upstream. Iceberg moves to official core and provider revisions built on
   DataFusion 56, with its checked patches re-applied and its quotes
-  re-derived.
+  re-derived. The Delta Lake plugin is paused under `plugins/paused/delta`
+  until `deltalake-core` publishes a DataFusion 56 release; no build can
+  open Delta tables meanwhile.
   [ADR-0301](docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
 
 - Show the dictionary index each value was looked up by on a

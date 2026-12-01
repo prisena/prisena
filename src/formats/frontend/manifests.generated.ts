@@ -261,80 +261,6 @@ export const PLUGIN_MANIFEST_AVRO = Object.freeze({
   ]
 } as const);
 
-export const PLUGIN_MANIFEST_DELTA = Object.freeze({
-  "id": "delta",
-  "providerId": "prisena.plugin.delta.v1",
-  "formatId": "delta",
-  "targetKind": "deltaTable",
-  "targetShape": "directory",
-  "capabilities": [
-    "open",
-    "metadataPreview",
-    "dataPreview",
-    "query"
-  ],
-  "functions": [
-    "delta.actions",
-    "delta.bytes",
-    "delta.cdf",
-    "delta.checkpoint",
-    "delta.files",
-    "delta.history",
-    "delta.metadata",
-    "delta.open",
-    "delta.physical",
-    "delta.preview",
-    "delta.query",
-    "delta.raw",
-    "delta.recognize",
-    "delta.schema",
-    "delta.state",
-    "delta.value"
-  ],
-  "sources": [
-    "localDirectory"
-  ],
-  "fileExtensions": [],
-  "open": {
-    "label": "app.deltaTable",
-    "hint": "app.deltaLocalHint",
-    "icon": "deltaTable",
-    "order": 50,
-    "picker": "directory",
-    "start": null,
-    "progress": null
-  },
-  "frontend": null,
-  "generator": null,
-  "querySettings": [],
-  "levels": [
-    {
-      "id": "rowGroup",
-      "icons": [
-        "rowGroup"
-      ]
-    },
-    {
-      "id": "columnChunk",
-      "icons": [
-        "columnChunk"
-      ]
-    },
-    {
-      "id": "page",
-      "icons": [
-        "page"
-      ]
-    },
-    {
-      "id": "tableDataFile",
-      "icons": [
-        "tableDataFile"
-      ]
-    }
-  ]
-} as const);
-
 export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "id": "iceberg",
   "providerId": "prisena.plugin.iceberg.v1",
@@ -580,7 +506,6 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_CSV,
   PLUGIN_MANIFEST_ORC,
   PLUGIN_MANIFEST_AVRO,
-  PLUGIN_MANIFEST_DELTA,
   PLUGIN_MANIFEST_ICEBERG,
   PLUGIN_MANIFEST_HUDI,
   PLUGIN_MANIFEST_PAIMON,

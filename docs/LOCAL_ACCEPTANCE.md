@@ -805,10 +805,12 @@ records the scoped A5 run and the separate Browser Mock presentation check.
 
 ## Delta development Worker memory ceiling
 
-Use the [Delta memory ceiling build](../build-configs/delta-memory-ceiling-development.json).
+Delta is paused until `deltalake-core` supports DataFusion 56
+([ADR-0301](decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md));
+this workflow applies once the plugin is restored. Use the [Delta memory ceiling build](../plugins/paused/delta/build-configs/delta-memory-ceiling-development.json).
 Open an ordinary finite local Delta fixture with readable data and open the
 Parquet demo in another Window. Use two Windows showing the Delta source
-to check epoch-wide Session loss. See the [table fixture exporter](../plugins/formats/delta/native/host_tests/README.md)
+to check epoch-wide Session loss. See the [table fixture exporter](../plugins/paused/delta/native/host_tests/README.md)
 when a disposable Delta table is needed.
 
 1. On Delta, run `/* prisena-test:memory-rust */ SELECT COUNT(*) FROM data`.
@@ -833,7 +835,7 @@ when a disposable Delta table is needed.
 ### Delta CDF memory pilot
 
 Use the same named build with the
-[101-member CDF export](../plugins/formats/delta/native/host_tests/README.md#delta-cdf-pilot-fixture).
+[101-member CDF export](../plugins/paused/delta/native/host_tests/README.md#delta-cdf-pilot-fixture).
 Open it as a Delta Lake table and select **Change data feed**. Verify the
 declared member window shows rows 0–99 of 101. Advance to row 100, then
 return to the first window. The controls show the first and last bounds.
@@ -844,7 +846,7 @@ advance again while the Worker stays ready.
 
 ### Delta retained Actions memory trial
 
-Open the [Actions export](../plugins/formats/delta/native/host_tests/README.md#delta-actions-pilot-fixture)
+Open the [Actions export](../plugins/paused/delta/native/host_tests/README.md#delta-actions-pilot-fixture)
 in the same named build. Select **Actions** and advance from rows 0–99 to
 100–108 of 109. Return to the first window and open **Version 1 · action 4**
 through its **Captured action** link. Verify byte offset 0, select
@@ -2978,7 +2980,7 @@ check light/dark/system and minimum-window presentation, and verify both other
 formats still work in the combined build. Record exact tested commits and
 actual observations in the execution ledger; this checklist alone proves none.
 
-The intermediate Delta metadata selection is `build-configs/delta-development.json`.
+The intermediate Delta metadata selection is `plugins/paused/delta/build-configs/delta-development.json`.
 Use **Delta Lake table** and choose a disposable directory copy of
 `test-data/delta-json-v1`. Canceling the native directory picker must leave no
 Session. JSON-only Open shows Version 1, one active Add and two captured JSON

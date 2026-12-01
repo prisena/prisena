@@ -147,10 +147,32 @@ crate before the harness's checked reader replaces it. The checkers count 47
 engine packages (new: `arrow-cmp`). DataFusion 56 no longer enables
 `serde_json/preserve_order` in the harness graph.
 
-**Lock.** The new packages are `parquet-geospatial` 60.2.0, `geo-types`,
+**Lock (Iceberg).** The new packages are `parquet-geospatial` 60.2.0, `geo-types`,
 `geo-traits`, `wkb` and `approx`; `url` moves to 2.5.9, `form_urlencoded` to
 1.2.3 and `reqwest` 0.13 to 0.13.5. The core requires `url` 2.5.9, so the Delta
 plugin's exact `url` pin moves from 2.5.8 to 2.5.9.
+
+## Step 3: Delta paused
+
+No published `deltalake-core` supports DataFusion 56 (1.1.5 requires 55;
+2.0.0 on its main branch is unreleased). The owner chose to pause Delta until
+that release rather than pin an unreleased revision. Every script finds
+plugins by scanning `plugins/formats`, so the plugin moves as a whole to
+`plugins/paused/delta`, with its two build configurations. Generated
+registration, the Worker's plugin features and host tests, the frontend
+manifests, the format catalog and the failure-code inventory regenerate
+without it (347 codes; the default product's 212 are unchanged). The root
+manifest drops the `deltalake-core` dependency and patch and excludes
+`plugins/paused`. Worker tests that name `feature = "plugin-delta"` stay in
+place: the Worker declares that value for `check-cfg` only, so they compile
+out without an unexpected-cfg warning.
+
+The lock loses 99 packages and gains none: Delta, DataFusion 55.1,
+Arrow-Parquet 59.3, `object_store` 0.13 and `sqlparser` 0.62 are gone, and
+one cohort remains. The leaf `prisena-delta` builds on the new cohort and
+stays a workspace member. Maintained guides link to the parked paths; dated
+research records and decision bodies keep their original paths. The plugin
+README lists the restoration steps.
 
 ## API changes fixed in the core
 

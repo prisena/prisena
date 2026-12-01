@@ -1299,7 +1299,7 @@ restores no File.
 
 ### Development Worker memory ceiling
 
-The explicit [Delta memory ceiling selection](../build-configs/delta-memory-ceiling-development.json)
+The explicit [Delta memory ceiling selection](../plugins/paused/delta/build-configs/delta-memory-ceiling-development.json)
 arms one Delta Worker epoch under [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md).
 The startup admission frame names the policy before the first Job. Hello
 echoes it and the launch keeps it for the lifetime of the epoch. The Host
