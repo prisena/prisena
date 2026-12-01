@@ -1,9 +1,11 @@
-//! Checked scalar and hybrid payload walks. No upstream value decoder runs here.
+//! Checked scalar and hybrid payload walks. No upstream value decoder runs here;
+//! hybrid streams use the protocol layer's shared walker.
 use parquet::basic::Type;
 
 use super::pages::Level;
 use super::scalar::ScalarLayout;
 use super::{PhysicalControl, PhysicalError, PhysicalLimits};
+use crate::hybrid::{HybridError, walk_dictionary_indices, walk_hybrid};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
 
@@ -54,110 +56,28 @@ fn invalid<E>(reason: &'static str) -> PhysicalError<E> {
     PhysicalError::Invalid(reason)
 }
 
+/// A refused shared hybrid walk as this reader's error: the walker's fixed
+/// reason, or the work/control/emit error it was given, unchanged.
+fn hybrid_error<E>(error: HybridError<PhysicalError<E>>) -> PhysicalError<E> {
+    match error {
+        HybridError::Invalid(reason) => invalid(reason),
+        HybridError::Caller(error) => error,
+    }
+}
+
 /// Exact hybrid stream, allowing at most seven unobserved values in the last
 /// bit-packed group. RLE runs may not hide extra values; all bytes are consumed.
+/// Each run header and value is charged to `work` before it is read, then one
+/// final checkpoint follows the whole stream.
 fn hybrid<C: PhysicalControl>(
     bytes: &[u8],
     width: u8,
     expected: usize,
     work: &mut Work,
     control: &mut C,
-    mut emit: impl FnMut(usize, u32) -> std::result::Result<(), PhysicalError<C::Error>>,
+    emit: impl FnMut(usize, u32) -> std::result::Result<(), PhysicalError<C::Error>>,
 ) -> Result<(), C> {
-    if width > 32 {
-        return Err(invalid("hybrid-bit-width"));
-    }
-    let mut at = 0usize;
-    let mut out = 0usize;
-    while at < bytes.len() {
-        work.step(1, control)?;
-        let begin = at;
-        let mut header = 0u32;
-        let mut done = false;
-        for shift in (0..35).step_by(7) {
-            let byte = *bytes.get(at).ok_or(invalid("hybrid-run-header"))?;
-            at += 1;
-            if shift == 28 && byte & 0xf0 != 0 {
-                return Err(invalid("hybrid-run-overflow"));
-            }
-            header |= u32::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 {
-                if at - begin > 1 && byte == 0 {
-                    return Err(invalid("hybrid-overlong-run"));
-                }
-                done = true;
-                break;
-            }
-        }
-        if !done {
-            return Err(invalid("hybrid-run-overflow"));
-        }
-        let count = (header >> 1) as usize;
-        if count == 0 {
-            return Err(invalid("hybrid-empty-run"));
-        }
-        if out == expected {
-            return Err(invalid("hybrid-extra-run"));
-        }
-        if header & 1 == 0 {
-            let count_end = out
-                .checked_add(count)
-                .ok_or(invalid("hybrid-count-overflow"))?;
-            if count_end > expected {
-                return Err(invalid("hybrid-extra-values"));
-            }
-            let size = usize::from(width).div_ceil(8);
-            let end = at
-                .checked_add(size)
-                .ok_or(invalid("hybrid-value-overflow"))?;
-            let value = bytes.get(at..end).ok_or(invalid("hybrid-run-value"))?;
-            let mut word = [0u8; 4];
-            word[..size].copy_from_slice(value);
-            let value = u32::from_le_bytes(word);
-            if width < 32 && value >= (1u32 << width) {
-                return Err(invalid("hybrid-value-width"));
-            }
-            at = end;
-            for index in out..count_end {
-                work.step(1, control)?;
-                emit(index, value)?;
-            }
-            out = count_end;
-        } else {
-            let values = count
-                .checked_mul(8)
-                .ok_or(invalid("hybrid-count-overflow"))?;
-            let size = count
-                .checked_mul(usize::from(width))
-                .ok_or(invalid("hybrid-size-overflow"))?;
-            let end = at
-                .checked_add(size)
-                .ok_or(invalid("hybrid-size-overflow"))?;
-            let packed = bytes.get(at..end).ok_or(invalid("hybrid-bitpack-extent"))?;
-            let remaining = expected - out;
-            let actual = values.min(remaining);
-            if values > remaining && (values - remaining > 7 || end != bytes.len()) {
-                return Err(invalid("hybrid-padding"));
-            }
-            for index in 0..actual {
-                work.step(1, control)?;
-                let bit = index
-                    .checked_mul(usize::from(width))
-                    .ok_or(invalid("hybrid-bit-overflow"))?;
-                let mut value = 0u32;
-                for b in 0..usize::from(width) {
-                    let position = bit + b;
-                    value |= u32::from((packed[position / 8] >> (position % 8)) & 1) << b;
-                }
-                emit(out + index, value)?;
-            }
-            out += actual;
-            at = end;
-        }
-    }
-    if out != expected {
-        return Err(invalid("hybrid-value-count"));
-    }
+    walk_hybrid(bytes, width, expected, |n| work.step(n, control), emit).map_err(hybrid_error)?;
     control.checkpoint().map_err(PhysicalError::Interrupted)
 }
 
@@ -367,28 +287,26 @@ pub(super) fn dictionary_indices<C: PhysicalControl>(
     work: &mut Work,
     control: &mut C,
 ) -> Result<usize, C> {
-    let (&width, bytes) = bytes
-        .split_first()
-        .ok_or(invalid("dictionary-index-prefix"))?;
-    if width > 32 {
-        return Err(invalid("dictionary-index-width"));
-    }
     let mut expanded = 0usize;
-    hybrid(bytes, width, count, work, control, |_, value| {
-        let value = value as usize;
-        if value >= entries {
-            return Err(invalid("dictionary-index-range"));
-        }
-        if !lengths.is_empty() {
-            expanded = expanded
-                .checked_add(lengths[value])
-                .ok_or(PhysicalError::Limit("expanded-binary"))?;
-            if expanded > limits.max_expanded_binary_bytes {
-                return Err(PhysicalError::Limit("expanded-binary"));
+    walk_dictionary_indices(
+        bytes,
+        count,
+        entries,
+        |n| work.step(n, control),
+        |_, index| {
+            if !lengths.is_empty() {
+                expanded = expanded
+                    .checked_add(lengths[index as usize])
+                    .ok_or(PhysicalError::Limit("expanded-binary"))?;
+                if expanded > limits.max_expanded_binary_bytes {
+                    return Err(PhysicalError::Limit("expanded-binary"));
+                }
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )
+    .map_err(hybrid_error)?;
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
     Ok(expanded)
 }
 

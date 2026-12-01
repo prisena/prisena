@@ -301,6 +301,12 @@ collection-boolean skip difference before invoking that reader. Exact limits,
 statistics and deferred admission gates belong to the
 [helper guide](../crates/prisena-parquet-admission/README.md).
 
+The helper's default layer also owns the checked RLE/bit-packed hybrid walk
+(`walk_hybrid`, `walk_dictionary_indices`), with no dependency. The optional
+physical reader charges its work to it, and the Parquet leaf's Page Detail
+decodes a dictionary-encoded Page's indices with it; the caller's callbacks
+own work accounting and what each value means.
+
 The helper's optional `physical` feature adds a source-free `prepare` /
 `visit_batches` boundary. The closed footer profile rejects unknown fields
 before typed construction; borrowed capture proves flattened schema, amplified

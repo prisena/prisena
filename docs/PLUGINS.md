@@ -337,8 +337,10 @@ type, the levels and their encodings, a dictionary's sort flag, the declared
 CRC and the codec); the page gains the Page's bytes whole as its **Bytes**
 `bytes` block ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)),
 each section's first bytes as tinted `hex`, the value's decoding path as a
-`flow` (level streams, the value stream, the physical type it decodes to), and
-its decoded entries' capture with a warning for each bound reached, in the
+`flow` (level streams, the value stream, a dictionary-encoded stream's index
+width, the physical type it decodes to), and its decoded entries, with the
+dictionary index each present value consumed where the value stream holds
+them, and their capture with a warning for each bound reached, in the
 Physical entries Tool. There is no Page detail page and no Introspect action.
 The block's **On disk** view runs from the Page header's first byte through
 the stored payload's last, in Page offsets and file offsets: the header one
@@ -352,7 +354,8 @@ an Index or unknown Page, a decoding failure). Each range states what Page
 Detail decoded it to: the header its Page kind, length and field count, a
 compressed payload its codec, stored bytes and compression ratio, a level
 stream its encoding and maximum level, a value stream its encoding, physical
-type and declared values (and a Data Page V2's declared nulls), a dictionary
+type and declared values (and a Data Page V2's declared nulls and a
+dictionary-encoded stream's index bit width), a dictionary
 its encoding, physical type, entries and sort flag, and payload bytes no
 section covers that they are in none. The On disk view's fields are the Page
 header's, where the decoder read them: `page_header.rs` decodes the header

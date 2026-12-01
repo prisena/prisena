@@ -12,6 +12,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show the dictionary index each value was looked up by on a
+  dictionary-encoded Parquet Page. The **Physical entries** Tool gains a
+  **Dictionary index** column beside the physical-value ordinal, the value
+  provenance a dictionary-index step, and the value stream's byte range its
+  index bit width. The indices are decoded from the Page's own value stream,
+  never inferred from a value: a `PLAIN` fallback Page has none, and a stream
+  that does not decode as one index per present value says why and keeps the
+  values. The admission crate's checked RLE/bit-packed walk moves into its
+  default protocol layer, which the physical reader now shares unchanged.
+  [Inspection contracts](docs/agents/inspection-contracts.md)
+
 - Open local `.parquet` and `.pq` files from Finder. The default macOS bundle
   appears in **Open With** and can be chosen as the default for double-clicks.
   [Finder usage](docs/USER_GUIDE.md#open-a-file)

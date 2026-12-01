@@ -70,10 +70,10 @@ use prisena_model::document::{
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
     ColumnChunk, ColumnChunkPage, LeafColumnStorage, PageDecodedEntries, PageDecodedPayload,
-    PageHeaderFieldName, PageHeaderFieldValue, PageHeaderFields, PagePayloadSection,
-    PagePayloadSectionKind, ParquetOverview, ParquetPage, ParquetPageDetail, ParquetPageKind,
-    ParquetPagePage, ParquetPreviewScope, ParquetStructureCounts, RowGroup, RowGroupPage,
-    RowRangeSource, SchemaField, SortingKey,
+    PageDictionaryIndices, PageHeaderFieldName, PageHeaderFieldValue, PageHeaderFields,
+    PagePayloadSection, PagePayloadSectionKind, ParquetOverview, ParquetPage, ParquetPageDetail,
+    ParquetPageKind, ParquetPagePage, ParquetPreviewScope, ParquetStructureCounts, RowGroup,
+    RowGroupPage, RowRangeSource, SchemaField, SortingKey,
 };
 use prisena_plugin_parquet_wire::quick_look::{QuickLookSeedV1, QuickLookSubject};
 
@@ -3557,6 +3557,9 @@ fn section_facts(detail: &ParquetPageDetail, section: &PagePayloadSection) -> Ve
             if let Some(nulls) = header.num_nulls {
                 facts.push(ByteFact::new("Declared nulls", count(nulls)));
             }
+            if let Some(bit_width) = dictionary_index_width(detail) {
+                facts.push(ByteFact::new("Index bit width", count(bit_width)));
+            }
         }
         PagePayloadSectionKind::DictionaryValues => {
             facts.push(physical());
@@ -3570,6 +3573,18 @@ fn section_facts(detail: &ParquetPageDetail, section: &PagePayloadSection) -> Ve
         }
     }
     facts
+}
+
+/// The bit width of a Data Page's dictionary indices, when its value stream
+/// holds them and Page Detail decoded them.
+fn dictionary_index_width(detail: &ParquetPageDetail) -> Option<u8> {
+    match &detail.decoded_entries {
+        PageDecodedEntries::Available {
+            dictionary_indices: PageDictionaryIndices::Decoded { bit_width },
+            ..
+        } => Some(*bit_width),
+        _ => None,
+    }
 }
 
 /// The Page header's fields where the decoder read them (ADR-0178), at the
@@ -3801,6 +3816,25 @@ fn page_detail_blocks(
         "Page value stream",
         not_reported(&header.value_encoding),
     ));
+    // A dictionary-encoded value stream holds indices into the Column
+    // Chunk's dictionary, which the decoded values are looked up from.
+    if let PageDecodedEntries::Available {
+        dictionary_indices, ..
+    } = &detail.decoded_entries
+    {
+        match dictionary_indices {
+            PageDictionaryIndices::NotEncoded => {}
+            PageDictionaryIndices::Decoded { bit_width } => {
+                provenance.push(key(
+                    "Dictionary index",
+                    Value::text(format!("{bit_width}-bit")),
+                ));
+            }
+            PageDictionaryIndices::Unavailable { .. } => {
+                provenance.push(key("Dictionary index", Value::absent("not decoded")));
+            }
+        }
+    }
     provenance.push(key(
         "Decoded value",
         physical_type(&detail.physical_type, detail.physical_type_family),
@@ -3877,7 +3911,9 @@ fn page_detail_blocks(
             items,
             truncated,
             byte_limited,
+            dictionary_indices,
         } => {
+            let indexed = matches!(dictionary_indices, PageDictionaryIndices::Decoded { .. });
             let mut columns = vec![leveled(
                 "position",
                 "Entry position",
@@ -3906,6 +3942,14 @@ fn page_detail_blocks(
                 ValueKind::Number,
                 ColumnTone::Metadata,
             ));
+            if indexed {
+                columns.push(toned(
+                    "dictionaryIndex",
+                    "Dictionary index",
+                    ValueKind::Number,
+                    ColumnTone::Encoded,
+                ));
+            }
             columns.push(toned(
                 "value",
                 "Decoded physical value",
@@ -3930,6 +3974,9 @@ fn page_detail_blocks(
                     }
                     if entry.physical_value_present {
                         row.push(optional_count(entry.physical_value_ordinal, "not reported"));
+                        if indexed {
+                            row.push(optional_count(entry.dictionary_index, "not reported"));
+                        }
                         // The decoded literal, and a warning when its display
                         // was cut.
                         row.push(match entry.decoded_physical_value.as_deref() {
@@ -3941,8 +3988,10 @@ fn page_detail_blocks(
                             Some(decoded) => Value::list(vec![Value::code(text_of(decoded))]),
                         });
                     } else {
-                        row.push(Value::absent("no physical value at this definition level"));
-                        row.push(Value::absent("no physical value at this definition level"));
+                        // The ordinal, the index if shown, and the value.
+                        for _ in 0..if indexed { 3 } else { 2 } {
+                            row.push(Value::absent("no physical value at this definition level"));
+                        }
                     }
                     row
                 })
@@ -3961,6 +4010,18 @@ fn page_detail_blocks(
                 vec![key("Retained", Value::count_of(items.len() as u64, *total)).lead()];
             if !limits.is_empty() {
                 entry_rows.push(key("Capture", Value::list(limits)));
+            }
+            // A dictionary-encoded value stream whose indices did not decode
+            // keeps its values; the entries say why they carry no index.
+            if let PageDictionaryIndices::Unavailable { code, message } = dictionary_indices {
+                entry_rows.push(key(
+                    "Dictionary indices",
+                    Value::list(vec![
+                        Value::status("Unavailable", StatusTone::Warning),
+                        text(message),
+                    ]),
+                ));
+                entry_rows.push(key("Dictionary index code", Value::code(*code)).trace());
             }
             blocks.push(Block::KeyValues {
                 title: Some("Decoded entries".into()),
@@ -5893,6 +5954,152 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_dictionary_encoded_pages_entries_state_the_index_each_value_consumed() {
+        let (subject, _) = demo();
+        let chunk = get_column_chunks(&subject, 0, 0, 1).unwrap().items[0].clone();
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let data = pages
+            .items
+            .iter()
+            .find(|page| {
+                page.preview_available && page.encoding.as_deref() == Some("RLE_DICTIONARY")
+            })
+            .expect("the demo Column Chunk has a dictionary-encoded Data Page");
+        let read = || inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
+        // The entries table's column ids and rows, the flow's dictionary
+        // stage, the value stream's facts and the entries' own account.
+        let drawn = |detail: &ParquetPageDetail| {
+            let page = whole(physical_page_page(&chunk, data, Some(detail)));
+            let (columns, rows) = page
+                .blocks
+                .iter()
+                .find_map(|block| match block {
+                    Block::Table {
+                        title: Some(title),
+                        columns,
+                        rows,
+                        ..
+                    } if title == "Decoded physical entries" => Some((
+                        columns
+                            .iter()
+                            .map(|column| column.id.clone())
+                            .collect::<Vec<_>>(),
+                        rows.clone(),
+                    )),
+                    _ => None,
+                })
+                .expect("the decoded entries are a table");
+            let row = |layout: Option<KeyValuesLayout>, title: Option<&str>, label: &str| {
+                page.blocks.iter().find_map(|block| match block {
+                    Block::KeyValues {
+                        title: block_title,
+                        layout: block_layout,
+                        rows,
+                        ..
+                    } if *block_layout == layout
+                        && (title.is_none() || block_title.as_deref() == title) =>
+                    {
+                        rows.iter()
+                            .find(|row| row.label == label)
+                            .map(|row| row.value.clone())
+                    }
+                    _ => None,
+                })
+            };
+            let flow = row(Some(KeyValuesLayout::Flow), None, "Dictionary index");
+            let account = row(None, Some("Decoded entries"), "Dictionary indices");
+            let Some(Block::Bytes { views, .. }) = page
+                .blocks
+                .iter()
+                .find(|block| matches!(block, Block::Bytes { .. }))
+            else {
+                panic!("the Page's bytes are a bytes block");
+            };
+            let width = views
+                .iter()
+                .flat_map(|view| &view.ranges)
+                .filter(|range| range.label == "Encoded value stream")
+                .flat_map(|range| &range.facts)
+                .find(|fact| fact.label == "Index bit width")
+                .map(|fact| fact.value.clone());
+            (columns, rows, flow, account, width)
+        };
+
+        let decoded = read();
+        let PageDecodedEntries::Available {
+            items,
+            dictionary_indices: PageDictionaryIndices::Decoded { bit_width },
+            ..
+        } = &decoded.decoded_entries
+        else {
+            panic!("the demo Page's dictionary indices decode");
+        };
+        let (columns, rows, flow, account, width) = drawn(&decoded);
+        // The index stands between the value's ordinal and the value it
+        // looked up; every present value states its own.
+        let ordinal = columns.iter().position(|id| id == "ordinal").unwrap();
+        assert_eq!(columns[ordinal + 1], "dictionaryIndex");
+        assert_eq!(columns[ordinal + 2], "value");
+        for (row, entry) in rows.iter().zip(items) {
+            let index = &row[ordinal + 1];
+            match entry.dictionary_index {
+                Some(consumed) => assert_eq!(*index, Value::count(u64::from(consumed))),
+                None => assert!(matches!(index, Value::Absent { .. })),
+            }
+        }
+        assert!(items.iter().any(|entry| entry.dictionary_index.is_some()));
+        assert_eq!(flow, Some(Value::text(format!("{bit_width}-bit"))));
+        assert_eq!(width, Some(Value::count(u64::from(*bit_width))));
+        assert_eq!(account, None);
+
+        // Indices that did not decode leave the values and say why.
+        let mut refused = read();
+        if let PageDecodedEntries::Available {
+            items,
+            dictionary_indices,
+            ..
+        } = &mut refused.decoded_entries
+        {
+            *dictionary_indices = PageDictionaryIndices::Unavailable {
+                code: "pageDictionaryIndicesInvalid",
+                message: "refused".into(),
+            };
+            items
+                .iter_mut()
+                .for_each(|entry| entry.dictionary_index = None);
+        }
+        let (columns, _, flow, account, width) = drawn(&refused);
+        assert!(!columns.iter().any(|id| id == "dictionaryIndex"));
+        assert!(columns.iter().any(|id| id == "value"));
+        assert_eq!(flow, Some(Value::absent("not decoded")));
+        assert_eq!(width, None);
+        assert_eq!(
+            account,
+            Some(Value::list(vec![
+                Value::status("Unavailable", StatusTone::Warning),
+                text("refused"),
+            ]))
+        );
+
+        // A value stream without a dictionary has no index stage at all.
+        let mut plain = read();
+        if let PageDecodedEntries::Available {
+            items,
+            dictionary_indices,
+            ..
+        } = &mut plain.decoded_entries
+        {
+            *dictionary_indices = PageDictionaryIndices::NotEncoded;
+            items
+                .iter_mut()
+                .for_each(|entry| entry.dictionary_index = None);
+        }
+        let (columns, _, flow, account, width) = drawn(&plain);
+        assert!(!columns.iter().any(|id| id == "dictionaryIndex"));
+        assert_eq!((flow, account, width), (None, None, None));
+    }
+
     /// Every page speaks the grammar the Parquet pages had before the
     /// Inspection Document, in names and ids the registry binds.
     #[test]
@@ -6284,12 +6491,14 @@ mod tests {
             facts(&stored[0].ranges[2]),
             [("Decoded as", Value::absent("Not in any decoded section"))]
         );
+        // The demo's value stream is dictionary-encoded, so it also states
+        // the bit width of the indices Page Detail decoded from it.
         assert_eq!(
             facts(&stored[0].ranges[3])
                 .iter()
                 .map(|(label, _)| *label)
                 .collect::<Vec<_>>(),
-            ["Physical type", "Declared values"]
+            ["Physical type", "Declared values", "Index bit width"]
         );
         assert_eq!(facts(&stored[0].ranges[3])[1].1, Value::count(100));
         assert_eq!(
