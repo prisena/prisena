@@ -61,8 +61,8 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         || fields.len() > 16
         || ids.len() > 16
         || ids.len() != expected.fields().len()
-        || expected.metadata().capacity() != 0
-        || file.arrow_schema.metadata().capacity() != 0
+        || !expected.metadata().is_empty()
+        || !file.arrow_schema.metadata().is_empty()
         || file.arrow_schema.fields().is_empty()
         || file.arrow_schema.fields().len() > fields.len()
         || file.parquet_schema.num_columns() != file.arrow_schema.fields().len()
@@ -215,7 +215,8 @@ fn converted_schema_storage_bytes(selected: usize) -> Result<usize, Refusal> {
             Layout::new::<(String, i32)>(),
         ))?, // short map reserve(n) after n insertions
         math(m::hash(selected, Layout::new::<(i32, String)>()))?, // id->name
-        math(m::hash(selected, Layout::new::<(String, i32)>()))?, // lowercase->id
+        // lowercase->id, entry-inserted per name (spec/schema/mod.rs 156-162)
+        math(m::hash(selected, Layout::new::<(String, Option<i32>)>()))?,
         // Only depth one: two reused field-name stacks, initialized before
         // each field's visitor. Their String contents are counted below.
         math(m::mul(2, math(m::vector(1, Layout::new::<String>()))?))?,
@@ -231,6 +232,90 @@ fn conversion_name_bytes(name: usize, doc: usize) -> Result<usize, Refusal> {
         name,                          // cloned short-map key
         math(m::mul(4, math(m::mul(12, name))?.max(8)))?, // lowercase UTF-8 + growth
     ]))
+}
+/// Schema::builder().with_fields(flat fields).build() over existing field Arcs
+/// (spec/schema/mod.rs 137-194, index.rs): the builder Vec, one accessor Arc
+/// and entry per field, the id, full-name, short-name, id-to-name and
+/// lowercase maps, the depth-one parent and name stacks, and each name's
+/// copies. No field, Type or default is built, and no StructType lookup cache
+/// is initialized. The caller adds any Arc<Schema>.
+pub(super) fn flat_schema_build_bytes<'a>(
+    fields: impl Iterator<Item = &'a NestedField>,
+) -> Result<usize, Refusal> {
+    let layouts = iceberg::arrow::checked_reader_layouts();
+    let mut count = 0usize;
+    let mut names = 0usize;
+    for field in fields {
+        if !matches!(field.field_type.as_ref(), Type::Primitive(_)) {
+            return Err(Refusal::ScalarProfile);
+        }
+        count = math(m::add(count, 1))?;
+        let name = field.name.len();
+        names = math(m::sum(&[
+            names,
+            math(m::mul(2, name))?, // before_struct_field's two String copies
+            math(m::mul(2, Layout::new::<&str>().size()))?, // chain(vec![name]) twice
+            math(m::mul(8, name.max(8)))?, // both join String request histories
+            name,                   // indexes() short-map key clone
+            math(m::mul(4, math(m::mul(12, name))?.max(8)))?, // lowercase UTF-8 + growth
+        ]))?;
+    }
+    math(m::sum(&[
+        math(m::vector(count, Layout::new::<Arc<NestedField>>()))?,
+        math(m::mul(count, math(m::arc(layouts.accessor()))?))?,
+        math(m::hash(count, layouts.accessor_entry()))?,
+        math(m::hash(count, Layout::new::<(i32, Arc<NestedField>)>()))?,
+        math(m::hash(count, Layout::new::<(String, i32)>()))?, // full name
+        math(m::hash(
+            math(m::mul(2, count))?,
+            Layout::new::<(String, i32)>(),
+        ))?, // short reserve(n)
+        math(m::hash(count, Layout::new::<(i32, String)>()))?, // id->name
+        math(m::hash(count, Layout::new::<(String, Option<i32>)>()))?, // lowercase
+        math(m::vector(1, Layout::new::<i32>()))?,             // index_parents push/pop
+        math(m::mul(2, math(m::vector(1, Layout::new::<String>()))?))?, // name stacks
+        names,
+    ]))
+}
+/// equality_delete_batches (arrow/delete_file_loader.rs 276-311) before its
+/// transformer: prune_columns (spec/schema/prune_columns.rs 28-46, 103-169)
+/// visits the whole table schema, then the key IDs are collected, the pruned
+/// fields copied into a Schema behind an Arc, and the first batch builds the
+/// EqualityColumnNesting top-level ID set (delete_file_loader.rs 339-358); a
+/// flat file moves no column. When every table field is a key, pruning clones
+/// the table StructType with both of its warmed lookup maps (spec/datatypes.rs
+/// 474-484, 553-578).
+fn equality_prune_bytes(table: &iceberg::spec::Schema, ids: &[i32]) -> Result<usize, Refusal> {
+    let fields = table.as_struct().fields();
+    let all = fields.len();
+    let keys = ids.len();
+    let pruned = || fields.iter().filter(|field| ids.contains(&field.id));
+    if pruned().count() != keys {
+        return Err(Refusal::ScalarProfile);
+    }
+    let mut q = math(m::sum(&[
+        math(m::hash(keys, Layout::new::<i32>()))?, // selected ID set
+        math(m::mul(all, Layout::new::<Option<Type>>().size()))?, // visit results
+        math(m::mul(all, Layout::new::<Arc<NestedField>>().size()))?, // selected fields
+        math(m::mul(keys, Layout::new::<i32>().size()))?, // projection
+        math(m::mul(keys, Layout::new::<Arc<NestedField>>().size()))?, // fields().to_vec()
+        flat_schema_build_bytes(pruned().map(AsRef::as_ref))?,
+        math(m::arc(Layout::new::<iceberg::spec::Schema>()))?,
+        math(m::hash(keys, Layout::new::<i32>()))?, // nesting top-level IDs
+    ]))?;
+    if keys == all {
+        let names = fields
+            .iter()
+            .try_fold(0, |n, field| math(m::add(n, field.name.len())))?;
+        q = math(m::sum(&[
+            q,
+            math(m::mul(all, Layout::new::<Arc<NestedField>>().size()))?,
+            math(m::hash(all, Layout::new::<(i32, usize)>()))?,
+            math(m::hash(all, Layout::new::<(String, usize)>()))?,
+            names,
+        ]))?;
+    }
+    Ok(q)
 }
 fn converted_parser_schema_bytes(
     table: &iceberg::spec::Schema,
@@ -251,37 +336,6 @@ fn converted_parser_schema_bytes(
     }
     Ok(q)
 }
-/// Arrow59.3 Field::hash collects its metadata keys into Vec<&String> and
-/// stable-sorts them. These are NEW requests even though the original key and
-/// value Strings remain borrowed. For this flat profile DataType::hash has no
-/// nested Field hashes. The selected HashMap<Arc<Field>, i32> inserts and gets
-/// each physical Field once. With <=16 fields and no remove/shrink/churn,
-/// hashbrown0.17.1 can rehash it at most3 more times (buckets4->8->16->32;
-/// prior entries3/7/14). Five is therefore a SOURCE call bound per Field.
-///
-/// The two complete vector histories separately cover keys.collect and sort
-/// scratch. Rust1.98 stable sort uses4KiB stack when it fits; otherwise its
-/// requested buffer is at most n references. Counting the full n-reference
-/// history also covers both normal driftsort and optimize-for-size mergesort.
-/// No metadata-cardinality restriction or unrelated numeric margin is added.
-#[cfg(test)]
-pub(crate) fn field_hash_bytes(file: &CheckedParquetFile) -> Result<usize, Refusal> {
-    field_hash_from_arrow(&file.arrow_schema)
-}
-fn field_hash_from_arrow(schema: &arrow_schema::SchemaRef) -> Result<usize, Refusal> {
-    let mut total = 0;
-    for field in schema.fields() {
-        let keys = field.metadata().len();
-        let collect = math(m::vector(keys, Layout::new::<&String>()))?;
-        let sort = math(m::vector(keys, Layout::new::<&String>()))?;
-        total = math(m::add(
-            total,
-            math(m::mul(5, math(m::add(collect, sort))?))?,
-        ))?;
-    }
-    Ok(total)
-}
-
 /// Complete positive task subtotal before official mask/schema/index/builder
 /// and first-batch lazy transformer initialization. Existing startup, stream
 /// Boxes, physical/helper stages, native receipts/error shells and per-batch
@@ -306,7 +360,9 @@ pub(crate) fn task_bytes(
         None,
     )
 }
-/// Same official transformer source before an actual delete evolution. The
+/// Same official transformer source before an actual delete evolution, plus
+/// its pruning. The transformer now converts only the pruned key fields; the
+/// whole-table transformer terms below still bound that subset. The
 /// independently cached parser schema conversion uses the same full converter;
 /// no fake FileScanTask, plan, provider or new source is constructed to quote it.
 pub(super) fn equality_evolution_bytes(
@@ -318,7 +374,10 @@ pub(super) fn equality_evolution_bytes(
     if schema.fields().len() != descriptor.num_columns() {
         return Err(Refusal::ScalarProfile);
     }
-    source_bytes(table, ids.len(), ids.len(), schema, false, false, Some(ids))
+    math(m::add(
+        source_bytes(table, ids.len(), ids.len(), schema, false, false, Some(ids))?,
+        equality_prune_bytes(table, ids)?,
+    ))
 }
 fn source_bytes(
     table: &iceberg::spec::Schema,
@@ -349,6 +408,11 @@ fn source_bytes(
         } else {
             math(m::arc(layouts.filter_state()))?
         },
+        // get_arrow_projection_mask_with_field_ids (reader/projection.rs
+        // 146-272): ProjectedFields leaf IDs (594-631), their ID set, and a
+        // column_map holding one single-index Vec per matched projected leaf.
+        // A flat file has no struct or variant, so presence and variant leaf
+        // maps stay empty and the second filter pass hashes no Field.
         if mask {
             math(m::vector(required, Layout::new::<i32>()))?
         } else {
@@ -360,20 +424,16 @@ fn source_bytes(
             0
         }, // ID set
         if mask {
-            math(m::hash(all, Layout::new::<(Arc<Field>, i32)>()))?
+            math(m::add(
+                math(m::hash(required, Layout::new::<(i32, Vec<usize>)>()))?,
+                math(m::mul(
+                    required,
+                    math(m::vector(1, Layout::new::<usize>()))?,
+                ))?,
+            ))?
         } else {
             0
-        },
-        if mask {
-            field_hash_from_arrow(schema)?
-        } else {
-            0
-        }, // Field-key hash scratch
-        if mask {
-            math(m::hash(all, Layout::new::<(i32, usize)>()))?
-        } else {
-            0
-        },
+        }, // column_map
         if mask {
             math(m::mul(2, fields_filter_bytes(all)?))?
         } else {

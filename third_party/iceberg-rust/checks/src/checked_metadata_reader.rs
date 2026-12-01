@@ -192,7 +192,6 @@ async fn actual_provider_checked_v1_v2_repeated_scans_keep_deletes_rename_and_no
             calls: AtomicUsize::new(0),
         });
         let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-            .await
             .unwrap()
             .with_metadata_reader_factory(factory.clone());
         context.register_table("data", Arc::new(provider)).unwrap();
@@ -254,7 +253,6 @@ async fn injected_missing_list_and_missing_manifest_refuse_without_cache_or_file
             calls: AtomicUsize::new(0),
         });
         let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-            .await
             .unwrap()
             .with_metadata_reader_factory(factory);
         context.register_table("data", Arc::new(provider)).unwrap();
@@ -334,7 +332,6 @@ async fn actual_provider_keeps_original_typed_failure_owned_until_error_drop() {
     );
     let drops = Arc::new(AtomicUsize::new(0));
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_metadata_reader_factory(Arc::new(FailingFactory {
             reader: Arc::new(FailingReader {
@@ -384,7 +381,6 @@ async fn actual_provider_refuses_wrong_executing_task_before_metadata_and_preser
     });
     let provider =
         IcebergStaticTableProvider::try_new_from_table_snapshot(table.clone(), SNAPSHOT_ID)
-            .await
             .unwrap()
             .with_metadata_reader_factory(factory.clone());
     context.register_table("data", Arc::new(provider)).unwrap();
@@ -398,7 +394,6 @@ async fn actual_provider_refuses_wrong_executing_task_before_metadata_and_preser
     assert!(error.to_string().contains("different executing task"));
     assert_eq!(reader.list_calls.load(Ordering::SeqCst), 0);
     let empty = IcebergStaticTableProvider::try_new_from_table_snapshot(table, CURRENT_SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_metadata_reader_factory(factory.clone());
     context.register_table("empty", Arc::new(empty)).unwrap();
@@ -435,7 +430,6 @@ async fn checked_provider_partition_evolution_and_filtered_renamed_projection_ke
         calls: AtomicUsize::new(0),
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_metadata_reader_factory(factory);
     context.register_table("data", Arc::new(provider)).unwrap();
@@ -476,7 +470,6 @@ async fn checked_reader_failure_cannot_borrow_a_previously_warmed_raw_metadata_c
         .unwrap();
     let legacy =
         IcebergStaticTableProvider::try_new_from_table_snapshot(table.clone(), SNAPSHOT_ID)
-            .await
             .unwrap();
     let context = SessionContext::new();
     context.register_table("legacy", Arc::new(legacy)).unwrap();
@@ -495,7 +488,6 @@ async fn checked_reader_failure_cannot_borrow_a_previously_warmed_raw_metadata_c
         calls: AtomicUsize::new(0),
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .unwrap()
         .with_metadata_reader_factory(factory);
     context

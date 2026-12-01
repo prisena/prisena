@@ -16,10 +16,11 @@
 // under the License.
 
 use std::mem::size_of_val;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::encryption::EncryptionManager;
 use crate::io::FileIO;
+use crate::runtime::Runtime;
 use crate::spec::{
     Manifest, ManifestFile, ManifestList, ManifestListReader, ManifestReader, SnapshotRef,
     TableMetadataRef,
@@ -42,40 +43,65 @@ pub(crate) enum CachedObjectKey {
     // shares that entry. The version can still shift under a live cache across
     // an in-place upgrade (`Table::with_metadata`), which is why the key omits it.
     ManifestList(String),
-    // The manifest-level `first_row_id` is part of the key because the parsed
-    // manifest inherits it onto its entries: the same physical manifest can be
-    // referenced with different offsets across snapshots and branches, so it
-    // cannot be shared under the path alone.
-    Manifest((String, Option<u64>)),
+    // Keyed by the path plus every manifest-list value that `ManifestReader`
+    // inherits onto the parsed entries. The same physical manifest can be
+    // referenced under different values: `first_row_id` differs across
+    // snapshots and branches, and `sequence_number` differs when a transaction
+    // retry reuses a manifest it wrote under an earlier attempt's manifest
+    // list. A key missing any of these would serve one reference's inherited
+    // values for another.
+    Manifest(ManifestKey),
+}
+
+#[derive(Clone, Debug, Hash, Eq, PartialEq)]
+pub(crate) struct ManifestKey {
+    path: String,
+    added_snapshot_id: i64,
+    sequence_number: i64,
+    first_row_id: Option<u64>,
+}
+
+impl ManifestKey {
+    fn new(manifest_file: &ManifestFile) -> Self {
+        Self {
+            path: manifest_file.manifest_path.clone(),
+            added_snapshot_id: manifest_file.added_snapshot_id,
+            sequence_number: manifest_file.sequence_number,
+            first_row_id: manifest_file.first_row_id,
+        }
+    }
 }
 
 /// Caches metadata objects deserialized from immutable files
 #[derive(Clone, Debug)]
 pub struct ObjectCache {
-    cache: Option<moka::future::Cache<CachedObjectKey, CachedItem>>,
+    cache: Arc<OnceLock<moka::future::Cache<CachedObjectKey, CachedItem>>>,
     file_io: FileIO,
+    cache_size_bytes: u64,
     encryption_manager: Option<Arc<EncryptionManager>>,
+    /// Manifests that miss the cache are parsed on this runtime's cpu handle.
+    runtime: Runtime,
 }
 
 impl ObjectCache {
+    /// Whether this cache may hold entries. A disabled or zero-capacity cache never
+    /// builds a Moka cache; an enabled one builds it on first use.
     pub(crate) fn enabled(&self) -> bool {
-        self.cache.is_some()
-    }
-    fn build_cache(capacity: u64) -> moka::future::Cache<CachedObjectKey, CachedItem> {
-        #[cfg(test)]
-        MOKA_CONSTRUCTIONS.with(|n| n.set(n.get() + 1));
-        moka::future::Cache::builder()
-            .weigher(|_, val: &CachedItem| match val {
-                CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
-                CachedItem::Manifest(item) => size_of_val(item.as_ref()),
-            } as u32)
-            .max_capacity(capacity)
-            .build()
+        self.cache_size_bytes != 0
     }
     /// Creates a new [`ObjectCache`]
     /// with the default cache size
-    pub(crate) fn new(file_io: FileIO, encryption_manager: Option<Arc<EncryptionManager>>) -> Self {
-        Self::new_with_capacity(file_io, DEFAULT_CACHE_SIZE_BYTES, encryption_manager)
+    pub(crate) fn new(
+        file_io: FileIO,
+        encryption_manager: Option<Arc<EncryptionManager>>,
+        runtime: Runtime,
+    ) -> Self {
+        Self::new_with_capacity(
+            file_io,
+            DEFAULT_CACHE_SIZE_BYTES,
+            encryption_manager,
+            runtime,
+        )
     }
 
     /// Creates a new [`ObjectCache`]
@@ -84,15 +110,14 @@ impl ObjectCache {
         file_io: FileIO,
         cache_size_bytes: u64,
         encryption_manager: Option<Arc<EncryptionManager>>,
+        runtime: Runtime,
     ) -> Self {
-        if cache_size_bytes == 0 {
-            Self::with_disabled_cache(file_io, encryption_manager)
-        } else {
-            Self {
-                cache: Some(Self::build_cache(cache_size_bytes)),
-                file_io,
-                encryption_manager,
-            }
+        Self {
+            cache: Arc::new(OnceLock::new()),
+            file_io,
+            cache_size_bytes,
+            encryption_manager,
+            runtime,
         }
     }
 
@@ -101,28 +126,47 @@ impl ObjectCache {
     pub(crate) fn with_disabled_cache(
         file_io: FileIO,
         encryption_manager: Option<Arc<EncryptionManager>>,
+        runtime: Runtime,
     ) -> Self {
+        Self::new_with_capacity(file_io, 0, encryption_manager, runtime)
+    }
+
+    /// Returns this cache bound to `runtime`. The returned cache shares its
+    /// entries with `self`: the moka cache sits behind a shared `Arc`, so
+    /// cloning neither copies nor drops anything already cached.
+    pub(crate) fn with_runtime(&self, runtime: Runtime) -> Self {
         Self {
-            cache: None,
-            file_io,
-            encryption_manager,
+            runtime,
+            ..self.clone()
         }
+    }
+
+    fn cache(&self) -> Option<&moka::future::Cache<CachedObjectKey, CachedItem>> {
+        if self.cache_size_bytes == 0 {
+            return None;
+        }
+        Some(self.cache.get_or_init(|| {
+            moka::future::Cache::builder()
+                .weigher(|_, val: &CachedItem| match val {
+                    CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
+                    CachedItem::Manifest(item) => size_of_val(item.as_ref()),
+                } as u32)
+                .max_capacity(self.cache_size_bytes)
+                .build()
+        }))
     }
 
     /// Retrieves an Arc [`Manifest`] from the cache
     /// or retrieves one from FileIO and parses it if not present
     pub(crate) async fn get_manifest(&self, manifest_file: &ManifestFile) -> Result<Arc<Manifest>> {
-        let Some(cache) = self.cache.as_ref() else {
-            return ManifestReader::new(self.file_io.clone())
+        let Some(cache) = self.cache() else {
+            return ManifestReader::new(self.file_io.clone(), self.runtime.clone())
                 .read(manifest_file)
                 .await
                 .map(Arc::new);
         };
 
-        let key = CachedObjectKey::Manifest((
-            manifest_file.manifest_path.clone(),
-            manifest_file.first_row_id,
-        ));
+        let key = CachedObjectKey::Manifest(ManifestKey::new(manifest_file));
 
         let cache_entry = cache
             .entry_by_ref(&key)
@@ -153,7 +197,7 @@ impl ObjectCache {
         snapshot: &SnapshotRef,
         table_metadata: &TableMetadataRef,
     ) -> Result<Arc<ManifestList>> {
-        let Some(cache) = self.cache.as_ref() else {
+        let Some(cache) = self.cache() else {
             return ManifestListReader::new(
                 snapshot.clone(),
                 self.file_io.clone(),
@@ -191,7 +235,7 @@ impl ObjectCache {
     }
 
     async fn fetch_and_parse_manifest(&self, manifest_file: &ManifestFile) -> Result<CachedItem> {
-        let manifest = ManifestReader::new(self.file_io.clone())
+        let manifest = ManifestReader::new(self.file_io.clone(), self.runtime.clone())
             .read(manifest_file)
             .await?;
 
@@ -215,9 +259,6 @@ impl ObjectCache {
         Ok(CachedItem::ManifestList(Arc::new(manifest_list)))
     }
 }
-
-#[cfg(test)]
-thread_local! { static MOKA_CONSTRUCTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 #[cfg(test)]
 mod tests {
@@ -416,41 +457,62 @@ mod tests {
     }
 
     #[test]
+    fn cache_initializes_once_on_first_use() {
+        let original =
+            ObjectCache::new_with_capacity(FileIO::new_with_memory(), 1024, None, test_runtime());
+        let cloned = original.clone();
+        let another_clone = original.clone();
+        assert!(original.cache.get().is_none());
+        drop(original);
+        assert!(cloned.cache.get().is_none());
+        assert!(another_clone.cache.get().is_none());
+
+        let cache = cloned.cache().unwrap();
+        assert!(std::ptr::eq(cache, another_clone.cache().unwrap()));
+        assert_eq!(cache.policy().max_capacity(), Some(1024));
+    }
+
+    #[test]
     fn disabled_constructor_and_clone_never_construct_a_moka_cache() {
-        // No Tokio runtime is installed: this path requires no cache bootstrap.
+        // No Tokio runtime is entered: this path requires no cache bootstrap.
         let file_io = FileIO::new_with_memory();
-        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
-        let disabled = ObjectCache::with_disabled_cache(file_io.clone(), None);
-        let zero = ObjectCache::new_with_capacity(file_io, 0, None);
+        let disabled = ObjectCache::with_disabled_cache(file_io.clone(), None, test_runtime());
+        let zero = ObjectCache::new_with_capacity(file_io, 0, None, test_runtime());
         let alias = disabled.clone();
-        assert!(disabled.cache.is_none());
-        assert!(zero.cache.is_none());
-        assert!(alias.cache.is_none());
-        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before);
+        for cache in [&disabled, &zero, &alias] {
+            assert!(!cache.enabled());
+            assert!(cache.cache().is_none());
+            assert!(cache.cache.get().is_none());
+        }
     }
 
     #[tokio::test]
     async fn enabled_constructor_and_clone_preserve_the_same_actual_cache() {
         let mut fixture = TableTestFixture::new();
         fixture.setup_manifest_files().await;
-        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
-        let enabled = ObjectCache::new(fixture.table.file_io().clone(), None);
-        assert!(enabled.cache.is_some());
+        let enabled = ObjectCache::new(fixture.table.file_io().clone(), None, test_runtime());
+        assert!(enabled.enabled());
         let alias = enabled.clone();
-        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
+        // The one Moka cache is built on first use and shared with every clone.
+        assert!(enabled.cache.get().is_none());
+        assert!(Arc::ptr_eq(&enabled.cache, &alias.cache));
         let snapshot = fixture.table.metadata().current_snapshot().unwrap();
         let metadata = fixture.table.metadata_ref();
         let list = enabled
             .get_manifest_list(snapshot, &metadata)
             .await
             .unwrap();
+        assert!(alias.cache.get().is_some());
         let hit = alias.get_manifest_list(snapshot, &metadata).await.unwrap();
         assert!(Arc::ptr_eq(&list, &hit));
         let parent = list.entries().first().unwrap();
         let manifest = enabled.get_manifest(parent).await.unwrap();
         let hit = alias.get_manifest(parent).await.unwrap();
         assert!(Arc::ptr_eq(&manifest, &hit));
-        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
+        assert!(std::ptr::eq(
+            enabled.cache().unwrap(),
+            alias.cache().unwrap()
+        ));
     }
 
     #[tokio::test]
@@ -458,7 +520,8 @@ mod tests {
         let mut fixture = TableTestFixture::new();
         fixture.setup_manifest_files().await;
 
-        let object_cache = ObjectCache::with_disabled_cache(fixture.table.file_io().clone(), None);
+        let object_cache =
+            ObjectCache::with_disabled_cache(fixture.table.file_io().clone(), None, test_runtime());
 
         let result_manifest_list = object_cache
             .get_manifest_list(
@@ -494,6 +557,7 @@ mod tests {
                 .unwrap(),
             "1.parquet"
         );
+        assert!(object_cache.cache.get().is_none());
     }
 
     #[tokio::test]
@@ -501,7 +565,9 @@ mod tests {
         let mut fixture = TableTestFixture::new();
         fixture.setup_manifest_files().await;
 
-        let object_cache = ObjectCache::new(fixture.table.file_io().clone(), None);
+        let object_cache = ObjectCache::new(fixture.table.file_io().clone(), None, test_runtime());
+        let cloned = object_cache.clone();
+        assert!(object_cache.cache.get().is_none());
 
         // not in cache
         let result_manifest_list = object_cache
@@ -515,7 +581,8 @@ mod tests {
         assert_eq!(result_manifest_list.entries().len(), 1);
 
         // retrieve cached version
-        let result_manifest_list = object_cache
+        let first_manifest_list = result_manifest_list;
+        let result_manifest_list = cloned
             .get_manifest_list(
                 fixture.table.metadata().current_snapshot().unwrap(),
                 &fixture.table.metadata_ref(),
@@ -523,7 +590,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(result_manifest_list.entries().len(), 1);
+        assert!(Arc::ptr_eq(&first_manifest_list, &result_manifest_list));
 
         let manifest_file = result_manifest_list.entries().first().unwrap();
 
@@ -543,19 +610,8 @@ mod tests {
         );
 
         // retrieve cached version
-        let result_manifest = object_cache.get_manifest(manifest_file).await.unwrap();
-
-        assert_eq!(
-            result_manifest
-                .entries()
-                .first()
-                .unwrap()
-                .file_path()
-                .split("/")
-                .last()
-                .unwrap(),
-            "1.parquet"
-        );
+        let cached_manifest = cloned.get_manifest(manifest_file).await.unwrap();
+        assert!(Arc::ptr_eq(&result_manifest, &cached_manifest));
     }
 
     #[tokio::test]
@@ -582,7 +638,7 @@ mod tests {
         assert!(snapshot_without_schema_id.schema_id().is_none());
         assert!(current_snapshot.schema_id().is_some());
 
-        let object_cache = ObjectCache::new(fixture.table.file_io().clone(), None);
+        let object_cache = ObjectCache::new(fixture.table.file_io().clone(), None, test_runtime());
 
         // Cold miss: the schema-id-less snapshot populates the cache.
         let inserted = object_cache
@@ -623,7 +679,7 @@ mod tests {
             "setup invariant: the two metadata refs must differ in format version"
         );
 
-        let object_cache = ObjectCache::new(fixture.table.file_io().clone(), None);
+        let object_cache = ObjectCache::new(fixture.table.file_io().clone(), None, test_runtime());
 
         // Cold miss under v1 parses the v1 bytes as v1: content defaults to Data and
         // the sequence number to 0.
@@ -703,7 +759,7 @@ mod tests {
         let mut manifest_file_b = manifest_file;
         manifest_file_b.first_row_id = Some(2000);
 
-        let object_cache = ObjectCache::new(io, None);
+        let object_cache = ObjectCache::new(io, None, test_runtime());
 
         let manifest_a = object_cache.get_manifest(&manifest_file_a).await.unwrap();
         let manifest_b = object_cache.get_manifest(&manifest_file_b).await.unwrap();
@@ -718,5 +774,74 @@ mod tests {
             manifest_b.entries()[0].data_file().first_row_id(),
             Some(2000)
         );
+    }
+
+    /// A transaction retry reuses the manifest it wrote during an earlier
+    /// attempt, but the retry's manifest list assigns it a newer sequence
+    /// number. Entries inherit that number on read, so a cache that already
+    /// holds the earlier attempt's parse must not serve it for the retry.
+    #[tokio::test]
+    async fn test_get_manifest_keys_on_sequence_number() {
+        use crate::spec::{NestedField, PartitionSpec, PrimitiveType, Schema, SchemaRef, Type};
+
+        let io = FileIO::new_with_memory();
+        let path = "memory:///metadata/retried_manifest.avro";
+
+        let schema: SchemaRef = Schema::builder()
+            .with_fields(vec![
+                NestedField::optional(1, "id", Type::Primitive(PrimitiveType::Long)).into(),
+            ])
+            .build()
+            .unwrap()
+            .into();
+        let partition_spec = PartitionSpec::builder(schema.clone())
+            .with_spec_id(0)
+            .build()
+            .unwrap();
+
+        // A v2 manifest: entries carry no sequence number of their own and
+        // `first_row_id` stays `None`, so only the sequence number distinguishes
+        // the two references below.
+        let mut writer = ManifestWriterBuilder::new(
+            io.new_output(path).unwrap(),
+            Some(1),
+            schema,
+            partition_spec,
+        )
+        .build_v2_data();
+        writer
+            .add_entry(
+                ManifestEntry::builder()
+                    .status(ManifestStatus::Added)
+                    .data_file(
+                        DataFileBuilder::default()
+                            .content(DataContentType::Data)
+                            .file_path(path.to_string())
+                            .file_format(DataFileFormat::Parquet)
+                            .file_size_in_bytes(100)
+                            .record_count(1)
+                            .build()
+                            .unwrap(),
+                    )
+                    .build(),
+            )
+            .unwrap();
+        let manifest_file = writer.write_manifest_file().await.unwrap();
+        assert_eq!(manifest_file.first_row_id, None);
+
+        // First attempt's manifest list assigns 35; after a rebase the retry's
+        // manifest list assigns 36 to the same physical manifest.
+        let mut first_attempt = manifest_file.clone();
+        first_attempt.sequence_number = 35;
+        let mut retry = manifest_file;
+        retry.sequence_number = 36;
+
+        let object_cache = ObjectCache::new(io, None, test_runtime());
+
+        let first = object_cache.get_manifest(&first_attempt).await.unwrap();
+        let second = object_cache.get_manifest(&retry).await.unwrap();
+
+        assert_eq!(first.entries()[0].sequence_number(), Some(35));
+        assert_eq!(second.entries()[0].sequence_number(), Some(36));
     }
 }

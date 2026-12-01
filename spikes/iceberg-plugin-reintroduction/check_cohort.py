@@ -11,14 +11,21 @@ EXPECTED = {
     "iceberg": (
         "0.10.1",
         "git+https://github.com/apache/iceberg-rust?"
-        "rev=5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3#"
-        "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3",
+        "rev=90e454aa51863afd0ad70dd92cf0a2aed1995e07#"
+        "90e454aa51863afd0ad70dd92cf0a2aed1995e07",
     ),
     "iceberg-datafusion": (
         "0.12.0",
         "git+https://github.com/apache/datafusion-iceberg?"
-        "rev=b641e5ebe9e92967499ae7e440ba10d7797712df#"
-        "b641e5ebe9e92967499ae7e440ba10d7797712df",
+        "rev=ef8b51f958f66cd62ca939cb9fe4328e6abdbfac#"
+        "ef8b51f958f66cd62ca939cb9fe4328e6abdbfac",
+    ),
+    # The official core uses the published reader. The application replaces
+    # it with its inventoried checked copy of this version (ADR-0187), so it
+    # is pinned here rather than matched against the application lock.
+    "arrow-avro": (
+        "60.2.0",
+        "registry+https://github.com/rust-lang/crates.io-index",
     ),
 }
 
@@ -28,7 +35,7 @@ def packages(path: Path) -> list[dict]:
 
 
 def engine(name: str) -> bool:
-    return (
+    return name != "arrow-avro" and (
         name == "datafusion"
         or name.startswith("datafusion-")
         or name == "arrow"
@@ -48,7 +55,7 @@ def main() -> None:
     for package in proof:
         name = package["name"]
         if engine(name):
-            expected = "55.1.0" if name.startswith("datafusion") else "59.3.0"
+            expected = "56.0.0" if name.startswith("datafusion") else "60.2.0"
             actual = (name, package["version"], package.get("source"))
             if package["version"] != expected or actual not in application:
                 raise SystemExit(f"unadmitted engine cohort: {actual}")

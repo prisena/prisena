@@ -223,7 +223,11 @@ async fn public_arrow_scan_counts_original_classified_metadata_and_data_requests
         .unwrap();
     let tasks: FileScanTaskStream = Box::pin(futures::stream::iter([Ok(task)]));
     let scan = ArrowReaderBuilder::new(inventory.file_io(), Runtime::current())
-        .with_data_file_concurrency_limit(1)
+        .with_options(
+            iceberg::arrow::ArrowReaderOptions::builder()
+                .with_data_file_concurrency_limit(1)
+                .build(),
+        )
         .build()
         .read(tasks)
         .unwrap();

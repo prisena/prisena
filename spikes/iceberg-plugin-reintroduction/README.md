@@ -1,7 +1,7 @@
 # Iceberg plugin reintroduction dependency and semantic probe
 
 This excluded Cargo workspace tests the official Iceberg provider against the
-application's exact DataFusion 55.1.0 / Arrow and Parquet 59.3.0 cohort. Its own
+application's exact DataFusion 56.0.0 / Arrow and Parquet 60.2.0 cohort. Its own
 `Cargo.lock` and `target/` never replace the application lockfile or artifacts.
 It is a dependency/semantic proof, not an admitted plugin or native acceptance.
 
@@ -9,15 +9,24 @@ It is a dependency/semantic proof, not an admitted plugin or native acceptance.
 
 | Package | Official source | Exact revision |
 | --- | --- | --- |
-| `iceberg-datafusion` 0.12.0 | `https://github.com/apache/datafusion-iceberg` | `b641e5ebe9e92967499ae7e440ba10d7797712df` |
-| `iceberg` 0.10.1 | `https://github.com/apache/iceberg-rust` | `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` |
+| `iceberg-datafusion` 0.12.0 | `https://github.com/apache/datafusion-iceberg` | `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac` |
+| `iceberg` 0.10.1 | `https://github.com/apache/iceberg-rust` | `90e454aa51863afd0ad70dd92cf0a2aed1995e07` |
 
 The provider was moved out of `iceberg-rust` in
 [upstream #3228](https://github.com/apache/iceberg-rust/pull/3228). Its selected
-[workspace manifest](https://github.com/apache/datafusion-iceberg/blob/b641e5ebe9e92967499ae7e440ba10d7797712df/Cargo.toml)
-requires DataFusion 55 and pins the second revision above. The exact same Git
+[workspace manifest](https://github.com/apache/datafusion-iceberg/blob/ef8b51f958f66cd62ca939cb9fe4328e6abdbfac/Cargo.toml)
+requires DataFusion 56 and pins the second revision above. The exact same Git
 URL and revision are used for this spike's direct Iceberg dependency. The core
 requires Rust 1.95; the repository's pinned tested toolchain is 1.98.1.
+
+At this revision the official core also depends on the published `arrow-avro`
+60.2.0 (crates.io, checksum
+`ee843c3d6581309f43323ddb6a6e4a3a5e03b7318874128e3ab6eb6fda631ea3`, features
+`deflate`, `snappy` and `zstd`). The application replaces that crate with its
+inventoried checked reader of the same version
+([ADR-0187](../../docs/decisions/0187-adopt-an-inventoried-checked-avro-reader.md)),
+so `check_cohort.py` pins the published identity instead of matching it
+against the application lock. This probe exercises the published reader only.
 
 These are official upstream Git revisions, not published crate releases.
 Application adoption requires a dependency-policy ADR, review of the resolved
@@ -26,7 +35,48 @@ dependency or change the application's Rust floor. Do not float either Git
 source to `main`, restore the archived DF54 pin, or bridge two `TableProvider`
 trait families.
 
+## Local verification on 2026-12-01
+
+This run moved the probe to the DataFusion 56.0.0 / Arrow and Parquet 60.2.0
+cohort and the revisions above. The sources changed only where the APIs did:
+the provider constructors are now synchronous, so the five Query tests and
+the `src/lib.rs` helper no longer await them. Every assertion is unchanged.
+Test and helper names keep their original `df55` wording.
+
+The lockfile was seeded from the checked-source harness lock
+(`third_party/iceberg-rust/checks/Cargo.lock`), whose engine records equal
+the application's. Cargo then restored the official Git sources and the
+published `arrow-avro` and dropped the harness-only records. An offline
+re-resolution from the same seed produced identical bytes. The lock has 442
+packages. It shares 437 records with the harness lock, with the same
+versions, sources, checksums and dependency edges. The remaining five records
+are the three official Git packages, the published `arrow-avro` and this
+probe's root package.
+
+With Rust 1.98.1 (`rustc 1.98.1 (48a229cea 2026-09-01)`), a private target
+and `--locked` on every Cargo command, the commands under [Run](#run) gave:
+
+- `check_cohort.py` passed for all 47 engine packages; the official Git
+  sources and the published `arrow-avro` matched exactly. The new engine
+  package is `arrow-cmp`.
+- rustfmt passed.
+- All seven tests passed: two unit tests and five Snapshot/Query tests.
+- All-target Clippy passed with `-D warnings`.
+- `cargo tree -d` showed one version of every DataFusion, Arrow and Parquet
+  package; only lower-level utilities are duplicated.
+- With this lock as its baseline, `third_party/iceberg-rust/checks/verify-cohort.py`
+  passed against the harness and application locks for all 47 engine
+  packages. The harness's checked reader patch replaces the published
+  `arrow-avro` record of this lock.
+
+macOS `ld` again emitted the `__eh_frame` compact-unwind warning for the Query
+test binary. It was not suppressed; this probe makes no performance claim.
+
 ## Local verification on 2026-10-22
+
+This record is history: it covered the DataFusion 55.1.0 / Arrow and Parquet
+59.3.0 cohort with `iceberg` at `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` and
+`iceberg-datafusion` at `b641e5ebe9e92967499ae7e440ba10d7797712df`.
 
 With the repository's Rust 1.98.1 toolchain, the cohort checker passed for all
 46 engine packages, rustfmt passed, all seven tests passed (two unit and five
@@ -50,19 +100,21 @@ cargo clippy --manifest-path spikes/iceberg-plugin-reintroduction/Cargo.toml --a
 cargo tree --manifest-path spikes/iceberg-plugin-reintroduction/Cargo.toml --locked -d
 ```
 
-`src/lib.rs` accepts the exact official static provider as DataFusion 55.1.0's
+`src/lib.rs` accepts the exact official static provider as DataFusion 56.0.0's
 `TableProvider`, and its helper calls the snapshot-specific constructor.
-The lockfile must contain one DataFusion 55.1.0 and one Arrow/Parquet 59.3.0
+The lockfile must contain one DataFusion 56.0.0 and one Arrow/Parquet 60.2.0
 family. Lower-level unrelated duplicate utility versions do not demonstrate
 provider compatibility or incompatibility.
 
-The independent lockfile was seeded from the application's resolved lock,
-then resolved with only this spike's manifest; the application lock was never
-written. This preserves exact transitive engine versions too: a fresh Cargo
-resolution could select newer compatible `datafusion-*` or `arrow-buffer`
-patches despite the top-level pins. `check_cohort.py` rejects that drift and
-checks the two complete official Git identities. Profiles omit debug info and
-incremental artifacts to keep this disposable proof's build footprint bounded.
+The independent lockfile is seeded from a lock that already carries the
+application's resolved engine records, then resolved with only this spike's
+manifest; the application lock is never written. This preserves exact
+transitive engine versions too: a fresh Cargo resolution could select newer
+compatible `datafusion-*` or `arrow-buffer` patches despite the top-level
+pins. `check_cohort.py` rejects that drift and checks the two complete
+official Git identities and the published `arrow-avro` identity. Profiles omit
+debug info and incremental artifacts to keep this disposable proof's build
+footprint bounded.
 
 ## Fixture provenance and assertions
 
@@ -73,7 +125,7 @@ incremental artifacts to keep this disposable proof's build footprint bounded.
 `5f1f5b5e5cf9f1eba7f94bff3c59c72db50d8cf0` (SHA-256
 `81a30b4247aadef48eb574ea134b987d5129debaff09575a94c627296d823118`).
 It regenerates temporary fixtures using the
-selected official Iceberg Manifest/Manifest List writer and Arrow59.3 Parquet
+selected official Iceberg Manifest/Manifest List writer and Arrow 60.2 Parquet
 writer interfaces. No tracked binary fixture or historical source is changed.
 Each query now uses the probe's caller-filled `FrozenInventory`, rather than
 the filesystem storage used by the older probe.

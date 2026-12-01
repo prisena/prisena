@@ -6,19 +6,12 @@
     "mode": "100644",
     "upstream": "b82809cd997736a5fbc3fb59a0521edd7b0a8f25114b434d29f063844337d522"
   },
-  ".gitattributes": {
-    "bytes": 832,
-    "checked": "373032a840633a8aea94fd1d6024169a1b6a13a0f7d86ef00d255d8120ff9944",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "373032a840633a8aea94fd1d6024169a1b6a13a0f7d86ef00d255d8120ff9944"
-  },
   ".github/actions/setup-rust/action.yml": {
     "bytes": 1728,
-    "checked": "e6da22a70e2952279ee71ace5180f8418bef3c74995b87f3c8689f8fa00f43cc",
+    "checked": "39a2285103bf426996a7ca90e14f6dc2a9d2a4c60a7db54cbe1196ecc49585d8",
     "kind": "file",
     "mode": "100644",
-    "upstream": "e6da22a70e2952279ee71ace5180f8418bef3c74995b87f3c8689f8fa00f43cc"
+    "upstream": "39a2285103bf426996a7ca90e14f6dc2a9d2a4c60a7db54cbe1196ecc49585d8"
   },
   ".github/dependabot.yml": {
     "bytes": 1876,
@@ -35,11 +28,11 @@
     "upstream": "aa27405e087c5e4b06aee222b4b3db48e52f4be79a23a92832e1b9b38b1a9b4e"
   },
   ".github/workflows/ci.yml": {
-    "bytes": 3152,
-    "checked": "8eb6a5e62b4c2816105a3567a5578750b9f9f54e6378f33c2aa1e42584fbee05",
+    "bytes": 3132,
+    "checked": "633c4d6e1f6426845786ea13e200d2fb1586fe19c2dc1cb21819802bd5ab3faf",
     "kind": "file",
     "mode": "100644",
-    "upstream": "8eb6a5e62b4c2816105a3567a5578750b9f9f54e6378f33c2aa1e42584fbee05"
+    "upstream": "633c4d6e1f6426845786ea13e200d2fb1586fe19c2dc1cb21819802bd5ab3faf"
   },
   ".gitignore": {
     "bytes": 901,
@@ -49,11 +42,11 @@
     "upstream": "f8e57e2815711d7630544b09e298cd378b071b3325948c033e99dbcaa4a85dc2"
   },
   "AGENTS.md": {
-    "bytes": 9398,
-    "checked": "3dd610652ecb99947c4b3b9de48eb22001e6023c8e310c7009aee2fdbff502dd",
+    "bytes": 11848,
+    "checked": "fe5659bb1786462010a28ec51843e80f40d138b6556b77643e00a2c03cc69b82",
     "kind": "file",
     "mode": "100644",
-    "upstream": "3dd610652ecb99947c4b3b9de48eb22001e6023c8e310c7009aee2fdbff502dd"
+    "upstream": "fe5659bb1786462010a28ec51843e80f40d138b6556b77643e00a2c03cc69b82"
   },
   "CLAUDE.md": {
     "bytes": 9,
@@ -63,18 +56,18 @@
     "upstream": "a54ff182c7e8acf56acfd6e4b9c3ff41e2c41a31c9b211b2deb9df75d9a478f9"
   },
   "Cargo.lock": {
-    "bytes": 150242,
-    "checked": "8257354ccccc727e33b6243ebc76c24c28dff1fcb575a5fa07c449cb946f8a4d",
+    "bytes": 158328,
+    "checked": "3732c101943923a9e9e0fca18fc49fa14303e8cf8182a3a06f067628cf358920",
     "kind": "file",
     "mode": "100644",
-    "upstream": "8257354ccccc727e33b6243ebc76c24c28dff1fcb575a5fa07c449cb946f8a4d"
+    "upstream": "3732c101943923a9e9e0fca18fc49fa14303e8cf8182a3a06f067628cf358920"
   },
   "Cargo.toml": {
-    "bytes": 1706,
-    "checked": "a91f07f5823687fdcbca73e9508aceb4dbbe20fb806addd4f25f260349760478",
+    "bytes": 1794,
+    "checked": "fd9ce9a36f2ddf1cf091f9035f1448e83fec7935dbf3f5c268fe81b8ef164e84",
     "kind": "file",
     "mode": "100644",
-    "upstream": "a91f07f5823687fdcbca73e9508aceb4dbbe20fb806addd4f25f260349760478"
+    "upstream": "fd9ce9a36f2ddf1cf091f9035f1448e83fec7935dbf3f5c268fe81b8ef164e84"
   },
   "LICENSE": {
     "bytes": 11357,
@@ -91,18 +84,18 @@
     "upstream": "fbd36735aa44c98b845a1bfd9fa71bcc16efeaacde2e9d0247fabb7c99467e36"
   },
   "README.md": {
-    "bytes": 3476,
-    "checked": "1d1b3baf23b1d587810bc4c09780a9f459f665c985cbfcfa4186bbdebb2d820c",
+    "bytes": 3617,
+    "checked": "0b9fffb610e664244d791c97c535eb176fa99df102e7fdf76e94ddf642056db9",
     "kind": "file",
     "mode": "100644",
-    "upstream": "1d1b3baf23b1d587810bc4c09780a9f459f665c985cbfcfa4186bbdebb2d820c"
+    "upstream": "0b9fffb610e664244d791c97c535eb176fa99df102e7fdf76e94ddf642056db9"
   },
   "crates/datafusion/Cargo.toml": {
-    "bytes": 1541,
-    "checked": "04aec2f18de9200b9da26a93ed9715a8010b6751857dfaf9e7a7ca8eaa5b636c",
+    "bytes": 1721,
+    "checked": "bba49c9e36ff72b329679de6b848ed845c866d11b5d4754ae4f13d40856f3281",
     "kind": "file",
     "mode": "100644",
-    "upstream": "04aec2f18de9200b9da26a93ed9715a8010b6751857dfaf9e7a7ca8eaa5b636c"
+    "upstream": "bba49c9e36ff72b329679de6b848ed845c866d11b5d4754ae4f13d40856f3281"
   },
   "crates/datafusion/LICENSE": {
     "bytes": 13,
@@ -146,6 +139,13 @@
     "mode": "100644",
     "upstream": "46f38b86093c7719b4a0948f32b6d2bc9481d5149f5e95b220b61ff0eaccd1c3"
   },
+  "crates/datafusion/src/config.rs": {
+    "bytes": 2433,
+    "checked": "bed236a49d97e0a0854190f6f45672fd6c0dfd39fa4e013864813bf8154dc315",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "bed236a49d97e0a0854190f6f45672fd6c0dfd39fa4e013864813bf8154dc315"
+  },
   "crates/datafusion/src/error.rs": {
     "bytes": 4469,
     "checked": "58c4c2e96ed88e8424b86d5c02b6e28e5c682e45303673bb79e4b864898a9274",
@@ -154,11 +154,11 @@
     "upstream": "58c4c2e96ed88e8424b86d5c02b6e28e5c682e45303673bb79e4b864898a9274"
   },
   "crates/datafusion/src/lib.rs": {
-    "bytes": 1092,
-    "checked": "549cb3ced36e33f2cbe0b07f422901c0ec1e427a84e2820fefa92367beacc59a",
+    "bytes": 1136,
+    "checked": "201b587bb392a8a90f1a024124bebbd811fcd4f5c75cc0aa5549a89e5fb4131a",
     "kind": "file",
     "mode": "100644",
-    "upstream": "549cb3ced36e33f2cbe0b07f422901c0ec1e427a84e2820fefa92367beacc59a"
+    "upstream": "201b587bb392a8a90f1a024124bebbd811fcd4f5c75cc0aa5549a89e5fb4131a"
   },
   "crates/datafusion/src/metadata/mod.rs": {
     "bytes": 932,
@@ -168,18 +168,46 @@
     "upstream": "8e5a0d9b9d45bd0d611f1ed017777b1e29dc43bc844b103ad601c980cbf8d43a"
   },
   "crates/datafusion/src/metadata/scan.rs": {
-    "bytes": 4571,
-    "checked": "4e7444533dd7062d9fd3c0ae6e4bdd5b4a23f99bad6f2c54bb6c94a259801f3a",
+    "bytes": 5312,
+    "checked": "9a8b91a574100096a12bbd85e957c793b1f3d787d4e1cfc247f2f5c37560262e",
     "kind": "file",
     "mode": "100644",
-    "upstream": "4e7444533dd7062d9fd3c0ae6e4bdd5b4a23f99bad6f2c54bb6c94a259801f3a"
+    "upstream": "9a8b91a574100096a12bbd85e957c793b1f3d787d4e1cfc247f2f5c37560262e"
   },
   "crates/datafusion/src/metadata/table.rs": {
-    "bytes": 3783,
-    "checked": "c609a4db17c6797dd5eaf4785073ebf40b77fe46b981cc2c67a22b4db352442b",
+    "bytes": 3363,
+    "checked": "47c0c1bf571e4f87a63ba2ece93aef1ea9041ff7e603375a451711cbf20b07cd",
     "kind": "file",
     "mode": "100644",
-    "upstream": "c609a4db17c6797dd5eaf4785073ebf40b77fe46b981cc2c67a22b4db352442b"
+    "upstream": "47c0c1bf571e4f87a63ba2ece93aef1ea9041ff7e603375a451711cbf20b07cd"
+  },
+  "crates/datafusion/src/read/file_scan_task_provider/eager.rs": {
+    "bytes": 9287,
+    "checked": "1fade48bee032951f42559c80d1870c7e7286f9461771533fa4de6077a3738bf",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "1fade48bee032951f42559c80d1870c7e7286f9461771533fa4de6077a3738bf"
+  },
+  "crates/datafusion/src/read/file_scan_task_provider/lazy.rs": {
+    "bytes": 12938,
+    "checked": "c456b2ff939171b808a3566420933178ecb20fb9926e4a471661423a7be03054",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "ead23902a1cd322859f139efa98b6a584ccc897a2621641ea89c9532eaf84a27"
+  },
+  "crates/datafusion/src/read/file_scan_task_provider/mod.rs": {
+    "bytes": 1021,
+    "checked": "9b11a504f19b2c773f92bbbf63d8bba123be5da37c961db8966e1bdbd45a40b0",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "9b11a504f19b2c773f92bbbf63d8bba123be5da37c961db8966e1bdbd45a40b0"
+  },
+  "crates/datafusion/src/read/file_scan_task_provider/provider.rs": {
+    "bytes": 3849,
+    "checked": "ba9ac10cb6e1cbed49ec4f19b494e6a9a941cf70bac5d843252a3d5599833046",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "ba9ac10cb6e1cbed49ec4f19b494e6a9a941cf70bac5d843252a3d5599833046"
   },
   "crates/datafusion/src/read/metadata_reader.rs": {
     "bytes": 1815,
@@ -189,25 +217,25 @@
     "upstream": null
   },
   "crates/datafusion/src/read/mod.rs": {
-    "bytes": 1117,
-    "checked": "6378b588cfd7e0ad46d9e42339edeb7c3a9a0c90b0dfe68fca715c366ac91958",
+    "bytes": 1325,
+    "checked": "c65096561f5dddcae1034cb6a7fdf1378488b22a07c6b95ee9cee24085f42a1f",
     "kind": "file",
     "mode": "100644",
-    "upstream": "f0622b8c12f4c577bc88a60f3c829e3091f97e8add27d97d4f751f2fefcfa315"
+    "upstream": "f34509566b7d5d9d4c2a6b1e4c35fd74546f5f7d2c9837c310d9c73f7d551c19"
   },
   "crates/datafusion/src/read/predicate.rs": {
-    "bytes": 38475,
-    "checked": "3499a0c20699427e044c2cc02151c7564252a28f38b7cde56f5084b847e97530",
+    "bytes": 39306,
+    "checked": "e5ff4fb30ba53c44b706fa1f321ceb8b5845d4e94340a0fc29678abb78afa1ec",
     "kind": "file",
     "mode": "100644",
-    "upstream": "3499a0c20699427e044c2cc02151c7564252a28f38b7cde56f5084b847e97530"
+    "upstream": "e5ff4fb30ba53c44b706fa1f321ceb8b5845d4e94340a0fc29678abb78afa1ec"
   },
   "crates/datafusion/src/read/scan.rs": {
-    "bytes": 14835,
-    "checked": "ccb34c20bca0cd3e9f1832f01153695243ec4bc1c967c30cddc8e92dfecb1ee2",
+    "bytes": 27724,
+    "checked": "9d53b1545cbf256e0a09e42f608795f5b572ac97f1c77189312a02af3b19c5c0",
     "kind": "file",
     "mode": "100644",
-    "upstream": "278283f6e3c222d472670b788603ea29fd5f75af339bd9b9f63d7cb99842cc0d"
+    "upstream": "f38a6783b941562c98d3f5fbca7cf673ce55a894ae6cb77239391b2b75d52524"
   },
   "crates/datafusion/src/read/scan_stream.rs": {
     "bytes": 4323,
@@ -217,18 +245,18 @@
     "upstream": null
   },
   "crates/datafusion/src/table_provider/catalog_table_provider.rs": {
-    "bytes": 23474,
-    "checked": "33af63ad063506eb927acd69dd4986b45d7c9f8ac7f6ad833afeba3cf90324ea",
+    "bytes": 22706,
+    "checked": "79d9b1c06e01375ce445083dbb9d3723d3c84e0364571066e0f1af0d1faddb7f",
     "kind": "file",
     "mode": "100644",
-    "upstream": "33af63ad063506eb927acd69dd4986b45d7c9f8ac7f6ad833afeba3cf90324ea"
+    "upstream": "79d9b1c06e01375ce445083dbb9d3723d3c84e0364571066e0f1af0d1faddb7f"
   },
   "crates/datafusion/src/table_provider/factory.rs": {
-    "bytes": 11448,
-    "checked": "39977a426774ba3ad7c0c650f16a1ba7c0d950bde14d6976da4b66e6293c348a",
+    "bytes": 11450,
+    "checked": "9bced5eff94dbbb2f59fd04081aad9b2fa2e9c13ccc7b0ba8c5086a63b2c35b5",
     "kind": "file",
     "mode": "100644",
-    "upstream": "39977a426774ba3ad7c0c650f16a1ba7c0d950bde14d6976da4b66e6293c348a"
+    "upstream": "9bced5eff94dbbb2f59fd04081aad9b2fa2e9c13ccc7b0ba8c5086a63b2c35b5"
   },
   "crates/datafusion/src/table_provider/mod.rs": {
     "bytes": 1219,
@@ -238,25 +266,11 @@
     "upstream": "36ead903783775707cb0f7b97dd530aaa901de9b0cfa0637384c0bdc633f86e3"
   },
   "crates/datafusion/src/table_provider/static_table_provider.rs": {
-    "bytes": 16602,
-    "checked": "762a1519bd175aebb6b8ebf240c72ecf2e0649e52f4dc1134096bbb8c3b2a0f1",
+    "bytes": 17640,
+    "checked": "410f6b1b2a54c103a5fd968bc83a7fb37662421db00b9b192bab82b6f670bf39",
     "kind": "file",
     "mode": "100644",
-    "upstream": "d23c2ba6d77c34ff40373eb300593f5b4c8dd69c3ee19280f4da2bc697f8c2dc"
-  },
-  "crates/datafusion/src/test_utils/harness.rs": {
-    "bytes": 7024,
-    "checked": "561bde97be14c9636ba8eba14fc18f988f7194260ff703a4d118eb67320405c5",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "561bde97be14c9636ba8eba14fc18f988f7194260ff703a4d118eb67320405c5"
-  },
-  "crates/datafusion/src/test_utils/mod.rs": {
-    "bytes": 836,
-    "checked": "e3e8bdc7c15e3c0e54d25c4fd676da28dea903934ac882ea8f0a7df64382560f",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "e3e8bdc7c15e3c0e54d25c4fd676da28dea903934ac882ea8f0a7df64382560f"
+    "upstream": "b2735d539088cff64759e0ca5464c9b497842b5067d1db21f721f95146c50c75"
   },
   "crates/datafusion/src/write/commit.rs": {
     "bytes": 33157,
@@ -301,95 +315,11 @@
     "upstream": "07a9b4c2c74c97c6d4ddc166535383dbab40915aa0f175050b1c43d0c1834f7e"
   },
   "crates/datafusion/src/write/task_writer.rs": {
-    "bytes": 21129,
-    "checked": "65c1308a969695efd686145017ad49f9053df3916e0e73d7ca7c535ed84bafb6",
+    "bytes": 21486,
+    "checked": "ba1bc1e7ef1d5b41a307a544bb3379b19f66e70932d572f4c2f97411bb0e39e0",
     "kind": "file",
     "mode": "100644",
-    "upstream": "65c1308a969695efd686145017ad49f9053df3916e0e73d7ca7c535ed84bafb6"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/README.md": {
-    "bytes": 3795,
-    "checked": "475454c1085116e735ae38416ba8baa3772caedea9c1cf21846fd37056dd40e7",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "475454c1085116e735ae38416ba8baa3772caedea9c1cf21846fd37056dd40e7"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-08/data_0.parquet": {
-    "bytes": 131,
-    "checked": "ffaf1695c7fcae33c81fb23f86685940c1a78ebf7ec9aeb27ce55313532a59c6",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "ffaf1695c7fcae33c81fb23f86685940c1a78ebf7ec9aeb27ce55313532a59c6"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-09/data_0.parquet": {
-    "bytes": 131,
-    "checked": "f809b1078374bedfababc8d36abd1e14bb512f133f6be91274347412b221a654",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "f809b1078374bedfababc8d36abd1e14bb512f133f6be91274347412b221a654"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-10/data_0.parquet": {
-    "bytes": 131,
-    "checked": "73b66c762692cd9c1c574ae31c1a49b67887cdf989aad86cdb1a1546ca198005",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "73b66c762692cd9c1c574ae31c1a49b67887cdf989aad86cdb1a1546ca198005"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-11/data_0.parquet": {
-    "bytes": 131,
-    "checked": "032269c051033078cb50aa2fe0f661dd5cc46b1da8267c7ddb57d271e0dd8e6e",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "032269c051033078cb50aa2fe0f661dd5cc46b1da8267c7ddb57d271e0dd8e6e"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-12/data_0.parquet": {
-    "bytes": 131,
-    "checked": "11dfb95d5ec7a5e3c7ade700430027ebef421850de230ac1c651462e529eca83",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "11dfb95d5ec7a5e3c7ade700430027ebef421850de230ac1c651462e529eca83"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-13/data_0.parquet": {
-    "bytes": 131,
-    "checked": "a250e12d2b9d244ceda4ed5f708b7f6af7ce2985b9db9bbcb9a7dcb65197302b",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "a250e12d2b9d244ceda4ed5f708b7f6af7ce2985b9db9bbcb9a7dcb65197302b"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/data/pickup_date=2024-01-14/data_0.parquet": {
-    "bytes": 131,
-    "checked": "ae327eedff7b1201ec22f130ccf66130dd4da5a7aca482e42b950c9e409a08c0",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "ae327eedff7b1201ec22f130ccf66130dd4da5a7aca482e42b950c9e409a08c0"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/metadata/00000-00a113a6-47e0-4c4b-9522-4a7c44d74036.metadata.json": {
-    "bytes": 1350,
-    "checked": "fcd258542b3bd59fa616aa754b628926684439fcbbca0f3961a7af9c6020f103",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "fcd258542b3bd59fa616aa754b628926684439fcbbca0f3961a7af9c6020f103"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/metadata/019fdb82-eb66-7582-99a7-9f864b92a53f-m0.avro": {
-    "bytes": 5141,
-    "checked": "8aca330dc19dba808df7529cdd81f2245400f2b00296d1701c7c3de4a5b25942",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "8aca330dc19dba808df7529cdd81f2245400f2b00296d1701c7c3de4a5b25942"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/metadata/snap-3167948105555765929-0-019fdb82-eb66-7582-99a7-9f864b92a53f.avro": {
-    "bytes": 1607,
-    "checked": "053067e2337cdc7c7ef83042fd004e421ed756270753fa2eba48f73f5dddebd8",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "053067e2337cdc7c7ef83042fd004e421ed756270753fa2eba48f73f5dddebd8"
-  },
-  "crates/datafusion/testdata/iceberg/taxi/metadata/v1.metadata.json": {
-    "bytes": 2239,
-    "checked": "3542bf3477706d57389ad203ca3e56c2a0fc8def1d84671dbf4b1a385af11169",
-    "kind": "file",
-    "mode": "100644",
-    "upstream": "3542bf3477706d57389ad203ca3e56c2a0fc8def1d84671dbf4b1a385af11169"
+    "upstream": "ba1bc1e7ef1d5b41a307a544bb3379b19f66e70932d572f4c2f97411bb0e39e0"
   },
   "crates/datafusion/testdata/table_metadata/TableMetadataV2.json": {
     "bytes": 2459,
@@ -398,47 +328,103 @@
     "mode": "100644",
     "upstream": "f4b5cd6e166e73ab49d4b54750408a360e06d0fcb16ae0491eb2e97a4cc91b5b"
   },
-  "crates/datafusion/tests/external_table.rs": {
-    "bytes": 2895,
-    "checked": "8cebab1db1271592425af9a890ba7c5fbe257c8c6f45984dd57270010ad5722c",
+  "crates/datafusion/tests/batch_size.rs": {
+    "bytes": 1976,
+    "checked": "66c4197b906779d5e0bd30de75aeec503fae11ebf9eb516a351fb25462b947d2",
     "kind": "file",
     "mode": "100644",
-    "upstream": "8cebab1db1271592425af9a890ba7c5fbe257c8c6f45984dd57270010ad5722c"
+    "upstream": "66c4197b906779d5e0bd30de75aeec503fae11ebf9eb516a351fb25462b947d2"
+  },
+  "crates/datafusion/tests/catalog_provider.rs": {
+    "bytes": 5213,
+    "checked": "d7228287900920cf387a0f6a629c248d0997d88a17b2165c72091020c1d1021e",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "d7228287900920cf387a0f6a629c248d0997d88a17b2165c72091020c1d1021e"
+  },
+  "crates/datafusion/tests/external_table.rs": {
+    "bytes": 3260,
+    "checked": "4f66c97358a81bcde036d59833053c01f1bac5fbcb8c60a03ae1eaa3b5a82dfd",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "4f66c97358a81bcde036d59833053c01f1bac5fbcb8c60a03ae1eaa3b5a82dfd"
+  },
+  "crates/datafusion/tests/file_scan_task_provider.rs": {
+    "bytes": 11475,
+    "checked": "8864876c440a59368f7c5f3bbeef286e26765efb13d828ed7f419aa23d995aa0",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "8864876c440a59368f7c5f3bbeef286e26765efb13d828ed7f419aa23d995aa0"
   },
   "crates/datafusion/tests/filter_pushdown.rs": {
-    "bytes": 7080,
-    "checked": "79f846f9ff7901ccbdddfaf6aabef5b558503f6d68abfc8434d4a22a1d23efe0",
+    "bytes": 9691,
+    "checked": "0773c5458dc8f4a83fc5f9abc7d47d47e244398808b642523227be77f561ab19",
     "kind": "file",
     "mode": "100644",
-    "upstream": "79f846f9ff7901ccbdddfaf6aabef5b558503f6d68abfc8434d4a22a1d23efe0"
+    "upstream": "0773c5458dc8f4a83fc5f9abc7d47d47e244398808b642523227be77f561ab19"
   },
-  "crates/datafusion/tests/integration_datafusion_test.rs": {
-    "bytes": 50771,
-    "checked": "6bfd0a8f54809073a975fd5b835fbefcbe62212f52ffb6c8972956b753effc32",
+  "crates/datafusion/tests/insert_into.rs": {
+    "bytes": 20916,
+    "checked": "8cc5707ee21e2aa1f74ff1f77e0fa50de90eee7e8d6da5d4ce216ed83eaf3e14",
     "kind": "file",
     "mode": "100644",
-    "upstream": "6bfd0a8f54809073a975fd5b835fbefcbe62212f52ffb6c8972956b753effc32"
+    "upstream": "8cc5707ee21e2aa1f74ff1f77e0fa50de90eee7e8d6da5d4ce216ed83eaf3e14"
   },
   "crates/datafusion/tests/limit_pushdown.rs": {
-    "bytes": 6193,
-    "checked": "98f9199178ac89cce334662967154d656f5ac55d76d7d8132e47e0c7853cf785",
+    "bytes": 9859,
+    "checked": "36455ce8bf58309d31e9511f11a07d37fc11557dada815671a6503a50ad959bf",
     "kind": "file",
     "mode": "100644",
-    "upstream": "98f9199178ac89cce334662967154d656f5ac55d76d7d8132e47e0c7853cf785"
+    "upstream": "36455ce8bf58309d31e9511f11a07d37fc11557dada815671a6503a50ad959bf"
   },
-  "crates/datafusion/tests/metadata_projection.rs": {
-    "bytes": 3120,
-    "checked": "9e9f44d741dd0056dae6e0f05fc1e6fb0d4a7a8229b4880d8fa8380d5fb92bf8",
+  "crates/datafusion/tests/main.rs": {
+    "bytes": 1063,
+    "checked": "d902c4620add95bae6e65a0210e2d2ee8d82937b12fcf5346250be070544b724",
     "kind": "file",
     "mode": "100644",
-    "upstream": "9e9f44d741dd0056dae6e0f05fc1e6fb0d4a7a8229b4880d8fa8380d5fb92bf8"
+    "upstream": "d902c4620add95bae6e65a0210e2d2ee8d82937b12fcf5346250be070544b724"
+  },
+  "crates/datafusion/tests/metadata_tables.rs": {
+    "bytes": 8387,
+    "checked": "d1d6aa62faefe2da2b3ea06055852e567077d401a9fc927f8b1beab26e29c681",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "d1d6aa62faefe2da2b3ea06055852e567077d401a9fc927f8b1beab26e29c681"
+  },
+  "crates/datafusion/tests/page_index.rs": {
+    "bytes": 2054,
+    "checked": "b010a841d979f97831df558745aebed095b1223172dd61bfe21404dcb1271208",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "b010a841d979f97831df558745aebed095b1223172dd61bfe21404dcb1271208"
+  },
+  "crates/datafusion/tests/plan_nodes.rs": {
+    "bytes": 14906,
+    "checked": "9c97457d0846f828955e13e718e022b106f78f2204214867b1ecc5f9856136a6",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "9c97457d0846f828955e13e718e022b106f78f2204214867b1ecc5f9856136a6"
   },
   "crates/datafusion/tests/projection_pushdown.rs": {
-    "bytes": 7893,
-    "checked": "0267cdd346b1b2883d341b9c888ff97c5f68f911df30bbf3f9c0dd5f318bbccc",
+    "bytes": 11476,
+    "checked": "bc0771a0b251a7170a181a55ffbc8ec118f5df58b56a0e41cf38e0c7f2ef502b",
     "kind": "file",
     "mode": "100644",
-    "upstream": "0267cdd346b1b2883d341b9c888ff97c5f68f911df30bbf3f9c0dd5f318bbccc"
+    "upstream": "bc0771a0b251a7170a181a55ffbc8ec118f5df58b56a0e41cf38e0c7f2ef502b"
+  },
+  "crates/datafusion/tests/schema_evolution.rs": {
+    "bytes": 4730,
+    "checked": "07cd3dcde0dc75bf7537451232d7590c1507b1e3be5259d5656a5d1aea79799f",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "07cd3dcde0dc75bf7537451232d7590c1507b1e3be5259d5656a5d1aea79799f"
+  },
+  "crates/datafusion/tests/statistics.rs": {
+    "bytes": 7580,
+    "checked": "3e61f13b14ea8bea73fe6176272123420b4527597e1192e1e4f9511d0b0dbdb4",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "3e61f13b14ea8bea73fe6176272123420b4527597e1192e1e4f9511d0b0dbdb4"
   },
   "crates/datafusion/tests/test_data/TableMetadataV2Valid.json": {
     "bytes": 2487,
@@ -552,6 +538,13 @@
     "mode": "100644",
     "upstream": "f661e4b6189907db4a01d55c0ffb24cfedf6581b09da7797f40c1e5c34e8101b"
   },
+  "crates/sqllogictest/testdata/schedules/df_cast_predicate_pushdown.toml": {
+    "bytes": 894,
+    "checked": "cb1534ff9b5f82491e2dc638366a98177a1a02b3bbab213ac1ef728525ee0166",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "cb1534ff9b5f82491e2dc638366a98177a1a02b3bbab213ac1ef728525ee0166"
+  },
   "crates/sqllogictest/testdata/schedules/df_create_table.toml": {
     "bytes": 883,
     "checked": "d5beb2ed8a42e92598f692e61a03bccf08621e6f1ca8fe6728e424445763f6ca",
@@ -602,25 +595,32 @@
     "upstream": "f207cbfa6313beb980112d38e9ef0392d0ef683079968363ddc3e0610c6c5067"
   },
   "crates/sqllogictest/testdata/slts/df_test/basic_queries.slt": {
-    "bytes": 5239,
-    "checked": "b4c677b04189147351e87dfe9713c31b7f69dc482471a03ca033c76ebe527d63",
+    "bytes": 5254,
+    "checked": "435965c3d3fec4e175688103a523c109c7e97d8d45f5dc26e83165e7cfc57f3f",
     "kind": "file",
     "mode": "100644",
-    "upstream": "b4c677b04189147351e87dfe9713c31b7f69dc482471a03ca033c76ebe527d63"
+    "upstream": "435965c3d3fec4e175688103a523c109c7e97d8d45f5dc26e83165e7cfc57f3f"
   },
   "crates/sqllogictest/testdata/slts/df_test/binary_predicate_pushdown.slt": {
-    "bytes": 2321,
-    "checked": "5a3cbb58350e5ab0a7f4d101445f79be02dc76bce323f524979affbf0a5934e4",
+    "bytes": 2273,
+    "checked": "39f98c2e10cf0e8b718a2ce1a7dbbc275d371858c712fa21a498d38065963e44",
     "kind": "file",
     "mode": "100644",
-    "upstream": "5a3cbb58350e5ab0a7f4d101445f79be02dc76bce323f524979affbf0a5934e4"
+    "upstream": "39f98c2e10cf0e8b718a2ce1a7dbbc275d371858c712fa21a498d38065963e44"
   },
   "crates/sqllogictest/testdata/slts/df_test/boolean_predicate_pushdown.slt": {
-    "bytes": 4566,
-    "checked": "c08b1386c2847bb0746950d85ad23cea817a23e361449f37428977ed2f9645b2",
+    "bytes": 4611,
+    "checked": "2d80ee9e7cb127d18c3324da7520204f7a03519de7d429d89b530218988a16d2",
     "kind": "file",
     "mode": "100644",
-    "upstream": "c08b1386c2847bb0746950d85ad23cea817a23e361449f37428977ed2f9645b2"
+    "upstream": "2d80ee9e7cb127d18c3324da7520204f7a03519de7d429d89b530218988a16d2"
+  },
+  "crates/sqllogictest/testdata/slts/df_test/cast_predicate_pushdown.slt": {
+    "bytes": 5379,
+    "checked": "3417638a460f00761d0aa4e132d3145fea9e542cbea33fbe46a21060550314fb",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "3417638a460f00761d0aa4e132d3145fea9e542cbea33fbe46a21060550314fb"
   },
   "crates/sqllogictest/testdata/slts/df_test/create_table.slt": {
     "bytes": 2327,
@@ -651,18 +651,18 @@
     "upstream": "4b2ab26f4b012ca13f334e671b5bad65275328091c467d4fd288787f7a95b719"
   },
   "crates/sqllogictest/testdata/slts/df_test/like_predicate_pushdown.slt": {
-    "bytes": 3803,
-    "checked": "d6803da5736ccf18201ac1172c19398dadcd21451c31af4ddf5eef8d5532f2af",
+    "bytes": 4974,
+    "checked": "ce89d18d75843a4fb6a956360fb4ee42b1345133b67a935c55f415524f9df024",
     "kind": "file",
     "mode": "100644",
-    "upstream": "d6803da5736ccf18201ac1172c19398dadcd21451c31af4ddf5eef8d5532f2af"
+    "upstream": "ce89d18d75843a4fb6a956360fb4ee42b1345133b67a935c55f415524f9df024"
   },
   "crates/sqllogictest/testdata/slts/df_test/scan_all_types.slt": {
-    "bytes": 3708,
-    "checked": "38e78516703de0d85fee437ed14e1bfb21b6016f47302e5a3d4ebe3b6239a5c7",
+    "bytes": 3714,
+    "checked": "0f0cb35f6b7b9c593cef063a8700121fcbac26c2be70ff6b00dee74ee119af9a",
     "kind": "file",
     "mode": "100644",
-    "upstream": "38e78516703de0d85fee437ed14e1bfb21b6016f47302e5a3d4ebe3b6239a5c7"
+    "upstream": "0f0cb35f6b7b9c593cef063a8700121fcbac26c2be70ff6b00dee74ee119af9a"
   },
   "crates/sqllogictest/testdata/slts/df_test/show_tables.slt": {
     "bytes": 2091,
@@ -672,11 +672,11 @@
     "upstream": "e29439274e1fb1da85156216f7f71071aeaaa651a64af733e947a423378ac084"
   },
   "crates/sqllogictest/testdata/slts/df_test/timestamp_predicate_pushdown.slt": {
-    "bytes": 7936,
-    "checked": "7d580dc4306f8bfbb68fc07d0a7ca192ed180ed703cd16003776108c7f9292fe",
+    "bytes": 12341,
+    "checked": "2990f9eac06cb77a0940bcae230c88a72c0a615bade5b5978c1c4654004a0e59",
     "kind": "file",
     "mode": "100644",
-    "upstream": "7d580dc4306f8bfbb68fc07d0a7ca192ed180ed703cd16003776108c7f9292fe"
+    "upstream": "2990f9eac06cb77a0940bcae230c88a72c0a615bade5b5978c1c4654004a0e59"
   },
   "crates/sqllogictest/tests/sqllogictests.rs": {
     "bytes": 2770,
@@ -685,12 +685,75 @@
     "mode": "100644",
     "upstream": "2efe4c18b51c1a6b7019bcfda49be93a3c749f5c06bd2c43c2ac40dc999b56fa"
   },
-  "dev/release/README.md": {
-    "bytes": 9917,
-    "checked": "df21e067c5dc328f5ebfc8d78e5264ae1a4bdc88b56189b6dcd88748d36d424c",
+  "crates/test-tools/Cargo.toml": {
+    "bytes": 1615,
+    "checked": "83ad99c278673e4fa02d03ffad587dc94eebd5b6c06839f563541311b42df8fd",
     "kind": "file",
     "mode": "100644",
-    "upstream": "df21e067c5dc328f5ebfc8d78e5264ae1a4bdc88b56189b6dcd88748d36d424c"
+    "upstream": "83ad99c278673e4fa02d03ffad587dc94eebd5b6c06839f563541311b42df8fd"
+  },
+  "crates/test-tools/src/append.rs": {
+    "bytes": 20572,
+    "checked": "bf1137359a10d64dae2d00cdded3417a22ce3acedb8942b513d86d602ec9116e",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "bf1137359a10d64dae2d00cdded3417a22ce3acedb8942b513d86d602ec9116e"
+  },
+  "crates/test-tools/src/catalog.rs": {
+    "bytes": 2997,
+    "checked": "360a5d57f10bab365cdb52a34ce70639bab615a4e205695551569392266992a1",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "360a5d57f10bab365cdb52a34ce70639bab615a4e205695551569392266992a1"
+  },
+  "crates/test-tools/src/error.rs": {
+    "bytes": 1038,
+    "checked": "02280dc90d9a71c54b141da7327f2d2d57c15858d447ed829cc1566a9a99a86f",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "02280dc90d9a71c54b141da7327f2d2d57c15858d447ed829cc1566a9a99a86f"
+  },
+  "crates/test-tools/src/harness.rs": {
+    "bytes": 13525,
+    "checked": "53fdf35809065d532d33e48e804de4f82e17b96e169b9468cd1850cec2446939",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "53fdf35809065d532d33e48e804de4f82e17b96e169b9468cd1850cec2446939"
+  },
+  "crates/test-tools/src/lib.rs": {
+    "bytes": 2095,
+    "checked": "7a7f847b8a65d9a950d3d63041a3b5cdd10e8e728bf0cb51e2c87236efa691cc",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "7a7f847b8a65d9a950d3d63041a3b5cdd10e8e728bf0cb51e2c87236efa691cc"
+  },
+  "crates/test-tools/src/storage.rs": {
+    "bytes": 4223,
+    "checked": "bf1f37c57aef88ee8fe729ee142f8bd2136175b35d2264fe2b5bd94db4e98fc1",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "bf1f37c57aef88ee8fe729ee142f8bd2136175b35d2264fe2b5bd94db4e98fc1"
+  },
+  "crates/test-tools/src/table.rs": {
+    "bytes": 8225,
+    "checked": "cc55b0e941eee3a4f26aedceb7b1d435a9e394b836524ddf5a73a53b5badec1a",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "cc55b0e941eee3a4f26aedceb7b1d435a9e394b836524ddf5a73a53b5badec1a"
+  },
+  "crates/test-tools/src/taxi.rs": {
+    "bytes": 10356,
+    "checked": "aed8dbedf460adfc58d22522a138a69e249bfbe037207f6ee5ad2ccc72db7652",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "aed8dbedf460adfc58d22522a138a69e249bfbe037207f6ee5ad2ccc72db7652"
+  },
+  "dev/release/README.md": {
+    "bytes": 9951,
+    "checked": "2709dc31cd998ab9a651cbddc21f80b6a5f4afd4449b2625f338be63ab2240ac",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": "2709dc31cd998ab9a651cbddc21f80b6a5f4afd4449b2625f338be63ab2240ac"
   },
   "dev/release/check-rat-report.py": {
     "bytes": 1986,
@@ -714,11 +777,11 @@
     "upstream": "7b405eec0a9de06b4f6e7a265f40f58c8ce0077788d096f5e46203448273b01c"
   },
   "dev/release/rat_exclude_files.txt": {
-    "bytes": 77,
-    "checked": "eb16b94c7244c3c689f6aab32dc03cb015093c4c8231bd38ef6e58805096b005",
+    "bytes": 67,
+    "checked": "5d5577f79cc82ce4ff09d36b8b9abd05d9106b6f907aae078ecacd592345d76e",
     "kind": "file",
     "mode": "100644",
-    "upstream": "eb16b94c7244c3c689f6aab32dc03cb015093c4c8231bd38ef6e58805096b005"
+    "upstream": "5d5577f79cc82ce4ff09d36b8b9abd05d9106b6f907aae078ecacd592345d76e"
   },
   "dev/release/release-tarball.sh": {
     "bytes": 2466,

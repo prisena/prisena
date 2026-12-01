@@ -25,12 +25,13 @@ use crate::delete_file_index::DeleteFileIndex;
 use crate::expr::{Bind, BoundPredicate, Predicate};
 use crate::io::object_cache::ObjectCache;
 use crate::scan::{
-    BoundPredicates, ExpressionEvaluatorCache, FileScanTask, ManifestEvaluatorCache,
-    PartitionFilterCache, ScanMetadataReader,
+    BoundPredicates, ColumnStatsColumns, ExpressionEvaluatorCache, FileScanTask,
+    FileScanTaskColumnStats, ManifestEvaluatorCache, PartitionFilterCache, ScanMetadataReader,
 };
 use crate::spec::{
-    ManifestContentType, ManifestEntryRef, ManifestFile, ManifestList, NameMapping,
-    PartitionSpecRef, SchemaRef, SnapshotRef, SortOrderRef, StructType, TableMetadataRef,
+    Manifest, ManifestContentType, ManifestEntryRef, ManifestFile, ManifestList, NameMapping,
+    PartitionSpecRef, PrimitiveType, SchemaRef, SnapshotRef, SortOrderRef, StructType,
+    TableMetadataRef,
 };
 use crate::{Error, ErrorKind, Result};
 
@@ -53,6 +54,7 @@ pub(crate) struct ManifestFileContext {
     partition_spec: Option<PartitionSpecRef>,
     unified_partition_type: Option<Arc<StructType>>,
     sort_orders: Arc<HashMap<i64, SortOrderRef>>,
+    column_stats_columns: Option<ColumnStatsColumns>,
 }
 
 /// Wraps a [`ManifestEntryRef`] alongside the objects that are needed
@@ -72,6 +74,29 @@ pub(crate) struct ManifestEntryContext {
     pub unified_partition_type: Option<Arc<StructType>>,
     pub sort_order_id: Option<i32>,
     pub sort_order: Option<SortOrderRef>,
+    pub column_stats_columns: Option<ColumnStatsColumns>,
+}
+
+/// Returns whether any `int` or `float` field of `written` is widened in `current`, to
+/// `long`/`double` or to `unknown` once its source column is dropped, i.e. partition
+/// values written with `written` need normalizing before they compare against predicates
+/// bound to the current schema or against delete-file partitions.
+fn partition_types_differ(current: &StructType, written: &StructType) -> bool {
+    current.fields().iter().zip(written.fields()).any(|(c, w)| {
+        matches!(
+            (
+                w.field_type.as_primitive_type(),
+                c.field_type.as_primitive_type()
+            ),
+            (
+                Some(PrimitiveType::Int),
+                Some(PrimitiveType::Long | PrimitiveType::Unknown)
+            ) | (
+                Some(PrimitiveType::Float),
+                Some(PrimitiveType::Double | PrimitiveType::Unknown)
+            )
+        )
+    })
 }
 
 impl ManifestFileContext {
@@ -79,16 +104,57 @@ impl ManifestFileContext {
         &self.manifest_file
     }
 
-    pub(super) fn entry_context(&self, entry: &ManifestEntryRef) -> ManifestEntryContext {
+    /// Returns the current and written partition types when this manifest's entries need
+    /// their partition values widened, as [`Self::entry_context`] applies them.
+    pub(super) fn promotion_target(
+        &self,
+        manifest: &Manifest,
+    ) -> Result<Option<(StructType, StructType)>> {
+        // A manifest written under an older schema stores partition values in that
+        // schema's (narrower) types. When the current partition type widens the one the
+        // manifest was written with (e.g. an int source column promoted to long), widen
+        // each entry's partition tuple here so the pruning evaluator and the delete-file
+        // index compare like-typed values. The gate compares the partition types
+        // themselves, not schema ids, since v1 may omit them (defaulting to 0). Column
+        // bounds are widened lazily where the metrics evaluator compares them.
+        match self.partition_spec.as_ref() {
+            Some(spec) => {
+                let current = spec.partition_type(&self.snapshot_schema)?;
+                let written = spec.partition_type(manifest.metadata().schema())?;
+                Ok(partition_types_differ(&current, &written).then_some((current, written)))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Returns the context of one entry of this manifest, or `None` for a deleted entry.
+    pub(super) fn entry_context(
+        &self,
+        entry: &ManifestEntryRef,
+        promotion_target: Option<&(StructType, StructType)>,
+    ) -> Result<Option<ManifestEntryContext>> {
+        if !entry.is_alive() {
+            return Ok(None);
+        }
+
+        let manifest_entry = match promotion_target {
+            Some((current, written)) => {
+                let mut entry = entry.as_ref().clone();
+                entry.data_file.partition = entry.data_file.promoted_partition(current, written)?;
+                Arc::new(entry)
+            }
+            None => entry.clone(),
+        };
+
         // Carry the raw id through unresolved, resolving only sorted orders.
         // This preserves the physically-sorted/definition-dropped distinction.
-        let sort_order_id = entry.data_file().sort_order_id();
+        let sort_order_id = manifest_entry.data_file().sort_order_id();
         let sort_order = sort_order_id
             .and_then(|id| self.sort_orders.get(&(id as i64)))
             .filter(|order| !order.is_unsorted())
             .cloned();
-        ManifestEntryContext {
-            manifest_entry: entry.clone(),
+        Ok(Some(ManifestEntryContext {
+            manifest_entry,
             expression_evaluator_cache: self.expression_evaluator_cache.clone(),
             field_ids: self.field_ids.clone(),
             partition_spec_id: self.manifest_file.partition_spec_id,
@@ -101,11 +167,11 @@ impl ManifestFileContext {
             unified_partition_type: self.unified_partition_type.clone(),
             sort_order_id,
             sort_order,
-        }
+            column_stats_columns: self.column_stats_columns.clone(),
+        }))
     }
 
-    /// Consumes this [`ManifestFileContext`], fetching its Manifest from FileIO and then
-    /// streaming its constituent [`ManifestEntries`] to the channel provided in the context
+    /// Fetches the manifest and streams its live entries to the context's channel.
     pub(crate) async fn fetch_manifest_and_stream_manifest_entries(self) -> Result<()> {
         let mut this = self;
         let mut sender = this.sender.take().ok_or_else(|| {
@@ -118,9 +184,13 @@ impl ManifestFileContext {
             Some(reader) => reader.manifest(&this.manifest_file).await?,
             None => this.object_cache.get_manifest(&this.manifest_file).await?,
         };
+        let promotion_target = this.promotion_target(&manifest)?;
         for entry in manifest.entries() {
+            let Some(context) = this.entry_context(entry, promotion_target.as_ref())? else {
+                continue;
+            };
             sender
-                .send(this.entry_context(entry))
+                .send(context)
                 .map_err(|_| Error::new(ErrorKind::Unexpected, "mpsc channel SendError"))
                 .await?;
         }
@@ -194,6 +264,9 @@ impl ManifestEntryContext {
             .with_key_metadata(self.manifest_entry.data_file.key_metadata().map(Box::from))
             .with_sort_order_id(self.sort_order_id)
             .with_sort_order(self.sort_order)
+            .with_column_stats(self.column_stats_columns.as_deref().map(|columns| {
+                FileScanTaskColumnStats::from_data_file(self.manifest_entry.data_file(), columns)
+            }))
             .build()
     }
 
@@ -222,6 +295,9 @@ pub(crate) struct PlanContext {
     pub snapshot: SnapshotRef,
 
     pub table_metadata: TableMetadataRef,
+    /// The schema the scan projects. For a scan of the current state, this is
+    /// the table's current schema, not the snapshot's; for time travel, it is
+    /// the schema the snapshot was written with.
     pub snapshot_schema: SchemaRef,
     pub case_sensitive: bool,
     pub predicate: Option<Arc<Predicate>>,
@@ -241,6 +317,9 @@ pub(crate) struct PlanContext {
     /// [`ManifestFileContext`] carries only this narrow map rather than the full table
     /// metadata. Mirrors how `unified_partition_type` carries a precomputed value.
     pub sort_orders: Arc<HashMap<i64, SortOrderRef>>,
+
+    /// Field ids whose column statistics each [`FileScanTask`] retains, or `None` to retain none.
+    pub column_stats_columns: Option<ColumnStatsColumns>,
 }
 
 pub(super) enum ManifestSelection {
@@ -341,18 +420,27 @@ impl PlanContext {
         &self,
         manifest_file: &ManifestFile,
     ) -> Result<ManifestSelection> {
-        if self.predicate.is_none() {
-            return Ok(ManifestSelection::Keep(None));
-        }
-        let predicate = self.get_partition_filter(manifest_file)?;
-        if !self
-            .manifest_evaluator_cache
-            .get(manifest_file.partition_spec_id, predicate.clone())
-            .eval(manifest_file)?
-        {
+        let has_live_files = manifest_file.has_added_files() || manifest_file.has_existing_files();
+        if manifest_file.content == ManifestContentType::Deletes && !has_live_files {
             return Ok(ManifestSelection::Skip);
         }
-        Ok(ManifestSelection::Keep(Some(predicate)))
+        let predicate = if self.predicate.is_some() {
+            let predicate = self.get_partition_filter(manifest_file)?;
+            if !self
+                .manifest_evaluator_cache
+                .get(manifest_file.partition_spec_id, predicate.clone())
+                .eval(manifest_file)?
+            {
+                return Ok(ManifestSelection::Skip);
+            }
+            Some(predicate)
+        } else {
+            None
+        };
+        if !has_live_files {
+            return Ok(ManifestSelection::Skip);
+        }
+        Ok(ManifestSelection::Keep(predicate))
     }
 
     pub(super) fn create_manifest_file_context(
@@ -392,6 +480,7 @@ impl PlanContext {
                 .cloned(),
             unified_partition_type: self.unified_partition_type.clone(),
             sort_orders: self.sort_orders.clone(),
+            column_stats_columns: self.column_stats_columns.clone(),
         }
     }
 }

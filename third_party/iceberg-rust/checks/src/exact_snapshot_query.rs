@@ -57,7 +57,6 @@ async fn exact_df55_provider_applies_position_and_equality_deletes() {
         inventory.file_io(),
     );
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .expect("snapshot-specific DF55 provider");
 
     let context = SessionContext::new();
@@ -113,7 +112,6 @@ async fn exact_df55_provider_reads_a_v1_snapshot_without_refreshing() {
         inventory.file_io(),
     );
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .expect("v1 snapshot-specific provider");
     let context = SessionContext::new();
     context
@@ -153,7 +151,6 @@ async fn current_empty_snapshot_does_not_leak_into_the_exact_historical_provider
     );
     let provider =
         IcebergStaticTableProvider::try_new_from_table_snapshot(table, CURRENT_SNAPSHOT_ID)
-            .await
             .expect("exact empty Snapshot provider");
     let context = SessionContext::new();
     context
@@ -179,7 +176,6 @@ async fn field_ids_preserve_a_renamed_column_and_projection_filter_limit_are_exa
         inventory.file_io(),
     );
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .expect("exact renamed-schema provider");
     let context = SessionContext::new();
     context
@@ -234,7 +230,6 @@ async fn partition_transform_evolution_prunes_data_tasks_and_associates_deletes_
         inventory.file_io(),
     );
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
-        .await
         .expect("partition-evolved provider");
     let context = SessionContext::new();
     context
