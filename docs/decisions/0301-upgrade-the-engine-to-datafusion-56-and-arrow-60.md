@@ -1,8 +1,9 @@
 # ADR-0301: Upgrade the engine to DataFusion 56 and Arrow/Parquet 60
 
-- **Status:** Proposed. The owner requested the upgrade on 2026-12-01. This
-  record is accepted when the upgrade series merges, which waits for every
-  selected plugin to build and pass on the new cohort.
+- **Status:** Accepted on 2026-12-01 under the owner's instruction to
+  upgrade the engine and merge the series step by step, with Delta paused by
+  the owner's decision. The series merged once every selected plugin built and
+  passed on the new cohort.
 - **Date:** 2026-12-01
 - **Decision owner:** Repository owner, through the engine upgrade request
 - **Supersedes in part:** [ADR-0161](0161-upgrade-the-published-engine-and-toolchains.md)'s

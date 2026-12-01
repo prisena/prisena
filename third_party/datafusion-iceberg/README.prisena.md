@@ -20,7 +20,7 @@ paired only with inventoried official core 0.10.1 at
 `90e454aa51863afd0ad70dd92cf0a2aed1995e07` in the separate checked-source
 harness. All original upstream manifests, licenses, tests and fixtures remain.
 
-## Arrow 60 re-base (2026-12-01, proposed)
+## Arrow 60 re-base (2026-12-01)
 
 [ADR-0301](../../docs/decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
 moves this inventory from `b641e5ebe9e92967499ae7e440ba10d7797712df`

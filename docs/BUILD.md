@@ -196,7 +196,7 @@ pair/GUI scope and the final review/publication route.
 
 ### Iceberg dependency selection — scoped compatibility verified
 
-> **Arrow 60 re-base (2026-12-01, proposed):** under
+> **Arrow 60 re-base (2026-12-01):** under
 > [ADR-0301](decisions/0301-upgrade-the-engine-to-datafusion-56-and-arrow-60.md)
 > the root selects core `90e454aa51863afd0ad70dd92cf0a2aed1995e07` and
 > provider `ef8b51f958f66cd62ca939cb9fe4328e6abdbfac` on DataFusion 56.0.0 /
