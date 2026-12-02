@@ -243,7 +243,9 @@ impl<R: ChunkReader> BoundedArrowReader<R> {
         let mut decoded_total = 0usize;
         for stream in &footer.streams {
             (self.checkpoint)().map_err(io_error)?;
-            let kind = proto::stream::Kind::try_from(stream.kind()).map_err(|_| {
+            // The raw value, as metadata admission reads it: prost's `kind()`
+            // getter maps an unknown value to the default kind.
+            let kind = proto::stream::Kind::try_from(stream.kind.unwrap_or(0)).map_err(|_| {
                 OutOfSpecSnafu {
                     msg: "Unknown checked ORC stream kind",
                 }

@@ -1994,7 +1994,7 @@
 +}
 --- /dev/null
 +++ b/src/bounded/mod.rs
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,362 @@
 +//! Explicit, checked entry point for decoding untrusted ORC sources.
 +//!
 +//! Metadata protobuf bytes must be preflighted before the caller materializes
@@ -2240,7 +2240,9 @@
 +        let mut decoded_total = 0usize;
 +        for stream in &footer.streams {
 +            (self.checkpoint)().map_err(io_error)?;
-+            let kind = proto::stream::Kind::try_from(stream.kind()).map_err(|_| {
++            // The raw value, as metadata admission reads it: prost's `kind()`
++            // getter maps an unknown value to the default kind.
++            let kind = proto::stream::Kind::try_from(stream.kind.unwrap_or(0)).map_err(|_| {
 +                OutOfSpecSnafu {
 +                    msg: "Unknown checked ORC stream kind",
 +                }
