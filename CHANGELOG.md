@@ -12,6 +12,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Make the checked ORC reader's documented Clippy gate lint the vendored
+  crate: `cargo clippy` never reached that path dependency. The gate now
+  compiles the `checks` harness with `clippy-driver` as the compiler wrapper
+  on its exact lockfile, allowing four style lints only because they fire in
+  unmodified upstream lines. The reader's own stream-kind check now reads the
+  raw value, as metadata admission does; prost's getter had mapped an unknown
+  kind to the default, so the check could never fire (metadata admission
+  already refused unknown kinds).
+
 - Move the engine to DataFusion 56.0.0 with Arrow/Parquet 60.2.0 and
   `object_store` 0.14.2.
   Parquet Open reads files the 60.x writer marks with IEEE 754 column orders,

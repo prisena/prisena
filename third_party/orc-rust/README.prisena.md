@@ -113,8 +113,21 @@ output and scratch/window sizes; raw DEFLATE requires an exact terminal marker.
 python3 third_party/orc-rust/verify-source.py
 CARGO_TARGET_DIR="$PWD/target" cargo test --manifest-path third_party/orc-rust/checks/Cargo.toml --locked --offline
 CARGO_TARGET_DIR="$PWD/target" cargo clippy --manifest-path third_party/orc-rust/checks/Cargo.toml --all-targets --locked --offline -- -D warnings
-CARGO_TARGET_DIR="$PWD/target" cargo clippy --manifest-path third_party/orc-rust/checks/Cargo.toml -p orc-rust --lib --locked --offline -- -D warnings
+CARGO_TARGET_DIR="$PWD/target/orc-vendored-lint" RUSTC_WRAPPER="$(rustup which clippy-driver)" RUSTFLAGS="-D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of -A clippy::manual_repeat_n -A clippy::unnecessary_map_or" cargo check --manifest-path third_party/orc-rust/checks/Cargo.toml --locked --offline
 ```
+
+`cargo clippy` lints only workspace members, so it never reaches this
+snapshot, a path dependency of `checks`. The last command compiles the
+harness with `clippy-driver` as the compiler wrapper instead: Cargo caps lints
+on registry crates, so it lints only the harness and this snapshot, against
+the exact `checks/Cargo.lock` (the preserved original lockfile no longer
+resolves on Arrow 60). Four lints are allowed because they fire only in
+unmodified upstream lines (nine sites in `bloom_filter.rs`,
+`encoding/byte.rs`, `encoding/integer/util.rs` and
+`encoding/integer/rle_v2/short_repeat.rs`); changing those lines would only
+grow the recorded patch. Prisena's `src/bounded` code passes every other
+lint. The separate target keeps the wrapper's flags from invalidating
+ordinary builds.
 
 Checks generate deterministic fixtures from protobuf framing and value streams;
 they include all five admitted codecs, nullable strings, nested nullable
